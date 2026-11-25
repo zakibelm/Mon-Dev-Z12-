@@ -1,37 +1,31 @@
-# INTEGRATION_LAYER — couche entre Claudex et Assistant Frontend (spécification)
+# INTEGRATION_LAYER — couche d'intégration minimale (spécification)
 
-**Spécification seulement : aucun code, aucun service ajouté en M0.** La couche vivra dans ce dépôt, hors de `vendor/`, et sera construite après M1.
+**Spécification seulement : aucun code, aucun service ajouté en M0.** Ce document remplace la version précédente, trop centrée sur Assistant Frontend.
 
 ## Principe
 
-Assistant Frontend reste **intact** (sous-module épinglé, lecture seule). Toute adaptation, tout contrôle croisé et toute traduction entre Claudex et lui passent par la couche. Une amélioration d'Assistant Frontend se fait dans son propre dépôt, selon ses règles, puis on met à jour l'épinglage après audit.
+Mon-Dev-Z12 est la plateforme. Claudex Loop pilote la collaboration Claude–Codex sur tout le cycle. Assistant Frontend est une **brique spécialisée** utilisée pour la partie frontend, telle quelle :
 
-## Ce que la couche permet à Claude et à Codex
+- son dépôt n'est jamais modifié ;
+- ses skills, outils et agents s'exécutent dans leur environnement natif (Claude Code) lorsque c'est pertinent ;
+- aucune conversion de ses skills vers Codex n'est exigée ;
+- l'indépendance de l'audit est obligatoire, la duplication des outils entre fournisseurs ne l'est pas.
 
-| Besoin | Mécanisme prévu |
+## Besoins réels de la couche
+
+| Besoin | Réponse minimale |
 |---|---|
-| Exploiter son orchestrateur | Lancer le circuit `/refonte` d'Assistant Frontend dans un workspace de projet (env. 3), sans le modifier |
-| Accéder à ses skills et outils | Mettre à disposition `.claude/agents`, `.claude/skills` et les commandes `npm run …` en lecture seule |
-| Utiliser ses bibliothèques | Exposer ses modèles, skills et références comme contexte, avec licences respectées (`SOURCE_MANIFEST.md`) |
-| Analyser ses propositions | Récupérer les directions (`directions.html`), variantes et `propositions.json` produites à chaque point de validation |
-| Contester ses recommandations | Soumettre ces propositions à l'autre fournisseur via Claudex Loop ; objections consignées |
-| Proposer des révisions | Retourner à l'orchestrateur une liste de révisions justifiées ; l'orchestrateur ou Zaki tranche |
-| Inspecter les résultats | Après `npm run ci` et la relecture d'Assistant Frontend, audit d'exécution par l'autre fournisseur sur le livrable exact |
+| Lancer Assistant Frontend sur un projet | Exécuter son circuit dans le workspace du projet, sous Claude Code, dans l'env. 3 |
+| Récupérer ses propositions et livrables | Lire les fichiers qu'il produit (directions, variantes, livrable, rapports de contrôle) |
+| Soumettre le tout à l'audit contradictoire | Fournir ces fichiers à l'autre fournisseur via Claudex Loop, avant puis après l'exécution |
+| Rapporter les objections | Les consigner et les présenter à Zaki ; la décision finale reste la sienne |
 
-## Mécanisme contradictoire : avant et après
+Si Codex est exécuteur d'une phase frontend, il peut travailler sur les livrables ou les lire, mais rien n'oblige à lui faire exécuter les outils d'Assistant Frontend : Claude les exécute, Codex audite.
 
-1. **Avant (audit décisionnel)** : à chaque point de validation d'Assistant Frontend (directions, puis variantes), le fournisseur qui n'a pas produit la proposition la conteste. Issue : retenir, améliorer, remplacer ou rejeter. Rien n'est construit avant.
-2. **Après (audit d'exécution)** : le livrable validé est inspecté par l'autre fournisseur, avec les mesures d'Assistant Frontend (Lighthouse, WCAG, logique métier). Les défauts sont classés critique, significatif ou mineur (cahier §3.4).
-3. L'approbation reste liée au livrable exact (empreintes), comme dans Assistant Frontend.
+## Adaptateurs
 
-## Les trois parcours (cahier §3.3)
+Aucun adaptateur n'est développé tant qu'une incompatibilité réelle n'empêche pas le fonctionnement. Toute incompatibilité constatée en M1 ou plus tard est consignée dans `DECISIONS.md` avec la preuve, puis traitée.
 
-Bibliothèque guidée, demande directe et expert frontend / carte blanche doivent tous passer par le même mécanisme contradictoire. **À vérifier :** d'après sa documentation, Assistant Frontend n'expose aujourd'hui qu'un seul circuit (`/refonte`). Les trois parcours seraient donc des modes d'entrée de la couche, qui préparent le brief avant de lancer ce circuit.
+## Parcours frontend (cahier §3.3)
 
-## Risques et réponses
-
-| Problème | Action | Bénéfice |
-|---|---|---|
-| Les agents et skills d'Assistant Frontend sont écrits pour Claude Code ; un sous-agent n'y peut pas en lancer un autre, l'orchestration reste dans la conversation principale | Le rôle « Claude exécuteur » les utilise tels quels ; pour « Codex exécuteur », tester en M1/M6 la lecture de leurs instructions par Codex, sinon limiter Codex à l'audit sur le frontend | Pas de promesse non vérifiée ; le benchmark configuration D tranche |
-| Les points de validation sont humains, pas contradictoires | Insérer la contestation avant chaque point, sans changer la décision finale de Zaki | Audit décisionnel démontré (critère C01) |
-| Mise à jour d'Assistant Frontend qui casse la couche | Épinglage par SHA ; mise à jour seulement après audit | Reproductibilité |
+Bibliothèque guidée, demande directe et expert frontend / carte blanche passent par le même audit contradictoire. À vérifier au moment de les construire : Assistant Frontend n'expose aujourd'hui que son circuit `/refonte` ; les trois parcours seront des façons de préparer le brief envoyé à ce circuit.

@@ -1,5 +1,7 @@
 # INTEGRATION_MAP — ce qui existe, ce qui manque
 
+Cadre (recentrage du 25 novembre 2026) : on réutilise les capacités existantes telles quelles ; on ne cherche pas à adapter Assistant Frontend ni à porter ses skills vers Codex. Un adaptateur n'est justifié que par une incompatibilité réelle.
+
 Inventaire fondé sur la lecture réelle des deux dépôts (SHA dans `SOURCE_MANIFEST.md`). « Existe » = présent dans le code ; rien n'a encore été exécuté de bout en bout (qualification réelle = M1).
 
 ## Capacités réutilisables

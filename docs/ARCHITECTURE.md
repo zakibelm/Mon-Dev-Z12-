@@ -2,7 +2,48 @@
 
 Statut : **proposition**. La stack définitive du Studio reste un point ouvert du cahier (§10) ; ce document fixe uniquement la découpe et les frontières de sécurité, pas le framework.
 
-## Vue d'ensemble (MVP : tout sur le VPS, cahier A3)
+## Architecture fonctionnelle (recentrage du 25 novembre 2026)
+
+```
+Zaki : description du projet à développer
+        ▼
+MON-DEV-Z12 — plateforme de développement full-stack
+Claudex Loop = moteur central (alternance exécuteur / auditeur, audit, correction)
+        │
+        ├─ Claude Code ⇄ Codex   (chacun exécute ou audite)
+        │
+        ├─ Frontend : Assistant Frontend (orchestrateur, skills, outils, directions artistiques)
+        ├─ Backend : Claude Code + Codex directement (architecture, API, base de données, logique métier)
+        └─ Intégration full-stack : tests, audit, corrections
+        ▼
+Application complète : preview, code, livraison (Studio)
+```
+
+| Composant | Responsabilité |
+|---|---|
+| Mon-Dev-Z12 | Plateforme globale |
+| Claudex Loop | Collaboration, alternance des rôles, audit et correction |
+| Assistant Frontend | Expertise et réalisation frontend (utilisé tel quel, non modifié) |
+| Claude Code, Codex | Exécution ou audit, rôles interchangeables selon les capacités |
+| Studio | Interface et prévisualisation |
+
+**Pas d'assistant backend autonome** tant qu'aucune nécessité n'est démontrée.
+
+**Exemple (application de gestion des achats), mode Automatique :**
+
+| Phase | Exécuteur | Auditeur |
+|---|---|---|
+| Analyse du besoin | Claude | Codex |
+| Architecture globale | Codex | Claude |
+| Direction artistique via Assistant Frontend | Claude | Codex |
+| Développement frontend avec les outils d'Assistant Frontend | Claude | Codex |
+| Développement backend | Codex | Claude |
+| Intégration | Claude | Codex |
+| Tests et validation | Codex | Claude |
+
+Si un outil d'Assistant Frontend exige Claude Code, Claude l'exécute et Codex en audite les résultats, sans reconstruire l'outil. Ces affectations sont des illustrations : le mode Automatique les décidera, sans supposer un modèle supérieur sans preuve.
+
+## Vue d'ensemble technique (MVP : tout sur le VPS, cahier A3)
 
 ```
 Navigateur (tablette, téléphone, bureau)

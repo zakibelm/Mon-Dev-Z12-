@@ -2,6 +2,8 @@
 
 Projet **claudex-fullstack-platform** — outil personnel de développement full-stack (alternative à Lovable) où Claude et Codex alternent exécuteur et auditeur, avec l'expertise d'Assistant Frontend.
 
+**Architecture :** Mon-Dev-Z12 est la plateforme ; Claudex Loop est son moteur de collaboration ; Assistant Frontend apporte l'expertise frontend, utilisé tel quel ; Claude Code et Codex développent et auditent l'ensemble.
+
 **Statut :** M0 **PARTIAL** — M1 en préparation — production **NO-GO**.
 
 ## Contenu

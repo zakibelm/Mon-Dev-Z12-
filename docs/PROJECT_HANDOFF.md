@@ -2,6 +2,8 @@
 
 ## Statuts
 
+**RECENTRAGE ARCHITECTURAL — M0 PARTIAL — PRODUCTION NO-GO.** Mon-Dev-Z12 est la plateforme ; Claudex Loop est son moteur ; Assistant Frontend n'est qu'une brique frontend utilisée telle quelle (voir `ARCHITECTURE.md`, `DECISIONS.md` D9).
+
 | Élément | Statut |
 |---|---|
 | **M0** | **PARTIAL** : qualification incomplète |
