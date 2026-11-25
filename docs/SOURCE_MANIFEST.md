@@ -12,6 +12,10 @@ Date de relevé : 25 novembre 2026.
 | Mode d'intégration | **Copie** dans `vendor/claudex-loop/` (sans historique git) | **Sous-module** `vendor/assistant-frontend` épinglé au SHA ci-dessus |
 | Pourquoi ce mode | Public + MIT : copie autorisée, auditable dans ce dépôt | Dépôt privé, ce dépôt est public : copier les fichiers exposerait le code. Le sous-module n'expose que l'URL et le SHA |
 
+## Licence de Claudex Loop (vérifiée le 25 novembre 2026)
+
+MIT, © 2026 Chase AI. Des parties (acte 1 « grill » de deux skills hérités, `CONTEXT-FORMAT.md`, `ADR-FORMAT.md`) sont adaptées de https://github.com/mattpocock/skills (MIT, © 2026 Matt Pocock) ; garder le `LICENSE`, les `THIRD-PARTY-NOTICES.md` des skills et `ACKNOWLEDGMENTS.md` dans la copie. La copie `vendor/claudex-loop/` est identique octet pour octet au SHA `53cddc42…` (contrôlé par `diff -r`).
+
 ## Licences à respecter (Assistant Frontend, d'après son `LICENCES.md`)
 
 | Skill | Licence | Obligation |

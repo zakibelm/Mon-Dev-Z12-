@@ -1,45 +1,41 @@
-# M1_QUALIFICATION — procédure de qualification réelle des deux CLI
+# M1_QUALIFICATION — qualification réelle du moteur Claudex (priorité absolue)
 
-**Statut : préparation seulement. Aucun test n'a été exécuté.** L'exécution exige l'autorisation du propriétaire et la satisfaction des critères M0 (voir `PROJECT_HANDOFF.md`). Un test n'est déclaré réussi qu'après exécution réelle, preuve à l'appui. Les tests simulés ne comptent pas.
+**Statut : M1 NOT_STARTED. Aucun test n'a été exécuté sur le VPS.** Lancement conditionné à la satisfaction des conditions M0 et à l'autorisation explicite du propriétaire. Un test non exécuté n'est jamais un PASS. Chaque résultat indique s'il est **réel** ou **simulé** ; un test simulé ne prouve jamais l'intégration.
 
 ## Pré-requis
 
-- Autorisation écrite du propriétaire pour lancer M1.
-- `COMPLIANCE.md` relu et revérifié le jour de l'exécution.
-- VPS prêt, utilisateur système dédié aux CLI (env. 2), aucune clé API dans l'environnement (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CODEX_API_KEY` absentes).
-- Dépôt de test **privé et jetable**, sans donnée sensible.
-- Relevé préalable de l'usage et de la facturation des deux comptes (pour le test 8).
+- Autorisation du propriétaire pour lancer M1 et accès au VPS.
+- `COMPLIANCE.md` revérifié le jour de l'exécution (statut actuel : `NOT_VERIFIED`).
+- Aucune clé API dans l'environnement des CLI (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CODEX_API_KEY` absentes).
+- Dépôt de test privé et jetable, sans donnée sensible. Relevé d'usage et de facturation des deux comptes avant le premier test.
 
-## Les 10 tests
+## Tests
 
-| # | Test | Procédure | Critère de réussite | Preuve à conserver | Statut |
+| # | Test | Procédure | Critère de réussite | Preuve | Statut |
 |---|---|---|---|---|---|
-| 1 | Authentification Claude Code | `claude --version`, connexion par le propriétaire (flux officiel), `claude auth status` | Connecté avec l'abonnement, pas une clé API | Sortie expurgée | NON EXÉCUTÉ |
-| 2 | Authentification Codex CLI | `codex --version`, `codex login --device-auth`, `codex login status` | Connecté avec le plan ChatGPT, pas une clé API | Sortie expurgée | NON EXÉCUTÉ |
-| 3 | Exécution réelle Claude | Tâche triviale en lecture seule, en mode non interactif | Réponse obtenue ; usage visible dans l'abonnement | Journal, relevé d'usage | NON EXÉCUTÉ |
-| 4 | Exécution réelle Codex | Même tâche avec `codex exec` | Réponse obtenue ; limites ChatGPT, aucun coût API | Journal, relevé d'usage | NON EXÉCUTÉ |
-| 5 | Claude exécuteur, Codex auditeur | Boucle Claudex Loop (`builder=claude`) sur un petit brief | `PLAN.md`, revue du plan par Codex, inspection finale par Codex, `PLAN-REVIEW-LOG.md` avec modèles demandés et observés | Journal complet | NON EXÉCUTÉ |
-| 6 | Codex exécuteur, Claude auditeur | Même boucle avec `builder=codex` | Mêmes critères, rôles inversés ; révision Claude en lecture seule | Journal complet | NON EXÉCUTÉ |
-| 7 | Audit contradictoire hors code | Soumettre une décision de structure ou de nommage à l'autre fournisseur | Objection documentée ; issue retenir / améliorer / remplacer / rejeter, justifiée | Échange et décision | NON EXÉCUTÉ |
-| 8 | Aucune facturation API non autorisée | Comparer facturation et usage avant/après les tests 3 à 7 ; vérifier l'absence de clés | Zéro frais ; aucun appel sur voie API | Relevés avant/après | NON EXÉCUTÉ |
-| 9 | Interruptions | Interrompre un CLI en cours de tâche, puis relancer | Reprise au dernier état valide, aucune action externe incertaine rejouée | Journal, état avant/après | NON EXÉCUTÉ |
-| 10 | Quotas | Observer ce que chaque CLI expose ; ne **pas** épuiser volontairement l'abonnement | Données de quota exposées, ou noté « inconnu » (cahier §4.8) ; comportement de suspension défini | Relevé de ce qui est exposé | NON EXÉCUTÉ |
+| T01 | Audit de l'environnement | Relever OS, CPU, RAM, stockage, Python, Node.js, Git, Docker, versions de Claude Code et Codex, permissions, connectivité réseau. Réutiliser l'infrastructure existante | Tout est relevé ; manques et conflits avec les services déjà hébergés identifiés | Sortie des commandes | NON EXÉCUTÉ |
+| T02 | Authentification Claude Code | Connexion par le propriétaire (flux officiel), `claude auth status`, une exécution minimale réelle | Abonnement personnel utilisé, aucune clé API | Sortie expurgée, relevé d'usage | NON EXÉCUTÉ |
+| T03 | Authentification Codex | `codex login --device-auth`, `codex login status`, une exécution minimale réelle | Plan ChatGPT Plus utilisé, aucune clé API | Sortie expurgée, relevé d'usage | NON EXÉCUTÉ |
+| T04 | Installation et qualification Claudex | Lire les instructions officielles, installer dans un environnement isolé, exécuter ses tests natifs, vérifier collaboration, récupération des résultats et codes de retour, relever les limites | Tests natifs verts sur le VPS ; limites consignées ; aucune réécriture du moteur | Journaux des tests | NON EXÉCUTÉ (voir « Résultats préliminaires ») |
+| T05 | Claude exécuteur, Codex auditeur | Tâche de développement simple ; résultat réel transmis à Codex ; objections traitées par Claude ; Codex vérifie la version corrigée | Chaque étape prouvée ; vrais échanges, aucune simulation | Journal Claudex, `PLAN-REVIEW-LOG.md` | NON EXÉCUTÉ |
+| T06 | Codex exécuteur, Claude auditeur | Même mécanisme, rôles inversés | L'alternance fonctionne réellement | Journal Claudex | NON EXÉCUTÉ |
+| T07 | Audit décisionnel | Un modèle propose une architecture ou une direction artistique ; l'autre en analyse pertinence, risques et alternatives ; le premier répond ; décision argumentée conservée. Pas de désaccord forcé si la proposition est satisfaisante | Décision documentée avec justification | Échange et décision | NON EXÉCUTÉ |
+| T08 | Qualification Assistant Frontend | Lancer Assistant Frontend dans son environnement natif sur une application fictive ; récupérer direction artistique, structure d'interface, skills sélectionnés, composants, recommandations UX/UI, proposition technique ; audit par l'autre fournisseur ; correction si nécessaire ; vérifier que les résultats sont transmissibles au moteur. Aucune modification d'Assistant Frontend | Proposition exploitable, auditée de façon indépendante, transmissible | Fichiers produits, audit | NON EXÉCUTÉ |
+| T09 | Interruptions et quotas | Erreurs, interruption d'un processus, fournisseur indisponible, reprise, conservation du contexte et des résultats ; quotas **par simulation**, sans épuiser les abonnements | Reprise sans rejouer d'action externe incertaine ; tests simulés étiquetés comme tels | Journaux | NON EXÉCUTÉ |
+| T10 | Facturation et conformité | Vérifier que seuls les mécanismes d'authentification autorisés sont utilisés ; aucune clé API ; aucun basculement payant ; aucun contournement. Si l'usage n'est pas autorisé ou insuffisamment établi : suspendre et présenter une alternative conforme | Zéro frais ; statut de conformité mis à jour | Relevés avant/après | NON EXÉCUTÉ |
 
-## Workflows complémentaires (après les tests 1 à 10)
+## Résultats préliminaires (hors VPS, **réels mais limités**)
 
-| # | Test | Procédure | Critère de réussite | Statut |
-|---|---|---|---|---|
-| 11 | Workflow frontend avec Assistant Frontend | Petit brief d'interface : Claude exécute avec Assistant Frontend dans son environnement natif, Codex audite les propositions avant, puis le livrable après | Audit décisionnel et audit d'exécution documentés ; contrôles d'Assistant Frontend réussis ; objections traitées | NON EXÉCUTÉ |
-| 12 | Workflow backend | Petit brief (API + base de données) : Codex exécute, Claude audite, puis rôles inversés sur une seconde phase | Code qui s'exécute, tests réussis, défauts classés (critique, significatif, mineur), preuves conservées | NON EXÉCUTÉ |
+Le 25 novembre 2026, dans l'environnement de cette session (pas le VPS), sur une copie jetable de `vendor/claudex-loop` : `scripts/validate.py` réussi (frontmatter, références, manifestes) ; `python -I -m unittest discover -s tests` : **37 tests OK** avec des CLI factices, sans appel de modèle. Cela montre que le code de Claudex est sain ; cela **ne qualifie pas** T04 sur le VPS et ne prouve aucune collaboration réelle avec les deux fournisseurs.
 
-Ordre : 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (en continu) → 9 → 10 → 11 → 12. Pas de construction du Studio avant que ces preuves démontrent la viabilité du moteur.
+## Gate de validation M1
+
+M1 est PASS seulement si tous les points suivants sont démontrés : Claude Code fonctionne réellement ; Codex fonctionne réellement ; Claudex fonctionne avec les deux fournisseurs ; les deux configurations exécuteur–auditeur sont démontrées ; l'audit contradictoire d'une proposition est démontré ; Assistant Frontend produit une proposition exploitable ; cette proposition est auditée par l'autre fournisseur ; les preuves sont conservées ; l'usage des abonnements est autorisé ; aucune facturation supplémentaire non autorisée n'est déclenchée.
 
 ## Arrêts immédiats
 
-- Tout signe de facturation API ou de dépassement payant : arrêt, rien n'est relancé.
-- Message d'usage non autorisé d'un fournisseur : arrêt, statut `BLOCKED_SUBSCRIPTION_COMPLIANCE`, sans contournement.
-- Authentification expirée : demander la reconnexion au propriétaire.
+Signe de facturation API ou de dépassement payant : arrêt. Message d'usage non autorisé : arrêt, `BLOCKED_SUBSCRIPTION_COMPLIANCE`, sans contournement. Authentification expirée : demander la reconnexion au propriétaire.
 
-## Après les 10 tests
+## Après M1
 
-Mettre à jour `COMPLIANCE.md` (statut par critère), `PLAN-REVIEW-LOG.md` (revue indépendante des livrables M0 par Codex, objections, corrections, décisions) et `DECISIONS.md` (D6 : stack, tranchée par les résultats).
+M2 (orchestration minimale) et M3 (prototype full-stack, dont le workflow backend) seulement après validation de M1 et autorisation de poursuivre. Voir `PLAN.md`.

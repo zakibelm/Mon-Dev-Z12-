@@ -1,19 +1,33 @@
-# PLAN — lots après M0
+# PLAN — séquence d'exécution et correspondance avec les lots historiques
 
-Le `PLAN_DIRECTEUR.md` cité par le cahier (lots M0–M8) n'est pas dans ce dépôt ; ce plan reprend le découpage minimal nécessaire au cahier v1.1 et devra être réconcilié avec lui s'il est retrouvé.
+## Séquence validée (25 novembre 2026)
 
-| Lot | Objet | Sortie vérifiable |
-|---|---|---|
-| **M0** (fait, documentaire) | Sources intégrées, inventaire, architecture minimale, risques | Les 9 documents de `docs/` |
-| **M1** Qualification réelle | Installer et authentifier Claude Code et Codex sur le VPS ; vérifier la conformité d'usage des abonnements ; inventorier les connecteurs atteignables ; exécuter une boucle Claudex Loop réelle ; mesurer ce que les CLI exposent (quotas, modèles) | Rapport de qualification ; levée ou maintien de `BLOCKED_SUBSCRIPTION_COMPLIANCE` |
-| **M2** Socle sécurisé | API, authentification, trois environnements, sandbox, preview isolée, persistance, checkpoint | Tests d'isolation négatifs réussis ; checkpoint restauré |
-| **M3** Collaboration | Sélecteur de 4 modes de rôles, double audit câblé, classification EVV, plafonds de cycles | Deux configurations de rôles testées ; audit décisionnel démontré sur une proposition frontend |
-| **M4** Studio | Fil à trois, rôles colorés + libellé, preview/Code, menu, contrôles | Parcours complet depuis une tablette |
-| **M5** Assistant Frontend | Les trois parcours (bibliothèque, demande directe, carte blanche) via le mécanisme contradictoire | Trois parcours fonctionnels |
-| **M6** Benchmark | Quatre configurations A–D (`BENCHMARK.md`) | Résultats chiffrés, décision sur la valeur des cycles supplémentaires |
-| **M7** Livraison | Export du code, suivi des phases, reprise multi-appareils | Export exploitable ; reprise après coupure |
-| **M8** Vercel (facultatif) | Séparer le Studio seulement si un bénéfice est démontré (C06) | Mesure avant/après |
+| Lot | Objet | Condition d'entrée | Sortie vérifiable | Statut |
+|---|---|---|---|---|
+| **M0** | Sources intégrées, documents, vérifications | — | `PROJECT_HANDOFF.md`, rapport de lot | **PARTIAL** |
+| **M1** | Qualification réelle du moteur Claudex (T01–T10) | M0 satisfait + autorisation du propriétaire | Gate M1 (`M1_QUALIFICATION.md`) | NOT_STARTED |
+| **M2** | Orchestration minimale : recevoir une demande, ouvrir un projet, décomposer, attribuer les rôles, lancer Claudex, appeler Assistant Frontend (frontend), lancer le backend directement avec Claude ou Codex, organiser audits et corrections, conserver décisions, checkpoints, livrables, gérer les interruptions | M1 PASS + autorisation | Un projet traité de bout en bout, journalisé | NON DÉMARRÉ |
+| **M3** | Premier prototype full-stack : gestion des stocks (tableau de bord, produits, recherche, filtres, formulaires, responsive ; API réelle, base persistante, création/modification/suppression, validation, erreurs) | M2 validé | Preview réelle, tests réussis, code exportable, audits indépendants | NON DÉMARRÉ |
+| **Studio** | Interface inspirée de Lovable (fil à trois rôles, preview, Preview/Code, historique, reprise, rôles, bibliothèque frontend, connecteurs, suivi, export) | M3 validé | Parcours complet sur tablette | NON DÉMARRÉ |
+| **Red Team** | Audit, tests d'isolation négatifs, qualification finale | Studio | Critères C11 du cahier | NON DÉMARRÉ |
 
-## Condition de passage en production
+Hébergement initial sur le VPS ; Vercel reste une option évolutive (cahier C06).
 
-Tous les critères du §7 du cahier (C11), dont zéro défaut critique non résolu et zéro facturation non autorisée. Tant que M1 n'a pas eu lieu : **NO-GO production**.
+## Correspondance avec les lots M0–M8 du plan directeur
+
+**Le plan directeur original n'est pas disponible** (introuvable dans ce dépôt, le Drive et Notion ; à fournir par le propriétaire). La correspondance ne peut donc pas être établie sur pièces et les lots historiques ne sont **pas renumérotés** ici. Les numéros M1–M3 ci-dessus sont ceux de la séquence validée du 25 novembre 2026.
+
+À rapprocher des lots historiques dès réception du plan directeur :
+
+| Élément du cahier v1.1 | Où il se place dans la séquence |
+|---|---|
+| Socle sécurisé (trois environnements, sandbox, preview isolée, API sécurisée) | M2 |
+| Persistance, checkpoints, reprise (C08) | M2 |
+| Sélecteur de 4 modes de rôles, double audit câblé, EVV proportionné (C01, C04, C09) | M2 |
+| Trois parcours frontend (C05) | M2 (entrée) et M3 (démonstration) |
+| Benchmark à 4 configurations (C12) | Après M3 (protocole : `BENCHMARK.md`) |
+| Export du code, suivi des phases | M3 et Studio |
+
+## Passage en production
+
+Tous les critères d'acceptation du §7 du cahier. Tant que M1 n'est pas PASS : **NO-GO**.

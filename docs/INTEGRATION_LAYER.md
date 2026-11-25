@@ -22,6 +22,16 @@ Mon-Dev-Z12 est la plateforme. Claudex Loop pilote la collaboration Claude–Cod
 
 Si Codex est exécuteur d'une phase frontend, il peut travailler sur les livrables ou les lire, mais rien n'oblige à lui faire exécuter les outils d'Assistant Frontend : Claude les exécute, Codex audite.
 
+## Lancement natif d'Assistant Frontend (relevé dans son dépôt, SHA `728aaf9`)
+
+- Prérequis : Node 22 (`.nvmrc` : 22.23.4), puis `npm ci`, `npx playwright install chromium`, `npm test`, `npm run ci` (doit afficher « Tout passe. »). Son `CLAUDE.md` annonce « Node 18 ou plus récent » alors que son README et `.nvmrc` demandent Node 22 : c'est la valeur de `.nvmrc` qui est retenue.
+- Lancement : dans Claude Code, à la racine de son dépôt, `/refonte <nom>` avec l'interface déposée dans `entrees/<nom>/` et un `BRIEF.md`.
+- Deux points de validation humains : directions (point 1), puis variantes (point 2).
+- Fichiers lisibles par machine produits en chemin : `bac-a-sable/<nom>/directions.json` et `propositions.json` (recommandation, variantes avec concept et premier écran), `references/<nom>/<nom>-direction.json`, `approbations/<nom>*.json`, puis `sorties/<nom>/LIVRAISON.md` et `DESIGN.md`.
+- Ses hooks de contrôle de design vivent dans `.claude/settings.local.json`, non versionné : à réinstaller sur le VPS (`npx impeccable install --providers=claude --scope=project`).
+
+**Interface minimale retenue :** échange par fichiers (brief en entrée, JSON et Markdown en sortie). **Question ouverte pour T08 :** comment franchir les deux points de validation sans humain dans la boucle ; à constater sur pièces, sans modifier Assistant Frontend.
+
 ## Adaptateurs
 
 Aucun adaptateur n'est développé tant qu'une incompatibilité réelle n'empêche pas le fonctionnement. Toute incompatibilité constatée en M1 ou plus tard est consignée dans `DECISIONS.md` avec la preuve, puis traitée.

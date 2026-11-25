@@ -1,41 +1,30 @@
 # PROJECT_HANDOFF — état au 25 novembre 2026
 
-## Statuts
+**M0 : PARTIAL — M1 : NOT_STARTED — PRODUCTION : NO-GO.**
+Architecture fonctionnelle : validée (D9 figée). Rapport détaillé : `docs/reports/RAPPORT_M0_2026-11-25.md`.
 
-**RECENTRAGE ARCHITECTURAL — M0 PARTIAL — PRODUCTION NO-GO.** Mon-Dev-Z12 est la plateforme ; Claudex Loop est son moteur ; Assistant Frontend n'est qu'une brique frontend utilisée telle quelle (voir `ARCHITECTURE.md`, `DECISIONS.md` D9).
+Mon-Dev-Z12 est la plateforme ; Claudex Loop est son moteur ; Assistant Frontend est une brique frontend utilisée telle quelle ; Claude Code et Codex développent et auditent l'ensemble.
 
-| Élément | Statut |
-|---|---|
-| **M0** | **PARTIAL** : qualification incomplète |
-| **M1** | Préparation faite (`M1_QUALIFICATION.md`) ; exécution conditionnée aux critères M0 et à l'autorisation du propriétaire |
-| **Production** | **NO-GO** |
+## Tâches réellement terminées (vérifiées)
 
-| Critère M0 | État |
-|---|---|
-| Claudex Loop intégré (copie, SHA `53cddc42…`) | Fait, déclaré non testé |
-| Assistant Frontend référencé (sous-module, SHA `728aaf9d…`) | Fait, déclaré non testé |
-| Neuf livrables M0 | Produits |
-| Documents de référence originaux | **Incomplet** : `PLAN_DIRECTEUR.md`, `ADDENDUM_V1.1.md`, `docs/reviews/` absents |
-| Conformité des abonnements | `NOT_VERIFIED` (`COMPLIANCE.md`) |
-| Revue indépendante par Codex | Non réalisée |
-| Tests réels | Non exécutés |
+- Sources intégrées : Claudex Loop copié (identique au SHA `53cddc42e39346fb8c6d5d612281a3b1add14e66`), Assistant Frontend en sous-module sur `728aaf9d24378f5aebba3f81c523dd41f01657c1`.
+- Licences vérifiées (`SOURCE_MANIFEST.md`) ; aucun secret dans l'historique ; aucun fichier d'Assistant Frontend dans l'arbre.
+- Tests natifs de Claudex : 37 OK sur une copie jetable, **hors VPS, CLI factices** : ce n'est pas une qualification M1.
+- Conditions officielles relevées : `NOT_VERIFIED` (`COMPLIANCE.md`).
+- Procédure M1 T01–T10 et gate : `M1_QUALIFICATION.md`.
 
-## Problèmes, actions, bénéfices
+## Tâches ouvertes
 
 | Problème | Action | Bénéfice |
 |---|---|---|
-| Documents de référence absents ; recherche dans tes anciennes conversations sans résultat | Déposer les originaux dans `docs/` (`PLAN_DIRECTEUR.md`, `ADDENDUM_V1.1.md`, `reviews/`) ; je vérifierai alors leur cohérence avec les 9 livrables, sans rien reconstituer | Documentation de référence fidèle |
-| Dépôt public, alors que les livrables décrivent l'organisation interne d'Assistant Frontend (noms d'agents, de skills, d'outils) | Décision du propriétaire : passer Mon-Dev-Z12- en privé ; l'historique déjà publié reste consultable tant que rien n'est purgé | Protection de l'architecture et de la propriété intellectuelle |
-| Pilotage par interface web non couvert par les conditions officielles | Obtenir une confirmation écrite (Anthropic) et vérifier OpenAI avant M1 ; alternative documentée dans `COMPLIANCE.md` | Décision fondée sur un écrit |
-| Codex absent, revue indépendante impossible | L'exécuter en M1 une fois Codex connecté (`PLAN-REVIEW-LOG.md`) | Plan contesté par un second modèle |
+| 4 commits locaux non poussés (`3ee8be3`, `0310340`, `f7af0d7` + le commit de ce lot) | Après autorisation explicite du propriétaire : décider de la visibilité, puis pousser | Dépôt distant à jour |
+| Dépôt public alors que des documents décrivent l'organisation interne d'Assistant Frontend | Décision du propriétaire : passage en privé (le sous-module reste un lien, sans copie) | Protection de l'architecture ; l'historique déjà publié reste consultable tant que non purgé |
+| Pas d'accès au VPS dans cette session | Fournir l'accès et autoriser M1 (T01 d'abord) | Début de la preuve réelle |
+| Conformité des abonnements pour le pilotage par interface web non établie | Obtenir une confirmation écrite d'Anthropic et vérifier OpenAI ; alternative : session Claude Code pilotée via le contrôle à distance officiel | Décision sur pièces |
+| Documents d'origine absents (plan directeur, addendum, reviews) | Les déposer dans `docs/` ; vérification de cohérence ensuite, sans rien reconstituer | Correspondance des lots établie |
+| Revue indépendante par Codex impossible sans Codex | La réaliser en M1 (`PLAN-REVIEW-LOG.md`) | Plan contesté par un second modèle |
 | Sous-module privé inaccessible sans jeton | Clé de déploiement ou jeton en lecture seule sur le VPS | Clone complet reproductible |
-
-## Contrôle de confidentialité (fait le 25 novembre 2026)
-
-- Aucun motif de secret (clés, jetons, clés privées) dans les trois commits publiés.
-- Aucun fichier d'Assistant-frontend- n'est dans l'arbre : seul un lien de sous-module vers le SHA `728aaf9d…` y figure.
-- **Mais** `INTEGRATION_MAP.md` et `SOURCE_MANIFEST.md` décrivent son organisation interne ; c'est d'ailleurs la raison de la recommandation de passage en privé ci-dessus.
 
 ## Discipline
 
-Pas de construction du Studio, pas de stack figée, pas de service supplémentaire, aucun push, changement de visibilité ou déploiement sans autorisation du propriétaire.
+Pas de construction du Studio avant démonstration du moteur ; pas de stack figée ; pas d'adaptateur sans incompatibilité démontrée ; aucun push, changement de visibilité ni dépense sans autorisation ; ne pas utiliser `git add -A` sans réinjecter le lien du sous-module.
