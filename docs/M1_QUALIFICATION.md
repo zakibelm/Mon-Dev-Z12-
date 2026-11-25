@@ -25,6 +25,15 @@
 | 9 | Interruptions | Interrompre un CLI en cours de tâche, puis relancer | Reprise au dernier état valide, aucune action externe incertaine rejouée | Journal, état avant/après | NON EXÉCUTÉ |
 | 10 | Quotas | Observer ce que chaque CLI expose ; ne **pas** épuiser volontairement l'abonnement | Données de quota exposées, ou noté « inconnu » (cahier §4.8) ; comportement de suspension défini | Relevé de ce qui est exposé | NON EXÉCUTÉ |
 
+## Workflows complémentaires (après les tests 1 à 10)
+
+| # | Test | Procédure | Critère de réussite | Statut |
+|---|---|---|---|---|
+| 11 | Workflow frontend avec Assistant Frontend | Petit brief d'interface : Claude exécute avec Assistant Frontend dans son environnement natif, Codex audite les propositions avant, puis le livrable après | Audit décisionnel et audit d'exécution documentés ; contrôles d'Assistant Frontend réussis ; objections traitées | NON EXÉCUTÉ |
+| 12 | Workflow backend | Petit brief (API + base de données) : Codex exécute, Claude audite, puis rôles inversés sur une seconde phase | Code qui s'exécute, tests réussis, défauts classés (critique, significatif, mineur), preuves conservées | NON EXÉCUTÉ |
+
+Ordre : 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 (en continu) → 9 → 10 → 11 → 12. Pas de construction du Studio avant que ces preuves démontrent la viabilité du moteur.
+
 ## Arrêts immédiats
 
 - Tout signe de facturation API ou de dépassement payant : arrêt, rien n'est relancé.
