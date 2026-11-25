@@ -1,26 +1,39 @@
 # PROJECT_HANDOFF — état au 25 novembre 2026
 
-**Statut : GO M0 terminé côté documents — NO-GO production.**
+## Statuts
 
-## Fait
+| Élément | Statut |
+|---|---|
+| **M0** | **PARTIAL** : qualification incomplète |
+| **M1** | Préparation faite (`M1_QUALIFICATION.md`) ; exécution conditionnée aux critères M0 et à l'autorisation du propriétaire |
+| **Production** | **NO-GO** |
 
-- Dépôt public `zakibelm/Mon-Dev-Z12-` : cahier v1.1, README, 9 livrables M0.
-- Claudex Loop copié dans `vendor/claudex-loop/` (SHA `53cddc4`, MIT).
-- Assistant Frontend lié en sous-module `vendor/assistant-frontend` (SHA `728aaf9`, dépôt privé).
+| Critère M0 | État |
+|---|---|
+| Claudex Loop intégré (copie, SHA `53cddc42…`) | Fait, déclaré non testé |
+| Assistant Frontend référencé (sous-module, SHA `728aaf9d…`) | Fait, déclaré non testé |
+| Neuf livrables M0 | Produits |
+| Documents de référence originaux | **Incomplet** : `PLAN_DIRECTEUR.md`, `ADDENDUM_V1.1.md`, `docs/reviews/` absents |
+| Conformité des abonnements | `NOT_VERIFIED` (`COMPLIANCE.md`) |
+| Revue indépendante par Codex | Non réalisée |
+| Tests réels | Non exécutés |
 
-## Bloquants et alternatives
+## Problèmes, actions, bénéfices
 
 | Problème | Action | Bénéfice |
 |---|---|---|
-| Conformité d'usage des abonnements non vérifiée (`BLOCKED_SUBSCRIPTION_COMPLIANCE`) | M1 : lire les conditions Claude Pro/Max et ChatGPT Plus, tester un usage CLI sur le VPS | Décision documentée avant tout investissement dans le Studio |
-| Codex non authentifié : pas de revue indépendante | Connecter Codex sur le VPS puis lancer la revue du plan (voir `PLAN-REVIEW-LOG.md`) | Plan contesté par un second modèle |
-| Sous-module privé inaccessible sans jeton | Fournir une clé de déploiement ou un jeton en lecture seule sur le VPS ; ou rendre ce dépôt privé et copier le code | Clone complet reproductible |
-| `PLAN_DIRECTEUR.md`, `ADDENDUM_V1.1.md`, `docs/reviews/` absents | Les ajouter à `docs/` | Documentation de référence complète |
+| Documents de référence absents ; recherche dans tes anciennes conversations sans résultat | Déposer les originaux dans `docs/` (`PLAN_DIRECTEUR.md`, `ADDENDUM_V1.1.md`, `reviews/`) ; je vérifierai alors leur cohérence avec les 9 livrables, sans rien reconstituer | Documentation de référence fidèle |
+| Dépôt public, alors que les livrables décrivent l'organisation interne d'Assistant Frontend (noms d'agents, de skills, d'outils) | Décision du propriétaire : passer Mon-Dev-Z12- en privé ; l'historique déjà publié reste consultable tant que rien n'est purgé | Protection de l'architecture et de la propriété intellectuelle |
+| Pilotage par interface web non couvert par les conditions officielles | Obtenir une confirmation écrite (Anthropic) et vérifier OpenAI avant M1 ; alternative documentée dans `COMPLIANCE.md` | Décision fondée sur un écrit |
+| Codex absent, revue indépendante impossible | L'exécuter en M1 une fois Codex connecté (`PLAN-REVIEW-LOG.md`) | Plan contesté par un second modèle |
+| Sous-module privé inaccessible sans jeton | Clé de déploiement ou jeton en lecture seule sur le VPS | Clone complet reproductible |
 
-## Prochaine action
+## Contrôle de confidentialité (fait le 25 novembre 2026)
 
-M1 : installer et authentifier les deux CLI sur le VPS, puis exécuter une boucle Claudex Loop réelle sur un petit brief.
+- Aucun motif de secret (clés, jetons, clés privées) dans les trois commits publiés.
+- Aucun fichier d'Assistant-frontend- n'est dans l'arbre : seul un lien de sous-module vers le SHA `728aaf9d…` y figure.
+- **Mais** `INTEGRATION_MAP.md` et `SOURCE_MANIFEST.md` décrivent son organisation interne ; c'est d'ailleurs la raison de la recommandation de passage en privé ci-dessus.
 
-## Rappel du cahier
+## Discipline
 
-Aucune implémentation prématurée, aucun déploiement sans autorisation. Les prochaines décisions se fondent sur les résultats réels de M1.
+Pas de construction du Studio, pas de stack figée, pas de service supplémentaire, aucun push, changement de visibilité ou déploiement sans autorisation du propriétaire.

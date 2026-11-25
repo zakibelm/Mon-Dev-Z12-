@@ -12,6 +12,7 @@ Format imposé : Problème → Action → Bénéfice.
 | S6 | Consommation hors abonnement (clé API, facturation supplémentaire) | Aucune clé API stockée ; appel non exécuté si un risque de facturation est détecté (cahier §6) | Zéro facturation non autorisée |
 | S7 | Scripts tiers (skills, `npx`) exécutés pendant un build | Exécution en env. 3 uniquement, réseau restreint, versions figées (`package-lock.json`, `skills-lock.json`) | Une dépendance compromise reste confinée |
 | S8 | Épuisement des ressources du VPS par une sandbox | Limites CPU, mémoire, durée, espace disque par sandbox | Le VPS reste disponible pour les autres projets |
+| S10 | Le Studio relaie ou stocke des identifiants d'abonnement (interdit par les conditions d'Anthropic) | Connexion faite par Zaki dans le CLI (env. 2) ; l'API ne lit, ne stocke ni n'expose jamais de jeton ni `auth.json` | Conformité et aucun vol de session possible via le Studio |
 | S9 | Action sensible sans trace | Journal des actions sensibles (connexion, changement de rôle, approbation, export) | Traçabilité et reprise après incident |
 
 ## Vérifications obligatoires avant production

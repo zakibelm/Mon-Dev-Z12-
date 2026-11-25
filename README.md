@@ -2,15 +2,18 @@
 
 Projet **claudex-fullstack-platform** — outil personnel de développement full-stack (alternative à Lovable) où Claude et Codex alternent exécuteur et auditeur, avec l'expertise d'Assistant Frontend.
 
-**Statut :** GO M0 — NO-GO production tant que la qualification réelle (M1) n'est pas terminée.
+**Statut :** M0 **PARTIAL** — M1 en préparation — production **NO-GO**.
 
 ## Contenu
 
 | Chemin | Rôle |
 |---|---|
-| `docs/CAHIER_DES_CHARGES.md` | Cahier des charges v1.1 |
+| `docs/CAHIER_DES_CHARGES_V1.1.md` | Cahier des charges v1.1 |
 | `docs/SOURCE_MANIFEST.md` | Sources, SHA exacts, licences |
 | `docs/INTEGRATION_MAP.md` | Capacités réutilisables et écarts |
+| `docs/INTEGRATION_LAYER.md` | Spécification de la couche entre Claudex et Assistant Frontend |
+| `docs/COMPLIANCE.md` | Conformité des abonnements (statut `NOT_VERIFIED`) |
+| `docs/M1_QUALIFICATION.md` | Procédure des 10 tests réels (non exécutés) |
 | `docs/ARCHITECTURE.md`, `SECURITY.md`, `PLAN.md`, `DECISIONS.md`, `BENCHMARK.md` | Livrables M0 |
 | `docs/PLAN-REVIEW-LOG.md`, `PROJECT_HANDOFF.md` | Revue et passation |
 | `vendor/claudex-loop/` | [Claudex Loop](https://github.com/chaseai-yt/claudex-loop) (MIT), copie au SHA `53cddc4` |
