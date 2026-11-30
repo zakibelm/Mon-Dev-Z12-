@@ -24,12 +24,12 @@ Inventaire fondé sur la lecture réelle des deux dépôts (SHA dans `SOURCE_MAN
 
 | Besoin du cahier | État | Où ça se construit |
 |---|---|---|
-| Studio web (fil à trois, rôles colorés + libellé, preview, Code, menu) | À construire | M3–M4 |
+| Studio web (fil à trois, rôles colorés + libellé, preview, Code, menu) | À construire | M5 |
 | API sécurisée, authentification propriétaire, journal des actions sensibles | À construire | M2 |
 | Sandboxes isolées + preview sur origine séparée | À construire | M2 |
-| Mode de rôles **Automatique** et **alternance par phase** | À construire (Claudex Loop ne fournit que les deux modes fixes) | M3 |
+| Mode de rôles **Automatique** et **alternance par phase** | À construire (Claudex Loop ne fournit que les deux modes fixes) | M2 |
 | **Audit décisionnel d'une proposition frontend par Codex** | Écart réel : dans l'Assistant Frontend, c'est l'humain qui valide ; aucun second modèle ne conteste les directions | M3, via une revue Claudex Loop appliquée à `directions.html` avant le point de validation 1 |
-| Classification EVV critique / significatif / mineur | À construire (Assistant Frontend a des seuils chiffrés, pas cette taxonomie) | M3 |
+| Classification EVV critique / significatif / mineur | À construire (Assistant Frontend a des seuils chiffrés, pas cette taxonomie) | M2 |
 | Persistance, checkpoints restaurables, reprise après coupure (C08) | À construire | M2 |
 | Suivi d'abonnement et de quotas | À vérifier : dépend de ce que les CLI exposent réellement | M1 |
 | Registre de connecteurs testés (A5) | À construire après inventaire réel depuis le VPS | M1 |

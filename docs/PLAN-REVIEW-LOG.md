@@ -18,4 +18,4 @@
 ## Limites connues de cette session
 
 - Aucune exécution des CLI : tout l'inventaire vient de la lecture des fichiers, pas de tests réels.
-- Le `PLAN_DIRECTEUR.md`, `docs/ADDENDUM_V1.1.md` et `docs/reviews/` cités par le cahier ne sont pas dans ce dépôt.
+- `PLAN_DIRECTEUR.md` et `SOP.md` (version 2.0) ont été fournis et intégrés le 30 novembre 2026. `docs/ADDENDUM_V1.1.md` et `docs/reviews/` restent introuvables : `CRITERES_ACCEPTATION.md` remplace l'addendum ; les évaluations indépendantes ne se recréent pas.

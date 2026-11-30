@@ -45,4 +45,4 @@ Signe de facturation API ou de dépassement payant : arrêt. Message d'usage non
 
 ## Après M1
 
-M2 (orchestration minimale) et M3 (prototype full-stack, dont le workflow backend) seulement après validation de M1 et autorisation de poursuivre. Voir `PLAN.md`.
+M2 (orchestration), M3 (intégration d'Assistant Frontend) puis M4 (prototype full-stack, dont le workflow backend) seulement après validation de M1 et autorisation de poursuivre. Voir `PLAN.md`.
