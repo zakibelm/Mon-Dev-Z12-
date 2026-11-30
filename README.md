@@ -14,6 +14,9 @@ Projet **claudex-fullstack-platform** — outil personnel de développement full
 | `docs/SOURCE_MANIFEST.md` | Sources, SHA exacts, licences |
 | `docs/INTEGRATION_MAP.md` | Capacités réutilisables et écarts |
 | `docs/INTEGRATION_LAYER.md` | Spécification de la couche entre Claudex et Assistant Frontend |
+| `docs/PLAN_DIRECTEUR_V2.md` | Nouveau plan directeur (remplace l'original introuvable) |
+| `docs/CRITERES_ACCEPTATION.md` | Critères C01–C12 rattachés à des tests (remplace l'addendum introuvable) |
+| `docs/reports/` | Rapport de lot M0 et audit « truth mode » / red team du 30 novembre |
 | `docs/COMPLIANCE.md` | Conformité des abonnements (statut `NOT_VERIFIED`) |
 | `docs/M1_QUALIFICATION.md` | Procédure des 10 tests réels (non exécutés) |
 | `docs/ARCHITECTURE.md`, `SECURITY.md`, `PLAN.md`, `DECISIONS.md`, `BENCHMARK.md` | Livrables M0 |

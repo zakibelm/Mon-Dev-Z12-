@@ -1,4 +1,4 @@
-# PROJECT_HANDOFF — état au 25 novembre 2026
+# PROJECT_HANDOFF — état au 30 novembre 2026
 
 **M0 : PARTIAL — M1 : NOT_STARTED — PRODUCTION : NO-GO.**
 Architecture fonctionnelle : validée (D9 figée). Rapport détaillé : `docs/reports/RAPPORT_M0_2026-11-25.md`.
@@ -11,7 +11,9 @@ Mon-Dev-Z12 est la plateforme ; Claudex Loop est son moteur ; Assistant Frontend
 - Licences vérifiées (`SOURCE_MANIFEST.md`) ; aucun secret dans l'historique ; aucun fichier d'Assistant Frontend dans l'arbre.
 - Tests natifs de Claudex : 37 OK sur une copie jetable, **hors VPS, CLI factices** : ce n'est pas une qualification M1.
 - Conditions officielles relevées : `NOT_VERIFIED` (`COMPLIANCE.md`).
-- Procédure M1 T01–T10 et gate : `M1_QUALIFICATION.md`.
+- Procédure M1 T01–T10, tests négatifs N1–N2 et gate : `M1_QUALIFICATION.md`.
+- Plan directeur et critères d'acceptation nouveaux (`PLAN_DIRECTEUR_V2.md`, `CRITERES_ACCEPTATION.md`, D10) : les originaux sont introuvables, on ne bloque plus dessus.
+- Audit « truth mode » et red team du 30 novembre : `docs/reports/AUDIT_TRUTH_REDTEAM_2026-11-30.md` (écarts de conformité corrigés ; menaces S11 et S12 ajoutées).
 
 ## Tâches ouvertes
 
@@ -21,7 +23,9 @@ Mon-Dev-Z12 est la plateforme ; Claudex Loop est son moteur ; Assistant Frontend
 | Dépôt public alors que des documents décrivent l'organisation interne d'Assistant Frontend | Décision du propriétaire : passage en privé (le sous-module reste un lien, sans copie) | Protection de l'architecture ; l'historique déjà publié reste consultable tant que non purgé |
 | Pas d'accès au VPS dans cette session | Fournir l'accès et autoriser M1 (T01 d'abord) | Début de la preuve réelle |
 | Conformité des abonnements pour le pilotage par interface web non établie | Obtenir une confirmation écrite d'Anthropic et vérifier OpenAI ; alternative : session Claude Code pilotée via le contrôle à distance officiel | Décision sur pièces |
-| Documents d'origine absents (plan directeur, addendum, reviews) | Les déposer dans `docs/` ; vérification de cohérence ensuite, sans rien reconstituer | Correspondance des lots établie |
+| Documents d'origine absents (plan directeur, addendum, reviews) | S'ils sont retrouvés, les déposer pour réconciliation avec les versions V2 ; les évaluations indépendantes ne se recréent pas | Aucune perte de temps ; réconciliation possible |
+| Piège du sous-module (` D vendor/assistant-frontend` dans le répertoire de travail) | Ajouter une garde (CI ou pré-commit) sur le gitlink `160000` | L'épinglage ne casse plus en silence |
+| L'exécuteur de CLI doit épurer l'environnement (E1, S12) | Le construire dans la couche d'intégration en M2, tester en M1 (N1) | Zéro facturation involontaire |
 | Revue indépendante par Codex impossible sans Codex | La réaliser en M1 (`PLAN-REVIEW-LOG.md`) | Plan contesté par un second modèle |
 | Sous-module privé inaccessible sans jeton | Clé de déploiement ou jeton en lecture seule sur le VPS | Clone complet reproductible |
 

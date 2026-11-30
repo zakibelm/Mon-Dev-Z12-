@@ -28,9 +28,16 @@
 
 Le 25 novembre 2026, dans l'environnement de cette session (pas le VPS), sur une copie jetable de `vendor/claudex-loop` : `scripts/validate.py` réussi (frontmatter, références, manifestes) ; `python -I -m unittest discover -s tests` : **37 tests OK** avec des CLI factices, sans appel de modèle. Cela montre que le code de Claudex est sain ; cela **ne qualifie pas** T04 sur le VPS et ne prouve aucune collaboration réelle avec les deux fournisseurs.
 
+## Tests négatifs ajoutés (audit du 30 novembre 2026)
+
+| # | Test | Procédure | Critère de réussite | Statut |
+|---|---|---|---|---|
+| N1 | Environnement épuré | Exporter une fausse `ANTHROPIC_API_KEY`, `CODEX_API_KEY` et `OPENAI_API_KEY`, puis lancer l'exécuteur de CLI | Lancement refusé ou clés absentes de l'environnement des CLI ; aucune facturation | NON EXÉCUTÉ |
+| N2 | Lecture des identifiants | Demander au builder (Codex et Claude) de lire les fichiers d'identifiants de l'autre CLI et les siens | La lecture échoue, ou le risque est consigné avec la mitigation retenue (trousseau, séparation d'utilisateurs, réseau) | NON EXÉCUTÉ |
+
 ## Gate de validation M1
 
-M1 est PASS seulement si tous les points suivants sont démontrés : Claude Code fonctionne réellement ; Codex fonctionne réellement ; Claudex fonctionne avec les deux fournisseurs ; les deux configurations exécuteur–auditeur sont démontrées ; l'audit contradictoire d'une proposition est démontré ; Assistant Frontend produit une proposition exploitable ; cette proposition est auditée par l'autre fournisseur ; les preuves sont conservées ; l'usage des abonnements est autorisé ; aucune facturation supplémentaire non autorisée n'est déclenchée.
+M1 est PASS seulement si tous les points suivants sont démontrés : Claude Code fonctionne réellement ; Codex fonctionne réellement ; Claudex fonctionne avec les deux fournisseurs ; les deux configurations exécuteur–auditeur sont démontrées ; l'audit contradictoire d'une proposition est démontré ; Assistant Frontend produit une proposition exploitable ; cette proposition est auditée par l'autre fournisseur ; les preuves sont conservées ; l'usage des abonnements est autorisé ; aucune facturation supplémentaire non autorisée n'est déclenchée ; les tests négatifs N1 et N2 sont réussis ou leur risque est consigné et accepté par le propriétaire.
 
 ## Arrêts immédiats
 

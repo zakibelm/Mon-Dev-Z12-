@@ -15,9 +15,9 @@ Hébergement initial sur le VPS ; Vercel reste une option évolutive (cahier C06
 
 ## Correspondance avec les lots M0–M8 du plan directeur
 
-**Le plan directeur original n'est pas disponible** (introuvable dans ce dépôt, le Drive et Notion ; à fournir par le propriétaire). La correspondance ne peut donc pas être établie sur pièces et les lots historiques ne sont **pas renumérotés** ici. Les numéros M1–M3 ci-dessus sont ceux de la séquence validée du 25 novembre 2026.
+**Le plan directeur original est introuvable** (dépôt, GitHub, Drive, Notion, conversations). Le 30 novembre 2026, le propriétaire a décidé de ne pas bloquer sur sa recherche : un **nouveau plan directeur**, `PLAN_DIRECTEUR_V2.md`, le remplace, avec `CRITERES_ACCEPTATION.md` à la place de l'addendum. La numérotation M0–M3 / Studio / Red Team de ce plan est désormais la référence ; les anciens lots M0–M8 ne sont plus utilisés. Si l'original est retrouvé, il sera réconcilié, pas substitué.
 
-À rapprocher des lots historiques dès réception du plan directeur :
+Placement des éléments du cahier dans la séquence :
 
 | Élément du cahier v1.1 | Où il se place dans la séquence |
 |---|---|

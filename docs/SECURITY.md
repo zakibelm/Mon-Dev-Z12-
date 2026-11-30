@@ -14,6 +14,8 @@ Format imposé : Problème → Action → Bénéfice.
 | S8 | Épuisement des ressources du VPS par une sandbox | Limites CPU, mémoire, durée, espace disque par sandbox | Le VPS reste disponible pour les autres projets |
 | S10 | Le Studio relaie ou stocke des identifiants d'abonnement (interdit par les conditions d'Anthropic) | Connexion faite par Zaki dans le CLI (env. 2) ; l'API ne lit, ne stocke ni n'expose jamais de jeton ni `auth.json` | Conformité et aucun vol de session possible via le Studio |
 | S9 | Action sensible sans trace | Journal des actions sensibles (connexion, changement de rôle, approbation, export) | Traçabilité et reprise après incident |
+| S11 | Injection de prompt (README, dépendance ou page web piégés) qui pousse le builder de l'env. 2 à lire ou exfiltrer les fichiers d'identifiants des CLI, qui vivent à côté de lui | Test négatif en M1 (le builder doit échouer à lire ces fichiers) ; stockage par trousseau si le CLI le permet ; sortie réseau restreinte ; aucun secret dans l'arbre de travail | Le vol de session par un projet piégé est testé avant d'exister (hypothèse non testée au 30 novembre) |
+| S12 | Variables d'environnement héritées par les CLI (clé API présente = facturation API silencieuse ; le moteur ne les épure pas) | Exécuteur de CLI avec environnement minimal en liste blanche ; contrôle de connexion avant chaque tour ; test négatif avec une fausse clé | Zéro facturation involontaire, démontré |
 
 ## Vérifications obligatoires avant production
 
