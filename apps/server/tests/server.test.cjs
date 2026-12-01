@@ -184,3 +184,43 @@ test('credit: detecteur, echec epuise detecte, succes et avertissement ignores',
   assert.strictEqual(_fs.existsSync(path.join(T, 'q.json')), false);
   _fs.rmSync(T, { recursive: true, force: true });
 });
+
+// --- tours (plan, revue) ---
+const TREQ = path.join(os.tmpdir(), 'mondev-turn-req-' + process.pid + '.json');
+const TST = path.join(os.tmpdir(), 'mondev-turns-' + process.pid + '.json');
+process.env.MONDEV_TURN_REQ = TREQ;
+process.env.MONDEV_TURNS = TST;
+const PID1 = 'p-20261201-120000-ab12';
+const getTurns = async () => JSON.parse((await call({ host: '127.0.0.1', port, method: 'GET', path: '/api/turns' })).body);
+test('tours: aucun fichier => liste vide', async () => {
+  _fs.rmSync(TST, { force: true });
+  assert.deepStrictEqual(await getTurns(), { projets: [] });
+});
+test('tours: liste filtree, champs inconnus et etats invalides ignores', async () => {
+  _fs.writeFileSync(TST, JSON.stringify({ projets: [
+    { id: PID1, titre: 'Mon projet', etat: 'plan_pret', creee: '2026-12-01T12:00:00Z', message: 'ok', secret: 'x' },
+    { id: '../etc', titre: 'mauvais', etat: 'plan_pret' },
+    { id: 'p-20261201-120001-cd34', titre: 'bad etat', etat: 'hack' }] }));
+  const j = await getTurns();
+  assert.strictEqual(j.projets.length, 1);
+  assert.strictEqual(j.projets[0].id, PID1);
+  assert.ok(!JSON.stringify(j).includes('secret'));
+});
+test('tours: plan accepte sur le socket, refuse sur TCP, texte invalide 422, occupe 409', async () => {
+  _fs.rmSync(TREQ, { force: true });
+  assert.strictEqual((await postT('/api/turns/plan', JSON.stringify({ text: 'x' }))).status, 405);
+  assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: '   ' }))).status, 422);
+  assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'a'.repeat(4001) }))).status, 422);
+  assert.strictEqual(_fs.existsSync(TREQ), false);
+  assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'Une page vitrine' }))).status, 202);
+  assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'plan', text: 'Une page vitrine' });
+  assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'autre' }))).status, 409);
+});
+test('tours: revue acceptee avec un identifiant valide seulement', async () => {
+  _fs.rmSync(TREQ, { force: true });
+  assert.strictEqual((await postU('/api/turns/..%2F..%2Fetc/review')).status, 404);
+  assert.strictEqual((await postT('/api/turns/' + PID1 + '/review')).status, 405);
+  assert.strictEqual((await postU('/api/turns/' + PID1 + '/review')).status, 202);
+  assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'review', id: PID1 });
+  _fs.rmSync(TREQ, { force: true });
+});

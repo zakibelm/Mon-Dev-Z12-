@@ -1,6 +1,6 @@
 (function () {
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
-  var css = 'main:has(.at){max-width:1500px}.at-msg,.at-in textarea,.at-in button{font-size:.95rem}.at{display:grid;grid-template-columns:200px minmax(0,1fr) minmax(0,1.1fr);gap:12px;height:calc(100vh - 130px);min-height:420px}' +
+  var css = 'main:has(.at){max-width:1500px}.at-msg,.at-in textarea,.at-in button{font-size:.95rem}.at{display:grid;grid-template-columns:260px minmax(0,1fr) minmax(0,1.1fr);gap:12px;height:calc(100vh - 130px);min-height:420px}' +
     '.at-col{background:var(--card);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}' +
     '.at-h{padding:10px 14px;border-bottom:1px solid var(--line);font-weight:600;display:flex;gap:8px;align-items:center}' +
     '.at-b{padding:12px 14px;overflow:auto;flex:1;min-height:0}' +
@@ -33,20 +33,24 @@
     var root = el('div', 'at'); c.appendChild(root);
 
     var left = el('div', 'at-col'); left.appendChild(el('div', 'at-h', 'Projets'));
-    var lb = el('div', 'at-b'); lb.appendChild(el('div', 'at-empty', 'Aucun projet pour le moment.')); left.appendChild(lb);
+    var lb = el('div', 'at-b'); left.appendChild(lb);
 
     var mid = el('div', 'at-col'); mid.appendChild(el('div', 'at-h', 'Discussion'));
     var alerts = el('div', 'at-b'); alerts.style.flex = '0 0 auto'; alerts.style.padding = '0 14px'; mid.appendChild(alerts);
     var msgs = el('div', 'at-b');
-    msgs.appendChild(el('div', 'at-msg at-sys', 'Bonjour. Décris ce que tu veux construire. La boucle Claude / Codex n’est pas encore branchée : tes messages restent sur cet écran pour l’instant.'));
+    msgs.appendChild(el('div', 'at-msg at-sys', 'Bonjour. Décris ce que tu veux construire. Ton message devient un projet avec un plan ; tu lances ensuite la revue, un tour à la fois.'));
     mid.appendChild(msgs);
     var inp = el('div', 'at-in'); var ta = el('textarea'); ta.placeholder = 'Attribue une tâche ou pose une question'; ta.rows = 2; ta.maxLength = 4000;
     var send = el('button', '', 'Envoyer'); inp.appendChild(ta); inp.appendChild(send); mid.appendChild(inp);
     function post() {
       var v = ta.value.trim(); if (!v) return;
+      send.disabled = true;
       msgs.appendChild(el('div', 'at-msg at-me', v));
-      msgs.appendChild(el('div', 'at-msg at-sys', 'Pas envoyé à un modèle : la boucle n’est pas encore branchée.'));
-      ta.value = ''; msgs.scrollTop = msgs.scrollHeight;
+      fetch('/api/turns/plan', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: v }) }).then(function (r) {
+        msgs.appendChild(el('div', 'at-msg at-sys', r.status === 202 ? 'Projet cr\u00e9\u00e9 : le plan est pr\u00eat. Clique \u00ab Lancer la revue \u00bb \u00e0 gauche quand tu veux.' : r.status === 409 ? 'Une demande est d\u00e9j\u00e0 en cours, r\u00e9essaie dans un instant.' : 'La demande n\u2019a pas pu \u00eatre enregistr\u00e9e.'));
+        if (r.status === 202) { ta.value = ''; setTimeout(loadTurns, 2500); }
+        send.disabled = false; msgs.scrollTop = msgs.scrollHeight;
+      }).catch(function () { msgs.appendChild(el('div', 'at-msg at-sys', 'Erreur r\u00e9seau.')); send.disabled = false; });
     }
     send.addEventListener('click', post);
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); post(); } });
@@ -65,6 +69,26 @@
 
     root.appendChild(left); root.appendChild(mid); root.appendChild(right);
 
+
+    var LAB = { plan_pret: 'Plan pr\u00eat', revue_desactivee: 'Revue d\u00e9sactiv\u00e9e', pause: 'En pause (cr\u00e9dit)', revue_en_cours: 'Revue en cours', revue_terminee: 'Revue termin\u00e9e', revue_echec: 'Revue \u00e9chou\u00e9e' };
+    function loadTurns() {
+      fetch('/api/turns', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+        lb.textContent = '';
+        if (!j || !j.projets.length) { lb.appendChild(el('div', 'at-empty', 'Aucun projet pour le moment.')); return; }
+        j.projets.slice().reverse().forEach(function (pr) {
+          var b = el('div', 'at-msg at-sys'); b.style.maxWidth = '100%';
+          b.appendChild(el('div', 't', pr.titre));
+          b.appendChild(el('div', 'at-empty', (LAB[pr.etat] || pr.etat) + (pr.message ? ' \u2014 ' + pr.message : '')));
+          if (pr.etat === 'plan_pret' || pr.etat === 'revue_desactivee' || pr.etat === 'pause' || pr.etat === 'revue_echec') {
+            var rv = el('button', 'at-btn2', 'Lancer la revue'); rv.style.marginTop = '6px';
+            rv.addEventListener('click', function () { rv.disabled = true; fetch('/api/turns/' + pr.id + '/review', { method: 'POST', credentials: 'same-origin' }).then(function () { setTimeout(loadTurns, 2500); }); });
+            b.appendChild(rv);
+          }
+          lb.appendChild(b);
+        });
+      }).catch(function () { lb.textContent = ''; });
+    }
+    loadTurns();
     function loadCredit() {
       fetch('/api/credit', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
         alerts.textContent = '';
@@ -85,5 +109,6 @@
     }
     loadCredit();
     timer = setInterval(function () { if (!root.isConnected) { clearInterval(timer); timer = null; return; } loadCredit(); }, 30000);
+    var t2 = setInterval(function () { if (!root.isConnected) { clearInterval(t2); return; } loadTurns(); }, 5000);
   };
 })();

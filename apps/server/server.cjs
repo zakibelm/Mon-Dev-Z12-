@@ -67,6 +67,29 @@ function writeCreditReq(obj) {
   fs.writeFileSync(t, JSON.stringify(obj), { mode: 0o640 });
   fs.renameSync(t, f);
 }
+const PID = /^p-\d{8}-\d{6}-[0-9a-f]{4}$/;
+const TETAT = ['plan_pret', 'revue_desactivee', 'pause', 'revue_en_cours', 'revue_terminee', 'revue_echec'];
+function readTurns() {
+  const out = { projets: [] };
+  try {
+    const j = JSON.parse(fs.readFileSync(process.env.MONDEV_TURNS || '/var/lib/mondev-turns/turns.json', 'utf8'));
+    if (!j || !Array.isArray(j.projets)) return out;
+    for (const o of j.projets.slice(-30)) {
+      if (!o || typeof o.id !== 'string' || !PID.test(o.id) || !TETAT.includes(o.etat)) continue;
+      const s = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
+      out.projets.push({ id: o.id, titre: s(o.titre, 60) || 'Projet', etat: o.etat, creee: s(o.creee, 20), message: s(o.message, 200) || '', statut: s(o.statut, 30) });
+    }
+  } catch (e) { /* aucun projet */ }
+  return out;
+}
+function writeTurnReq(obj) {
+  const f = process.env.MONDEV_TURN_REQ || '/var/lib/mondev/turn-request.json';
+  if (fs.existsSync(f)) return false;
+  const t = f + '.tmp';
+  fs.writeFileSync(t, JSON.stringify(obj), { mode: 0o640 });
+  fs.renameSync(t, f);
+  return true;
+}
 function handler(allowWrite) {
   return (req, res) => {
     const lm = /^\/api\/subscriptions\/(chatgpt|claude)\/(login|start|code)$/.exec(req.url);
@@ -98,6 +121,27 @@ function handler(allowWrite) {
     if (cm) {
       if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
       writeCreditReq({ provider: cm[1] });
+      return send(res, 202, { ok: true });
+    }
+    if (req.url === '/api/turns') return req.method === 'GET' ? send(res, 200, readTurns()) : send(res, 405, { error: 'method' });
+    if (req.url === '/api/turns/plan') {
+      if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
+      if (!(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, { error: 'json_required' });
+      let body = '';
+      req.on('data', (d) => { body += d; if (body.length > 8192) req.destroy(); });
+      req.on('end', () => {
+        let j;
+        try { j = JSON.parse(body); } catch (e) { return send(res, 400, { error: 'bad_json' }); }
+        if (!j || typeof j.text !== 'string' || !j.text.trim() || j.text.length > 4000) return send(res, 422, { error: 'bad_text' });
+        if (!writeTurnReq({ action: 'plan', text: j.text })) return send(res, 409, { error: 'busy' });
+        send(res, 202, { ok: true });
+      });
+      return;
+    }
+    const tm = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/review$/.exec(req.url);
+    if (tm) {
+      if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
+      if (!writeTurnReq({ action: 'review', id: tm[1] })) return send(res, 409, { error: 'busy' });
       return send(res, 202, { ok: true });
     }
     if (req.url === '/api/subscriptions') return req.method === 'GET' ? send(res, 200, readSubs()) : send(res, 405, { error: 'method' });
