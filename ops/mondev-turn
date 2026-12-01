@@ -106,6 +106,45 @@ def do_apply(j, pid):
     p.update(etat='plan_pret', message='Plan corrige avec les remarques de la revue. Relance la revue quand tu veux.', remarques=[], verdict=None, resume=None)
 
 
+NAMES = {'claude': 'Claude', 'codex': 'ChatGPT'}
+WRAP = {'claude': '/home/orch-exec/claude-wrapper', 'codex': '/home/orch-exec/codex-wrapper'}
+FRONT = '/srv/mondev-work/mon-dev-z12/vendor/assistant-frontend'
+IFACE = re.compile(r'formulaire|page|site|interface|landing|vitrine|ecran|écran|bouton|design|infolettre|inscription', re.I)
+
+
+def stage_frontend(d):
+    import shutil
+    try:
+        with open(os.path.join(d, 'PLAN.md'), encoding='utf-8', errors='replace') as f:
+            txt = f.read(20000)
+    except OSError:
+        return False
+    if not IFACE.search(txt) or not os.path.isdir(FRONT):
+        return False
+    def skip(dp, names):
+        return [n for n in names if os.path.islink(os.path.join(dp, n))]
+    shutil.copytree(os.path.join(FRONT, '.claude'), os.path.join(d, '.claude'), dirs_exist_ok=True, ignore=skip)
+    shutil.copytree(os.path.join(FRONT, 'outils'), os.path.join(d, 'outils-front'), dirs_exist_ok=True, ignore=skip)
+    agent = ''
+    ap = os.path.join(FRONT, '.claude', 'agents', 'expert-frontend.md')
+    if os.path.isfile(ap) and not os.path.islink(ap):
+        with open(ap, encoding='utf-8', errors='replace') as f:
+            agent = f.read(15000)
+    skills = sorted(n for n in os.listdir(os.path.join(FRONT, '.claude', 'skills')) if os.path.isdir(os.path.join(FRONT, '.claude', 'skills', n)))
+    body = ['# Consignes front-end (assistant-frontend)', '', "Tu es l'executeur de ce projet. Pour toute interface, applique le role expert-frontend ci-dessous et les skills du dossier .claude/skills avant d'ecrire du code. Lis le SKILL.md pertinent d'abord.", '', '## Role expert-frontend', '', agent, '', '## Skills disponibles', '']
+    body += ['- %s : .claude/skills/%s/SKILL.md' % (n, n) for n in skills]
+    body += ['', '## Outils de controle', '', 'Scripts Node dans outils-front/ (accessibilite, apercu, captures, lighthouse, motion-lint...). Lance ceux qui sont utiles sur le resultat avant de terminer.', '']
+    for name in ('AGENTS.md', 'CLAUDE.md'):
+        with open(os.path.join(d, name), 'w', encoding='utf-8') as f:
+            f.write('\n'.join(body))
+    ex = os.path.join(d, '.git', 'info', 'exclude')
+    with open(ex, 'a', encoding='utf-8') as f:
+        f.write('\n.claude/\noutils-front/\nAGENTS.md\nCLAUDE.md\n')
+    subprocess.run(['chown', '-R', 'orch-exec:mondev-work', d + '/.claude', d + '/outils-front', d + '/AGENTS.md', d + '/CLAUDE.md', ex])
+    subprocess.run(['chmod', '-R', 'g+rX', d + '/.claude', d + '/outils-front', d + '/AGENTS.md', d + '/CLAUDE.md'])
+    return True
+
+
 def do_build(j, pid):
     p = find(j, pid)
     if not p or p.get('etat') not in ('revue_terminee', 'construction_echec') or not str(p.get('verdict', '')).upper().startswith('APPROVE') or not p.get('approval'):
@@ -113,18 +152,20 @@ def do_build(j, pid):
     if not os.path.exists(FLAG):
         p.update(message='Appels modele desactives: en attente de ton feu vert.')
         return
-    g = subprocess.run([GATE, 'claude'], capture_output=True, text=True)
+    bld = p.get('builder') if p.get('builder') in ('claude', 'codex') else 'claude'
+    g = subprocess.run([GATE, bld], capture_output=True, text=True)
     if g.returncode == 75:
-        p.update(message='Credit epuise pour Claude: construction en pause.')
+        p.update(message='Credit epuise pour %s: construction en pause.' % NAMES[bld])
         return
-    p.update(etat='construction_en_cours', message='Construction en cours (un seul tour de Claude).', debut=iso())
+    p.update(etat='construction_en_cours', message='Construction en cours (un seul tour de %s).' % NAMES[bld], debut=iso())
     save(j)
     d = os.path.join(PROJ, pid)
     out = os.path.join(ART, pid + '-build')
     subprocess.run(['chgrp', 'mondev-work', d])
     os.chmod(d, 0o2775)
+    staged = stage_frontend(d)
     try:
-        r = as_orch(RUN, 'build', '--host', 'claude', '--builder', 'claude', '--provider', 'claude', '--cli', '/home/orch-exec/claude-wrapper', '--repo', d,
+        r = as_orch(RUN, 'build', '--host', bld, '--builder', bld, '--provider', bld, '--cli', WRAP[bld], '--repo', d,
                     '--plan', os.path.join(d, 'PLAN.md'), '--approval', p['approval'], '--proof', 'test -s index.html', '--artifacts', out, '--timeout', '900', timeout=1000)
         code = r.returncode
     except subprocess.TimeoutExpired:
@@ -146,7 +187,7 @@ def do_build(j, pid):
     ok = code == 0 and st == 'completed' and nf > 0
     if ok:
         as_orch('git', '-C', d, 'add', '-A')
-        as_orch('git', '-C', d, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Construction par Claude')
+        as_orch('git', '-C', d, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Construction par %s' % NAMES[bld])
     p.update(etat='construit' if ok else 'construction_echec', code=code, statut=st, fin=iso(),
              message='Construction terminee (%d fichier(s)).' % nf if ok else 'La construction a echoue (code %s, statut %s, %d fichier(s)).' % (code, st, nf))
 
@@ -158,16 +199,18 @@ def do_review(j, pid):
     if not os.path.exists(FLAG):
         p.update(etat='revue_desactivee', message='Appels modele desactives: en attente de ton feu vert.')
         return
-    g = subprocess.run([GATE, 'codex'], capture_output=True, text=True)
+    bld0 = p.get('builder') if p.get('builder') in ('claude', 'codex') else 'claude'
+    rev0 = 'codex' if bld0 == 'claude' else 'claude'
+    g = subprocess.run([GATE, rev0], capture_output=True, text=True)
     if g.returncode == 75:
-        p.update(etat='pause', message='Credit epuise pour ChatGPT: travail en pause.')
+        p.update(etat='pause', message='Credit epuise pour %s: travail en pause.' % NAMES[rev0])
         return
     p.update(etat='revue_en_cours', message='Revue en cours (un seul appel modele).', debut=iso())
     save(j)
     d = os.path.join(PROJ, pid)
     out = os.path.join(ART, pid + '-review')
     try:
-        r = as_orch(RUN, 'review', '--host', 'claude', '--builder', 'claude', '--provider', 'codex', '--cli', '/home/orch-exec/codex-wrapper', '--repo', d,
+        r = as_orch(RUN, 'review', '--host', bld0, '--builder', bld0, '--provider', rev0, '--cli', WRAP[rev0], '--repo', d,
                     '--plan', os.path.join(d, 'PLAN.md'), '--artifacts', out, '--timeout', '900', timeout=1000)
         code = r.returncode
     except subprocess.TimeoutExpired:
