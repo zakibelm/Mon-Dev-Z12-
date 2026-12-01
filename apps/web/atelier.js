@@ -48,7 +48,7 @@ var mrow = el('div', ''); mrow.style.cssText = 'padding:4px 12px 10px;font-size:
       send.disabled = true;
       msgs.appendChild(el('div', 'at-msg at-me', v));
       fetch('/api/turns/plan', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: v, mode: msel.value }) }).then(function (r) {
-        msgs.appendChild(el('div', 'at-msg at-sys', r.status === 202 ? 'Projet cr\u00e9\u00e9 : le plan est pr\u00eat. Clique \u00ab Lancer la revue \u00bb \u00e0 gauche quand tu veux.' : r.status === 409 ? 'Une demande est d\u00e9j\u00e0 en cours, r\u00e9essaie dans un instant.' : 'La demande n\u2019a pas pu \u00eatre enregistr\u00e9e.'));
+        msgs.appendChild(el('div', 'at-msg at-sys', r.status === 202 ? 'Projet cr\u00e9\u00e9 : le plan est pr\u00eat. Clique sur \u00ab Lancer la revue \u00bb juste en dessous.' : r.status === 409 ? 'Une demande est d\u00e9j\u00e0 en cours, r\u00e9essaie dans un instant.' : 'La demande n\u2019a pas pu \u00eatre enregistr\u00e9e.'));
         if (r.status === 202) { ta.value = ''; setTimeout(loadTurns, 2500); }
         send.disabled = false; msgs.scrollTop = msgs.scrollHeight;
       }).catch(function () { msgs.appendChild(el('div', 'at-msg at-sys', 'Erreur r\u00e9seau.')); send.disabled = false; });
@@ -76,7 +76,7 @@ var mrow = el('div', ''); mrow.style.cssText = 'padding:4px 12px 10px;font-size:
     var cur = { pid: null, files: [], open: null, content: '' };
     function jget(u) { return fetch(u, { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }); }
     function openFile(p) { jget('/api/projects/' + cur.pid + '/file?path=' + encodeURIComponent(p)).then(function (j) { cur.open = p; cur.content = j ? j.content : '(fichier illisible)'; show('Code'); }); }
-    function openProject(id) { cur.pid = id; cur.open = null; jget('/api/projects/' + id + '/files').then(function (j) { cur.files = j && j.files ? j.files : []; show('Fichiers'); }); }
+    function openProject(id) { cur.pid = id; cur.open = null; if (lastJ) { renderSide(lastJ); renderCards(lastJ); } jget('/api/projects/' + id + '/files').then(function (j) { cur.files = j && j.files ? j.files : []; show('Fichiers'); }); }
     views['Code'] = function () { var w = el('div', ''); if (!cur.open) { w.appendChild(el('div', 'at-empty', 'Aucun fichier ouvert. Choisis-en un dans Fichiers.')); return w; } w.appendChild(el('div', 't', cur.open)); var pre = el('pre', '', cur.content); pre.style.cssText = 'white-space:pre-wrap;font-size:12px;overflow:auto;margin:6px 0 0'; w.appendChild(pre); return w; };
     views['Fichiers'] = function () { var w = el('div', ''); if (!cur.pid) { w.appendChild(el('div', 'at-empty', 'Ouvre un projet dans la liste de gauche.')); return w; } if (!cur.files.length) { w.appendChild(el('div', 'at-empty', 'Dossier vide.')); return w; } cur.files.forEach(function (p) { var b = el('button', 'at-btn2', p); b.style.cssText = 'display:block;margin:2px 0;text-align:left'; b.addEventListener('click', function () { openFile(p); }); w.appendChild(b); }); return w; };
     views['Aperçu'] = function () { var w = el('div', ''); if (!cur.pid) { w.appendChild(el('div', 'at-empty', 'Aucun aperçu : ouvre un projet construit.')); return w; } var f = el('iframe', ''); f.setAttribute('sandbox', 'allow-scripts'); f.style.cssText = 'width:100%;height:70vh;border:1px solid #ddd;border-radius:8px;background:#fff'; var bar = document.createElement('div'); bar.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px'; w.appendChild(bar); [['Sobre','variante-sobre.html'],['Audacieuse','variante-audacieuse.html'],['Chaleureuse','variante-chaleureuse.html'],['A','variante-a.html'],['B','variante-b.html'],['Directions','references/ui/directions.html'],['Directions (ancien)','references/infolettre/directions.html']].forEach(function (v) { var b = document.createElement('button'); b.textContent = v[0]; b.style.cssText = 'display:none;padding:8px 16px;border:1px solid #888;border-radius:999px;background:#fff;color:#111;cursor:pointer;font-size:15px'; bar.appendChild(b); jget('/api/projects/' + cur.pid + '/file?path=' + v[1]).then(function (k) { if (k && k.content) { b.style.display = 'inline-block'; b.onclick = function () { f.style.display = 'block'; f.srcdoc = k.content; }; } }, function () {}); }); jget('/api/projects/' + cur.pid + '/file?path=index.html').then(function (j) { if (j && j.content) { f.srcdoc = j.content; } else { f.style.display = 'none'; w.appendChild(el('div', 'at-empty', 'Aucun aperçu : rien n’a encore été construit.')); } }); w.appendChild(f); return w; };
@@ -99,7 +99,7 @@ var mrow = el('div', ''); mrow.style.cssText = 'padding:4px 12px 10px;font-size:
       function send(answers) {
         ok.disabled = true; auto.disabled = true;
         fetch('/api/turns/' + pr.id + '/clarify', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers: answers }) }).then(function (r) {
-          var rc = answers.map(function (a, i) { var q = pr.questions[i]; return q.options[a == null ? (q.defaut || 0) : a]; }).join(' · '); m.appendChild(el('div', 'at-msg at-sys', r.status === 202 ? '✓ Choix enregistrés dans le plan : ' + rc + (pr.phase === 'front1' ? '. Rien ne tourne encore. Prochaine étape : clique « Construire les 2 variantes » dans la liste des projets, à gauche (ce tour utilise ton abonnement).' : '. Prochaine étape : clique « Lancer la revue » dans la liste des projets.') : 'Echec (' + r.status + '). Reessaie dans quelques secondes.')); if (r.status !== 202) { ok.disabled = false; auto.disabled = false; } else { ok.style.opacity = '.5'; auto.style.opacity = '.5'; }
+          var rc = answers.map(function (a, i) { var q = pr.questions[i]; return q.options[a == null ? (q.defaut || 0) : a]; }).join(' · '); m.appendChild(el('div', 'at-msg at-sys', r.status === 202 ? '✓ Choix enregistrés dans le plan : ' + rc + (pr.phase === 'front1' ? '. Rien ne tourne encore. Prochaine étape : clique « Construire les 2 variantes » juste en dessous (ce tour utilise ton abonnement).' : '. Prochaine étape : clique « Lancer la revue » juste en dessous.') : 'Echec (' + r.status + '). Reessaie dans quelques secondes.')); if (r.status !== 202) { ok.disabled = false; auto.disabled = false; } else { ok.style.opacity = '.5'; auto.style.opacity = '.5'; }
           setTimeout(loadTurns, 2500);
         });
       }
@@ -139,27 +139,87 @@ var mrow = el('div', ''); mrow.style.cssText = 'padding:4px 12px 10px;font-size:
 
 
     var LAB = { plan_pret: 'Plan pr\u00eat', revue_desactivee: 'Revue d\u00e9sactiv\u00e9e', pause: 'En pause (cr\u00e9dit)', revue_en_cours: 'Revue en cours', revue_terminee: 'Revue termin\u00e9e', revue_echec: 'Revue \u00e9chou\u00e9e', construction_en_cours: 'Construction en cours', construit: 'Construit', construction_echec: 'Construction \u00e9chou\u00e9e' };
-    function loadTurns() {
-      fetch('/api/turns', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-        var sg = JSON.stringify(j); if (lb.__sig === sg) { return; } lb.__sig = sg; lb.textContent = '';
-        if (!j || !j.projets.length) { lb.appendChild(el('div', 'at-empty', 'Aucun projet pour le moment.')); return; }
-        j.projets.slice().reverse().forEach(function (pr) {
-          if (pr.questions && pr.questions.length && !shownQ[pr.id]) { shownQ[pr.id] = 1; showQuestions(pr); }
-        var b = el('div', 'at-msg at-sys'); b.style.maxWidth = '100%';
-          b.appendChild(el('div', 't', pr.titre));
-          b.appendChild(el('div', 'at-empty', (LAB[pr.etat] || pr.etat) + (pr.message ? ' \u2014 ' + pr.message : '')));
-          if (pr.etat === 'plan_pret' || pr.etat === 'revue_desactivee' || pr.etat === 'pause' || pr.etat === 'revue_echec') {
-            var rv = el('button', 'at-btn2', 'Lancer la revue'); rv.style.marginTop = '6px';
-            rv.addEventListener('click', function () { rv.disabled = true; fetch('/api/turns/' + pr.id + '/review', { method: 'POST', credentials: 'same-origin' }).then(function () { setTimeout(loadTurns, 2500); }); });
-            b.appendChild(rv);
-          }
-          if (pr.modeEff === 'fullstack' && !pr.contrat && (pr.etat === 'revue_terminee' || pr.etat === 'construction_echec')) { var bc = el('button', 'at-btn2', 'Définir le contrat front ↔ back'); bc.style.marginTop = '6px'; bc.addEventListener('click', function () { bc.disabled = true; fetch('/api/turns/' + pr.id + '/contrat', { method: 'POST', credentials: 'same-origin' }).then(function () { setTimeout(loadTurns, 2500); }); }); b.appendChild(bc); } if (pr.phase === 'front1_choisi' || pr.phase === 'front2') { var b2 = el('button', 'at-btn2', pr.phase === 'front2' ? 'Refaire les 2 variantes' : 'Construire les 2 variantes'); b2.style.marginTop = '6px'; b2.addEventListener('click', function () { b2.disabled = true; fetch('/api/turns/' + pr.id + '/front2', { method: 'POST', credentials: 'same-origin' }).then(function () { setTimeout(loadTurns, 2500); }); }); b.appendChild(b2); } if (pr.etat === 'revue_terminee' && pr.modeEff !== 'code' && (pr.modeEff !== 'fullstack' || pr.contrat) && /^(APPROVE|REVISE)/i.test(pr.verdict || '')) { var bd = el('button', 'at-btn2', 'Concevoir l\u2019interface (expert front-end)'); bd.style.marginTop = '6px'; bd.addEventListener('click', function () { bd.disabled = true; fetch('/api/turns/' + pr.id + '/front', { method: 'POST', credentials: 'same-origin' }).then(function () { setTimeout(loadTurns, 2500); }); }); b.appendChild(bd); } var vk = pr.id + '|' + pr.verdict + '|' + pr.resume; if (pr.etat === 'revue_terminee' && pr.verdict && !shown[vk]) { shown[vk] = 1; showVerdict(pr); } if (pr.mode) { var mw = el('div', ''); mw.style.cssText = 'font-size:12px;margin-top:6px;color:#444'; var ms2 = document.createElement('select'); ms2.style.cssText = 'margin-left:4px;padding:2px 6px;border:1px solid #bbb;border-radius:6px;background:#fff;color:#111'; [['auto', 'Auto'], ['code', 'Code'], ['front', 'Front-end'], ['fullstack', 'Full stack']].forEach(function (o) { var o2 = document.createElement('option'); o2.value = o[0]; o2.textContent = o[1]; ms2.appendChild(o2); }); ms2.value = pr.mode; ms2.addEventListener('change', function () { ms2.disabled = true; fetch('/api/turns/' + pr.id + '/mode', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: ms2.value }) }).then(function () { setTimeout(loadTurns, 2500); }); }); mw.appendChild(document.createTextNode('Mode')); mw.appendChild(ms2); if (pr.mode === 'auto' && pr.modeEff) { mw.appendChild(document.createTextNode(' → détecté : ' + ({ code: 'Code', front: 'Front-end', fullstack: 'Full stack' }[pr.modeEff] || pr.modeEff))); } b.appendChild(mw); }
-var op = el('button', 'at-btn2', 'Ouvrir'); op.style.marginTop = '6px'; op.style.marginLeft = '6px'; op.addEventListener('click', function () { openProject(pr.id); }); b.appendChild(op); lb.appendChild(b);
-        });
-      }).catch(function () { lb.textContent = ''; });
-    }
-    loadTurns();
-    function loadCredit() {
+    var cards = {}; var t0 = {}; var lastJ = null;
+var PH = { front1: 'Choix de direction', front1_choisi: 'Direction choisie', front2: 'Variantes prêtes' };
+function act(box, label, path, pr, body) {
+var b = el('button', 'at-btn2', label); b.style.marginTop = '6px';
+b.addEventListener('click', function () {
+var bs = box.querySelectorAll('button'); for (var i = 0; i < bs.length; i++) { bs[i].disabled = true; }
+var o = { method: 'POST', credentials: 'same-origin' };
+if (body) { o.headers = { 'Content-Type': 'application/json' }; o.body = JSON.stringify(body); }
+fetch('/api/turns/' + pr.id + '/' + path, o).then(function (r) { if (r.status !== 202) { box.appendChild(el('div', 'at-empty', 'Échec (' + r.status + '). Réessaie dans un instant.')); for (var i = 0; i < bs.length; i++) { bs[i].disabled = false; } } setTimeout(loadTurns, 1500); });
+});
+box.appendChild(b); return b;
+}
+function renderCard(pr) {
+var running = /_en_cours$/.test(pr.etat);
+var box = el('div', 'at-msg at-sys'); box.style.maxWidth = '100%'; box.style.borderLeft = '4px solid var(--acc)';
+box.appendChild(el('div', 't', pr.titre));
+box.appendChild(el('div', 'at-empty', (PH[pr.phase] && pr.etat === 'construit' ? PH[pr.phase] : (LAB[pr.etat] || pr.etat)) + (pr.message ? ' — ' + pr.message : '')));
+if (running) { var ch = el('div', 'at-empty', ''); ch.setAttribute('data-chrono', '1'); ch.style.fontWeight = '600'; box.appendChild(ch); }
+if (/desactiv/.test(pr.message || '')) { box.appendChild(el('div', 'at-empty', 'Les appels au modèle sont fermés. Dis « Go » à Claude : il ouvre la fenêtre payante, puis tu cliques à nouveau.')); }
+if (pr.etat === 'plan_pret' || pr.etat === 'revue_desactivee' || pr.etat === 'pause' || pr.etat === 'revue_echec') { act(box, 'Lancer la revue', 'review', pr); }
+if (pr.modeEff === 'fullstack' && !pr.contrat && (pr.etat === 'revue_terminee' || pr.etat === 'construction_echec')) { act(box, 'Définir le contrat front ↔ back', 'contrat', pr); }
+if (pr.etat === 'revue_terminee' && pr.modeEff !== 'code' && (pr.modeEff !== 'fullstack' || pr.contrat) && /^(APPROVE|REVISE)/i.test(pr.verdict || '')) { act(box, 'Concevoir l’interface (expert front-end)', 'front', pr); }
+if (pr.phase === 'front1_choisi') { act(box, 'Construire les 2 variantes', 'front2', pr); }
+if (pr.phase === 'front2' && pr.etat === 'construit') {
+box.appendChild(el('div', 'at-empty', 'Regarde les variantes A et B dans l’aperçu à droite, puis choisis.'));
+var vo = el('button', 'at-btn2', 'Voir A et B'); vo.style.marginTop = '6px'; vo.addEventListener('click', function () { cur.pid = pr.id; show('Aperçu'); }); box.appendChild(vo);
+act(box, 'Garder A' + (pr.variante === 'A' ? ' ✓' : ''), 'choix', pr, { variante: 'A' });
+act(box, 'Garder B' + (pr.variante === 'B' ? ' ✓' : ''), 'choix', pr, { variante: 'B' });
+act(box, 'Refaire les 2 variantes', 'front2', pr);
+}
+if (pr.mode) {
+var mw = el('div', ''); mw.style.cssText = 'font-size:12px;margin-top:6px;color:#444'; var ms2 = document.createElement('select'); ms2.style.cssText = 'margin-left:4px;padding:2px 6px;border:1px solid #bbb;border-radius:6px;background:#fff;color:#111';
+[['auto', 'Auto'], ['code', 'Code'], ['front', 'Front-end'], ['fullstack', 'Full stack']].forEach(function (o) { var o2 = document.createElement('option'); o2.value = o[0]; o2.textContent = o[1]; ms2.appendChild(o2); });
+ms2.value = pr.mode; ms2.addEventListener('change', function () { ms2.disabled = true; fetch('/api/turns/' + pr.id + '/mode', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: ms2.value }) }).then(function () { setTimeout(loadTurns, 1500); }); });
+mw.appendChild(document.createTextNode('Mode')); mw.appendChild(ms2);
+if (pr.mode === 'auto' && pr.modeEff) { mw.appendChild(document.createTextNode(' → détecté : ' + ({ code: 'Code', front: 'Front-end', fullstack: 'Full stack' }[pr.modeEff] || pr.modeEff))); }
+box.appendChild(mw);
+}
+return box;
+}
+function renderSide(j) {
+var sg = JSON.stringify(j.projets.map(function (p) { return [p.id, p.titre, p.etat, p.phase]; })) + cur.pid;
+if (lb.__sig === sg) { return; } lb.__sig = sg; lb.textContent = '';
+j.projets.slice().reverse().forEach(function (pr) {
+var b = el('div', 'at-msg at-sys'); b.style.maxWidth = '100%'; b.style.cursor = 'pointer'; b.style.padding = '8px 10px';
+if (pr.id === cur.pid) { b.style.outline = '2px solid var(--acc)'; }
+b.appendChild(el('div', 't', pr.titre));
+b.appendChild(el('div', 'at-empty', PH[pr.phase] && pr.etat === 'construit' ? PH[pr.phase] : (LAB[pr.etat] || pr.etat)));
+b.addEventListener('click', function () { openProject(pr.id); });
+lb.appendChild(b);
+});
+}
+function renderCards(j) {
+var list = j.projets.slice().reverse();
+list.forEach(function (pr, idx) {
+var running = /_en_cours$/.test(pr.etat);
+if (running) { if (!t0[pr.id]) { t0[pr.id] = Date.now(); } } else { delete t0[pr.id]; }
+if (pr.questions && pr.questions.length && !shownQ[pr.id]) { shownQ[pr.id] = 1; showQuestions(pr); }
+var vk = pr.id + '|' + pr.verdict + '|' + pr.resume;
+if (pr.etat === 'revue_terminee' && pr.verdict && !shown[vk]) { shown[vk] = 1; showVerdict(pr); }
+if (!(idx === 0 || running || pr.id === cur.pid)) { return; }
+var sg = [pr.etat, pr.phase, pr.message, pr.contrat, pr.verdict, pr.mode, pr.modeEff, pr.variante].join('|');
+if (cards[pr.id] && cards[pr.id].sig === sg) { return; }
+var nb = renderCard(pr); nb.sig = sg;
+if (cards[pr.id] && cards[pr.id].parentNode) { cards[pr.id].parentNode.removeChild(cards[pr.id]); }
+msgs.appendChild(nb); cards[pr.id] = nb; msgs.scrollTop = msgs.scrollHeight;
+});
+}
+function tick() {
+var now = Date.now();
+Object.keys(cards).forEach(function (id) { var n = cards[id].querySelector('[data-chrono]'); if (n && t0[id]) { var s = Math.floor((now - t0[id]) / 1000); n.textContent = '⏳ Ça travaille : ' + Math.floor(s / 60) + ' min ' + (s % 60) + ' s depuis le lancement (suivi par cette page).'; } });
+}
+setInterval(function () { if (!root.isConnected) { return; } tick(); }, 1000);
+function loadTurns() {
+fetch('/api/turns', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+if (!j || !j.projets.length) { if (!lb.__sig) { lb.__sig = 'vide'; lb.appendChild(el('div', 'at-empty', 'Aucun projet pour le moment.')); } return; }
+lastJ = j; renderSide(j); renderCards(j); tick();
+}).catch(function () { });
+}
+loadTurns();
+function loadCredit() {
       fetch('/api/credit', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
         alerts.textContent = '';
         if (!j || !j.connu) return;

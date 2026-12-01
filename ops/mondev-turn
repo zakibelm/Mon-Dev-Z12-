@@ -175,6 +175,19 @@ def do_mode(j, pid, mode):
     p['mode_eff'] = classify(text) if mode == 'auto' else mode
     p['message'] = 'Mode : %s (effectif : %s).' % (mode, p['mode_eff'])
 
+def do_choix(j, pid, v):
+    p = find(j, pid)
+    if not p or p.get('phase') != 'front2' or v not in ('A', 'B'):
+        return
+    fn = 'variante-%s.html' % v.lower()
+    try:
+        with open(os.path.join(PROJ, pid, 'PLAN.md'), 'a', encoding='utf-8') as f:
+            f.write(chr(10) * 2 + '## Variante choisie (decision de Zaki)' + chr(10) + 'Variante %s (%s).' % (v, fn) + chr(10))
+    except OSError:
+        pass
+    p['variante'] = v
+    p['message'] = 'Variante %s retenue (%s). Tu peux en changer ou refaire les 2 variantes.' % (v, fn)
+
 def do_plan(j, text, mode='auto'):
     pid = 'p-%s-%s' % (time.strftime('%Y%m%d-%H%M%S', time.gmtime()), secrets.token_hex(2))
     d = os.path.join(PROJ, pid)
@@ -530,6 +543,8 @@ def main():
         do_clarify(j, r['id'], r['answers'])
     elif r.get('action') == 'mode' and set(r) == {'action', 'id', 'mode'} and isinstance(r['id'], str) and IDRE.match(r['id']) and r['mode'] in MODES:
         do_mode(j, r['id'], r['mode'])
+    elif r.get('action') == 'choix' and set(r) == {'action', 'id', 'variante'} and isinstance(r['id'], str) and IDRE.match(r['id']) and r['variante'] in ('A', 'B'):
+        do_choix(j, r['id'], r['variante'])
     elif r.get('action') == 'contrat' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
         do_build(j, r['id'], 0)
     elif r.get('action') == 'front' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
