@@ -64,7 +64,8 @@ button{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:12px
     });
     c.appendChild(el('p','note','Abonnements uniquement: si le crédit d\'un abonnement est épuisé, le travail est mis en pause et tu es prévenu. Aucune facturation à l\'usage.'));
     var p=el('p'),b=el('button',null,'Enregistrer');b.type='button';p.appendChild(b);p.appendChild(msg);c.appendChild(p);
-    b.addEventListener('click',function(){try{localStorage.setItem(KEY,mode);msg.textContent='Choix enregistré (sur ce navigateur).';}catch(e){msg.textContent='Enregistrement impossible ici.';}});
+    b.addEventListener('click',function(){var m=mode;try{localStorage.setItem(KEY,m);}catch(e){}fetch('/api/settings/roles',{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:m})}).then(function(r){msg.textContent=r.ok?'Choix enregistré sur le serveur.':'Échec de l\'enregistrement serveur (copie locale gardée).';}).catch(function(){msg.textContent='Serveur injoignable (copie locale gardée).';});});
+    fetch('/api/settings/roles',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null;}).then(function(j){if(j&&Roles.MODES[j.mode]){mode=j.mode;var x=box.querySelector('input[value="'+j.mode+'"]');if(x)x.checked=true;draw();}}).catch(function(){});
     draw();
   }
   var R={

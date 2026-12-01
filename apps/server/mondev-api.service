@@ -1,0 +1,19 @@
+[Unit]
+Description=Mon-Dev-Z12 settings API (local only)
+After=network.target
+
+[Service]
+User=mondev-api
+Group=mondev-api
+Environment=PORT=8810
+Environment=MONDEV_SETTINGS=/var/lib/mondev/settings.json
+ExecStart=/usr/bin/env node /opt/mondev-api/server.cjs
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/mondev
+
+[Install]
+WantedBy=multi-user.target
