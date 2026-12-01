@@ -68,7 +68,7 @@ function writeCreditReq(obj) {
   fs.renameSync(t, f);
 }
 const PID = /^p-\d{8}-\d{6}-[0-9a-f]{4}$/;
-const TETAT = ['plan_pret', 'revue_desactivee', 'pause', 'revue_en_cours', 'revue_terminee', 'revue_echec'];
+const TETAT = ['plan_pret', 'revue_desactivee', 'pause', 'revue_en_cours', 'revue_terminee', 'revue_echec', 'construction_en_cours', 'construit', 'construction_echec'];
 function readTurns() {
   const out = { projets: [] };
   try {
@@ -172,6 +172,12 @@ function handler(allowWrite) {
     if (tm) {
       if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
       if (!writeTurnReq({ action: 'review', id: tm[1] })) return send(res, 409, { error: 'busy' });
+      return send(res, 202, { ok: true });
+    }
+    const tb = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/build$/.exec(req.url);
+    if (tb) {
+      if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
+      if (!writeTurnReq({ action: 'build', id: tb[1] })) return send(res, 409, { error: 'busy' });
       return send(res, 202, { ok: true });
     }
     const ta = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/apply$/.exec(req.url);

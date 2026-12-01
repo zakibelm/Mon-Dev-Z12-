@@ -68,6 +68,7 @@
     function openProject(id) { cur.pid = id; cur.open = null; jget('/api/projects/' + id + '/files').then(function (j) { cur.files = j && j.files ? j.files : []; show('Fichiers'); }); }
     views['Code'] = function () { var w = el('div', ''); if (!cur.open) { w.appendChild(el('div', 'at-empty', 'Aucun fichier ouvert. Choisis-en un dans Fichiers.')); return w; } w.appendChild(el('div', 't', cur.open)); var pre = el('pre', '', cur.content); pre.style.cssText = 'white-space:pre-wrap;font-size:12px;overflow:auto;margin:6px 0 0'; w.appendChild(pre); return w; };
     views['Fichiers'] = function () { var w = el('div', ''); if (!cur.pid) { w.appendChild(el('div', 'at-empty', 'Ouvre un projet dans la liste de gauche.')); return w; } if (!cur.files.length) { w.appendChild(el('div', 'at-empty', 'Dossier vide.')); return w; } cur.files.forEach(function (p) { var b = el('button', 'at-btn2', p); b.style.cssText = 'display:block;margin:2px 0;text-align:left'; b.addEventListener('click', function () { openFile(p); }); w.appendChild(b); }); return w; };
+    views['Aperçu'] = function () { var w = el('div', ''); if (!cur.pid) { w.appendChild(el('div', 'at-empty', 'Aucun aperçu : ouvre un projet construit.')); return w; } var f = el('iframe', ''); f.setAttribute('sandbox', 'allow-scripts'); f.style.cssText = 'width:100%;height:420px;border:1px solid #ddd;border-radius:8px;background:#fff'; jget('/api/projects/' + cur.pid + '/file?path=index.html').then(function (j) { if (j && j.content) { f.srcdoc = j.content; } else { f.remove(); w.appendChild(el('div', 'at-empty', 'Aucun aperçu : rien n’a encore été construit.')); } }); w.appendChild(f); return w; };
     var shown = {};
     function showVerdict(pr) {
       var m = el('div', 'at-msg at-sys', '');
@@ -99,10 +100,10 @@
     root.appendChild(left); root.appendChild(mid); root.appendChild(right);
 
 
-    var LAB = { plan_pret: 'Plan pr\u00eat', revue_desactivee: 'Revue d\u00e9sactiv\u00e9e', pause: 'En pause (cr\u00e9dit)', revue_en_cours: 'Revue en cours', revue_terminee: 'Revue termin\u00e9e', revue_echec: 'Revue \u00e9chou\u00e9e' };
+    var LAB = { plan_pret: 'Plan pr\u00eat', revue_desactivee: 'Revue d\u00e9sactiv\u00e9e', pause: 'En pause (cr\u00e9dit)', revue_en_cours: 'Revue en cours', revue_terminee: 'Revue termin\u00e9e', revue_echec: 'Revue \u00e9chou\u00e9e', construction_en_cours: 'Construction en cours', construit: 'Construit', construction_echec: 'Construction \u00e9chou\u00e9e' };
     function loadTurns() {
       fetch('/api/turns', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-        lb.textContent = '';
+        var sg = JSON.stringify(j); if (lb.__sig === sg) { return; } lb.__sig = sg; lb.textContent = '';
         if (!j || !j.projets.length) { lb.appendChild(el('div', 'at-empty', 'Aucun projet pour le moment.')); return; }
         j.projets.slice().reverse().forEach(function (pr) {
           var b = el('div', 'at-msg at-sys'); b.style.maxWidth = '100%';
@@ -113,7 +114,7 @@
             rv.addEventListener('click', function () { rv.disabled = true; fetch('/api/turns/' + pr.id + '/review', { method: 'POST', credentials: 'same-origin' }).then(function () { setTimeout(loadTurns, 2500); }); });
             b.appendChild(rv);
           }
-          var vk = pr.id + '|' + pr.verdict + '|' + pr.resume; if (pr.etat === 'revue_terminee' && pr.verdict && !shown[vk]) { shown[vk] = 1; showVerdict(pr); } var op = el('button', 'at-btn2', 'Ouvrir'); op.style.marginTop = '6px'; op.style.marginLeft = '6px'; op.addEventListener('click', function () { openProject(pr.id); }); b.appendChild(op); lb.appendChild(b);
+          if (pr.etat === 'revue_terminee' && /^APPROVE/i.test(pr.verdict || '')) { var bd = el('button', 'at-btn2', 'Construire'); bd.style.marginTop = '6px'; bd.addEventListener('click', function () { bd.disabled = true; fetch('/api/turns/' + pr.id + '/build', { method: 'POST', credentials: 'same-origin' }).then(function () { setTimeout(loadTurns, 2500); }); }); b.appendChild(bd); } var vk = pr.id + '|' + pr.verdict + '|' + pr.resume; if (pr.etat === 'revue_terminee' && pr.verdict && !shown[vk]) { shown[vk] = 1; showVerdict(pr); } var op = el('button', 'at-btn2', 'Ouvrir'); op.style.marginTop = '6px'; op.style.marginLeft = '6px'; op.addEventListener('click', function () { openProject(pr.id); }); b.appendChild(op); lb.appendChild(b);
         });
       }).catch(function () { lb.textContent = ''; });
     }
