@@ -1,5 +1,6 @@
 const http = require('http');
 const fs = require('fs');
+const path = require('path');
 let Roles;
 try { Roles = require('./roles.js'); } catch (e) { Roles = require('../web/roles.js'); }
 const FILE = process.env.MONDEV_SETTINGS || '/var/lib/mondev/settings.json';
@@ -23,8 +24,54 @@ function readSubs() {
     return { claude: j.claude, chatgpt: j.chatgpt, updated: j.updated };
   } catch (e) { return none; }
 }
+const PROVIDERS = ['chatgpt', 'claude'];
+const CODE_RE = /^[A-Za-z0-9_#-]{10,200}$/;
+const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
+const LSTATES = ['demarrage', 'attente', 'attente_code', 'verification', 'connecte', 'echec', 'expire', 'deja_connecte', 'trop_tot'];
+const ACTIVE = ['demarrage', 'attente', 'attente_code', 'verification'];
+function readLogin(prov) {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(process.env.MONDEV_LOGIN_DIR || '/var/lib/mondev-login', 'login-' + prov + '.json'), 'utf8'));
+    if (!j || typeof j.state !== 'string' || !LSTATES.includes(j.state)) return { state: 'aucune' };
+    const o = { state: j.state };
+    if (typeof j.url === 'string' && /^https:\/\/[^\s"'<>]{1,2040}$/.test(j.url)) o.url = j.url;
+    if (typeof j.code === 'string' && /^[A-Z0-9-]{4,20}$/.test(j.code)) o.code = j.code;
+    if (typeof j.expires === 'string' && ISO.test(j.expires)) o.expires = j.expires;
+    return o;
+  } catch (e) { return { state: 'aucune' }; }
+}
+function writeReq(obj) {
+  const f = process.env.MONDEV_LOGIN_REQ || '/var/lib/mondev/login-request.json';
+  const t = f + '.tmp';
+  fs.writeFileSync(t, JSON.stringify(obj), { mode: 0o640 });
+  fs.renameSync(t, f);
+}
 function handler(allowWrite) {
   return (req, res) => {
+    const lm = /^\/api\/subscriptions\/(chatgpt|claude)\/(login|start|code)$/.exec(req.url);
+    if (lm) {
+      const prov = lm[1], act = lm[2];
+      if (act === 'login') return req.method === 'GET' ? send(res, 200, readLogin(prov)) : send(res, 405, { error: 'method' });
+      if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
+      if (act === 'start') {
+        if (readSubs()[prov] === true) return send(res, 409, { error: 'deja_connecte' });
+        if (ACTIVE.includes(readLogin(prov).state)) return send(res, 409, { error: 'en_cours' });
+        writeReq({ provider: prov, action: 'start' });
+        return send(res, 202, { ok: true });
+      }
+      if (prov !== 'claude') return send(res, 404, { error: 'not_found' });
+      if (!(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, { error: 'json_required' });
+      let b = '';
+      req.on('data', (d) => { b += d; if (b.length > 1024) req.destroy(); });
+      req.on('end', () => {
+        let j;
+        try { j = JSON.parse(b); } catch (e) { return send(res, 400, { error: 'bad_json' }); }
+        if (!j || typeof j.code !== 'string' || !CODE_RE.test(j.code)) return send(res, 422, { error: 'bad_code' });
+        writeReq({ provider: 'claude', action: 'code', code: j.code });
+        send(res, 202, { ok: true });
+      });
+      return;
+    }
     if (req.url === '/api/subscriptions') return req.method === 'GET' ? send(res, 200, readSubs()) : send(res, 405, { error: 'method' });
     if (req.url !== '/api/settings/roles') return send(res, 404, { error: 'not_found' });
     if (req.method === 'GET') return send(res, 200, { mode: read().roles_mode });

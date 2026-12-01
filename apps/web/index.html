@@ -25,7 +25,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;bord
 .note{border-left:4px solid var(--acc);padding:8px 12px;color:var(--mute);font-size:.92rem}
 button{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:12px 20px;font-size:1rem;cursor:pointer;min-height:44px}
 #msg{margin-left:12px;color:var(--mute)}
-</style>
+.bigcode{font-size:2rem;font-weight:700;letter-spacing:.2em;font-family:monospace;margin:8px 0;user-select:all}input{max-width:100%}</style>
 </head>
 <body>
 <header><span class="brand">Mon-Dev-Z12</span><nav id="nav"></nav></header>
@@ -53,13 +53,61 @@ var age=Date.now()-Date.parse(data.updated);
 if(!(age<=300000))return 'inconnu';
 return v?'ok':'non';
 }
+var ACT=["demarrage","attente","attente_code","verification"],panels={};
+function panel(prov){
+if(panels[prov])return panels[prov];
+var root=el('div'),tm=null,until=0,t0=0,seen=false,url='';
+var msg=el('p','note'),btn=el('button',null,'Connecter'),link=el('p'),open=el('button',null,'Ouvrir'),big=el('div','bigcode'),why=el('p','sub'),form=el('p'),inp=el('input'),ok=el('button',null,'Valider');
+msg.setAttribute('role','status');btn.type='button';open.type='button';ok.type='button';inp.type='text';inp.maxLength=200;inp.autocomplete='off';
+inp.placeholder='Colle ici le code affiché par Claude';inp.setAttribute('aria-label','Colle ici le code affiché par Claude');
+why.textContent=prov==='chatgpt'?'Ouvre le lien, connecte-toi à ChatGPT et saisis ce code. Cette page se met à jour toute seule.':'Ouvre le lien, autorise l\'accès, puis copie le code que Claude affiche et colle-le ci-dessous.';
+link.appendChild(open);form.appendChild(inp);form.appendChild(ok);
+[msg,btn,link,big,why,form].forEach(function(x){root.appendChild(x);});
+[msg,link,big,why,form].forEach(function(x){x.style.display='none';});
+function say(t){msg.textContent=t;msg.style.display=t?'':'none';}
+function stop(){if(tm){clearInterval(tm);tm=null;}}
+function view(j){var s=j.state,act=ACT.indexOf(s)>=0;url=(typeof j.url==='string'&&j.url)?j.url:'';
+link.style.display=(act&&url)?'':'none';why.style.display=(act&&url)?'':'none';
+big.textContent=(prov==='chatgpt'&&act&&typeof j.code==='string')?j.code:'';big.style.display=big.textContent?'':'none';
+form.style.display=(prov==='claude'&&act&&url&&s!=='verification')?'':'none';
+btn.style.display=(act||s==='connecte')?'none':'';}
+function handle(j){var s=j.state,act=ACT.indexOf(s)>=0;
+if(act)seen=true;else if(!seen&&s!=='aucune'&&Date.now()-t0<6000)return;
+view(j);
+if(s==='demarrage')say('Préparation de la connexion…');
+else if(s==='attente'||s==='attente_code')say(prov==='chatgpt'?'En attente de ta validation sur ChatGPT…':'En attente du code…');
+else if(s==='verification')say('Vérification en cours…');
+else if(s==='connecte'){stop();say('Connecté ✓');load();}
+else if(s==='echec'){stop();say(prov==='claude'?'Code refusé ou connexion interrompue. Vérifie le code et réessaie : clique sur « Connecter » pour recommencer.':'La connexion a échoué. Recommence : clique sur « Connecter ».');}
+else if(s==='expire'){stop();say('Le lien a expiré. Recommence : clique sur « Connecter ».');}
+else if(s==='trop_tot'){stop();say('Patiente une minute avant de recommencer.');}
+else if(s==='deja_connecte'){stop();say('Déjà connecté.');load();}}
+function tick(){if(!root.isConnected){stop();return;}
+if(Date.now()>until){stop();view({state:'expire'});say('Le temps est écoulé. Recommence : clique sur « Connecter ».');return;}
+fetch('/api/subscriptions/'+prov+'/login',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){if(j&&root.isConnected)handle(j);}).catch(function(){});}
+function begin(){stop();seen=false;t0=Date.now();until=t0+600000;view({state:'demarrage'});say('Préparation de la connexion…');tick();tm=setInterval(tick,3000);}
+btn.addEventListener('click',function(){btn.disabled=true;say('Démarrage…');
+fetch('/api/subscriptions/'+prov+'/start',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){btn.disabled=false;
+if(r.status===202){begin();return;}
+if(r.status===409){say('Une connexion est déjà en cours, ou ce compte est déjà connecté.');load();begin();return;}
+say('Impossible de démarrer la connexion. Réessaie dans un instant.');}).catch(function(){btn.disabled=false;say('Le serveur ne répond pas. Réessaie dans un instant.');});});
+open.addEventListener('click',function(){if(url)window.open(url,'_blank','noopener,noreferrer');});
+ok.addEventListener('click',function(){var v=inp.value.trim();
+if(!/^[A-Za-z0-9_#-]{10,200}$/.test(v)){say('Le code semble incorrect ou incomplet. Recopie-le en entier.');return;}
+ok.disabled=true;
+fetch('/api/subscriptions/claude/code',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:v})}).then(function(r){ok.disabled=false;inp.value='';v='';
+if(r.status===202){say('Code envoyé, vérification en cours…');form.style.display='none';return;}
+if(r.status===422){say('Vérifie le code et réessaie.');return;}
+say('Le code n\'a pas pu être envoyé. Réessaie.');}).catch(function(){ok.disabled=false;inp.value='';say('Le serveur ne répond pas. Réessaie.');});});
+fetch('/api/subscriptions/'+prov+'/login',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){if(j&&ACT.indexOf(j.state)>=0&&!tm){seen=true;t0=Date.now();until=t0+600000;handle(j);tm=setInterval(tick,3000);}}).catch(function(){});
+panels[prov]=root;return root;}
 function draw(){
 list.textContent='';
 names.forEach(function(n){
 var s=state(data&&data[n[0]]),k=el('div','card');
 k.appendChild(el('div','t',n[1]));
 k.appendChild(el('div','d',s==='ok'?'Connecté':s==='non'?'Non connecté':'État inconnu'));
-if(s==='non')k.appendChild(el('div','d','Reconnecte cet abonnement depuis le serveur.'));
+if(s==='non')k.appendChild(panel(n[0]));
 list.appendChild(k);
 });
 }
