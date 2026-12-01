@@ -48,3 +48,13 @@ Chaine : la page appelle l'API (aucun droit), l'API depose une demande dans /var
 - Messages normaux : « deja connecte » (le test reel du serveur a repondu connecte), « patiente une minute » (depart trop rapproche).
 
 En dernier recours, utiliser la methode manuelle de la section 3. Pour tout retirer, suivre /root/mondev-rollback.txt.
+
+## 5. Si mon adresse est bannie
+
+Apres 5 echecs de mot de passe en 10 minutes, l'adresse fautive est bannie 30 minutes (fail2ban, jail `mondev-auth`). La page ne repond plus du tout depuis cette adresse.
+
+- Voir les adresses bannies : `fail2ban-client status mondev-auth`
+- Debannir une adresse : `fail2ban-client set mondev-auth unbanip <adresse>`
+- Sinon, attendre 30 minutes : le bannissement tombe tout seul.
+
+Une autre protection existe : au-dela de 30 requetes par minute depuis une meme adresse, le serveur repond 429 (ralentissement, pas un bannissement). Attendre une minute suffit.
