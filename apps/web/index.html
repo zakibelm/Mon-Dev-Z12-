@@ -31,6 +31,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:12px
 <header><span class="brand">Mon-Dev-Z12</span><nav id="nav"></nav></header>
 <main id="app"></main>
 <script src="roles.js"></script>
+<script src="atelier.js"></script>
 <script>
 (function(){
   var KEY='mondev.roles.mode', app=document.getElementById('app'), nav=document.getElementById('nav');
@@ -140,6 +141,7 @@ function rolesPanel(c){
     draw();
   }
   var R={
+    '/atelier':{t:'Atelier',top:'/atelier',f:function(c){window.mondevAtelier(c);}},
     '/projets':{t:'Projets',top:'/projets',f:function(c){para(c,'Aucun projet pour le moment. Tes projets apparaîtront ici.');}},
     '/parametres':{t:'Paramètres',top:'/parametres',f:settingsHome},
     '/parametres/roles':{t:'Rôles',top:'/parametres',up:true,f:rolesPanel},
@@ -147,7 +149,7 @@ function rolesPanel(c){
   };
   function render(){
     var h=location.hash.slice(1)||'/parametres', r=R[h]||R['/parametres'];
-    nav.textContent='';[['/projets','Projets'],['/parametres','Paramètres']].forEach(function(n){var a=el('a',n[0]===r.top?'on':'',n[1]);a.href='#'+n[0];nav.appendChild(a);});
+    nav.textContent='';[['/projets','Projets'],['/atelier','Atelier'],['/parametres','Paramètres']].forEach(function(n){var a=el('a',n[0]===r.top?'on':'',n[1]);a.href='#'+n[0];nav.appendChild(a);});
     app.textContent='';
     if(r.up){var b=el('a','back','← Paramètres');b.href='#/parametres';app.appendChild(b);}
     app.appendChild(el('h1',null,r.t));r.f(app);document.title=r.t+' — Mon-Dev-Z12';
