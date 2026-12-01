@@ -44,11 +44,31 @@ button{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:12px
     c.appendChild(item(null,'Général','Bientôt.'));
   }
   function abonnements(c){
-    para(c,'La plateforme utilise tes abonnements, sans clé d\'API et sans facturation à l\'usage.');
-    var k=el('div','card');k.appendChild(el('div','t','Connexion des abonnements'));k.appendChild(el('div','d','La connexion se fait sur le serveur. Cet écran affichera l\'état de chaque abonnement quand il sera branché au moteur.'));c.appendChild(k);
-    c.appendChild(el('p','note','Si le crédit d\'un abonnement est épuisé, le travail est mis en pause et tu es prévenu.'));
-  }
-  function rolesPanel(c){
+para(c,'La plateforme utilise tes abonnements, sans clé d\'API et sans facturation à l\'usage.');
+var list=el('div');c.appendChild(list);
+var data=null,names=[['claude','Claude'],['chatgpt','ChatGPT']];
+function state(v){
+if(!data||typeof v!=='boolean'||typeof data.updated!=='string')return 'inconnu';
+var age=Date.now()-Date.parse(data.updated);
+if(!(age<=300000))return 'inconnu';
+return v?'ok':'non';
+}
+function draw(){
+list.textContent='';
+names.forEach(function(n){
+var s=state(data&&data[n[0]]),k=el('div','card');
+k.appendChild(el('div','t',n[1]));
+k.appendChild(el('div','d',s==='ok'?'Connecté':s==='non'?'Non connecté':'État inconnu'));
+if(s==='non')k.appendChild(el('div','d','Reconnecte cet abonnement depuis le serveur.'));
+list.appendChild(k);
+});
+}
+function load(){fetch('/api/subscriptions',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){data=j;draw();}).catch(function(){data=null;draw();});}
+draw();load();
+var tm=setInterval(function(){if(!list.isConnected){clearInterval(tm);return;}load();},30000);
+c.appendChild(el('p','note','Si le crédit d\'un abonnement est épuisé, le travail est mis en pause et tu es prévenu.'));
+}
+function rolesPanel(c){
     var mode=Roles.DEFAULT, name={claude:'Claude',codex:'Codex'};
     try{var s=localStorage.getItem(KEY); if(s&&Roles.MODES[s]) mode=s;}catch(e){}
     para(c,'L\'exécuteur n\'est jamais son propre auditeur.');
