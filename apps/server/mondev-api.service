@@ -4,9 +4,12 @@ After=network.target
 
 [Service]
 User=mondev-api
-Group=mondev-api
+Group=www-data
+RuntimeDirectory=mondev-api
+RuntimeDirectoryMode=0750
 Environment=PORT=8810
 Environment=MONDEV_SETTINGS=/var/lib/mondev/settings.json
+Environment=MONDEV_SOCKET=/run/mondev-api/api.sock
 ExecStart=/usr/bin/env node /opt/mondev-api/server.cjs
 Restart=on-failure
 NoNewPrivileges=true
