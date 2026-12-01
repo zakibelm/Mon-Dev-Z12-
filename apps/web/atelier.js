@@ -62,6 +62,12 @@
       'Code': function () { return el('div', 'at-empty', 'Aucun fichier ouvert. Le code produit par la boucle s’affichera ici.'); },
       'Fichiers': function () { var w = el('div'); var t = {}; if (Object.keys(t).length) tree(t, 0, w); else w.appendChild(el('div', 'at-empty', 'L’arborescence du projet s’affichera ici.')); return w; }
     };
+    var cur = { pid: null, files: [], open: null, content: '' };
+    function jget(u) { return fetch(u, { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }); }
+    function openFile(p) { jget('/api/projects/' + cur.pid + '/file?path=' + encodeURIComponent(p)).then(function (j) { cur.open = p; cur.content = j ? j.content : '(fichier illisible)'; show('Code'); }); }
+    function openProject(id) { cur.pid = id; cur.open = null; jget('/api/projects/' + id + '/files').then(function (j) { cur.files = j && j.files ? j.files : []; show('Fichiers'); }); }
+    views['Code'] = function () { var w = el('div', ''); if (!cur.open) { w.appendChild(el('div', 'at-empty', 'Aucun fichier ouvert. Choisis-en un dans Fichiers.')); return w; } w.appendChild(el('div', 't', cur.open)); var pre = el('pre', '', cur.content); pre.style.cssText = 'white-space:pre-wrap;font-size:12px;overflow:auto;margin:6px 0 0'; w.appendChild(pre); return w; };
+    views['Fichiers'] = function () { var w = el('div', ''); if (!cur.pid) { w.appendChild(el('div', 'at-empty', 'Ouvre un projet dans la liste de gauche.')); return w; } if (!cur.files.length) { w.appendChild(el('div', 'at-empty', 'Dossier vide.')); return w; } cur.files.forEach(function (p) { var b = el('button', 'at-btn2', p); b.style.cssText = 'display:block;margin:2px 0;text-align:left'; b.addEventListener('click', function () { openFile(p); }); w.appendChild(b); }); return w; };
     var btns = {};
     function show(name) { rb.textContent = ''; rb.appendChild(views[name]()); Object.keys(btns).forEach(function (k) { btns[k].className = 'at-tab' + (k === name ? ' on' : ''); }); }
     Object.keys(views).forEach(function (k) { var b = el('button', 'at-tab', k); b.addEventListener('click', function () { show(k); }); btns[k] = b; rh.appendChild(b); });
@@ -84,7 +90,7 @@
             rv.addEventListener('click', function () { rv.disabled = true; fetch('/api/turns/' + pr.id + '/review', { method: 'POST', credentials: 'same-origin' }).then(function () { setTimeout(loadTurns, 2500); }); });
             b.appendChild(rv);
           }
-          lb.appendChild(b);
+          var op = el('button', 'at-btn2', 'Ouvrir'); op.style.marginTop = '6px'; op.style.marginLeft = '6px'; op.addEventListener('click', function () { openProject(pr.id); }); b.appendChild(op); lb.appendChild(b);
         });
       }).catch(function () { lb.textContent = ''; });
     }

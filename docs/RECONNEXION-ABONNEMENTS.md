@@ -77,3 +77,4 @@ Une autre protection existe : au-dela de 30 requetes par minute depuis une meme 
 - Interrupteur: les appels modele ne partent QUE si le fichier `/etc/mondev/turns-enabled` existe. Sans lui, la revue repond "desactivee". Activer: `touch /etc/mondev/turns-enabled`. Couper: `rm /etc/mondev/turns-enabled`.
 - Etat: `/var/lib/mondev-turns/turns.json` (root:mondev-api 640). Artefacts de revue: `/srv/mondev-work/artifacts/<id>-review`.
 - Non verifie: les arguments exacts attendus par le runner pour une revue (premiere execution reelle a faire avec ton feu vert), et la lecture du verdict dans la page (onglets Code/Fichiers a brancher ensuite).
+- Fichiers du projet (lecture seule): GET /api/projects/<id>/files et /file?path=; l API voit les projets via un montage en lecture seule (/var/lib/mondev-projects, drop-in mondev-api.service.d/projects.conf). Bouton Ouvrir dans la liste de gauche.

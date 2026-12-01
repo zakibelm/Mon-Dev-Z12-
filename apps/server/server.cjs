@@ -123,6 +123,36 @@ function handler(allowWrite) {
       writeCreditReq({ provider: cm[1] });
       return send(res, 202, { ok: true });
     }
+    const mf = /^\/api\/projects\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/(files|file)(\?.*)?$/.exec(req.url);
+    if (mf) {
+      if (req.method !== 'GET') return send(res, 405, { error: 'method' });
+      const _fs = require('node:fs'), _p = require('node:path');
+      const root = _p.join(process.env.MONDEV_PROJECTS || '/srv/mondev-work/projects', mf[1]);
+      try {
+        if (mf[2] === 'files') {
+          const out = [];
+          const walk = (d, rel, depth) => {
+            if (depth > 6) return;
+            for (const e of _fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+              if (out.length >= 500) return;
+              if (e.name === '.git' || e.isSymbolicLink()) continue;
+              const r = rel ? rel + '/' + e.name : e.name;
+              if (e.isDirectory()) walk(_p.join(d, e.name), r, depth + 1); else if (e.isFile()) out.push(r);
+            }
+          };
+          walk(root, '', 0);
+          return send(res, 200, { files: out });
+        }
+        const q = new URLSearchParams((mf[3] || '').slice(1)).get('path') || '';
+        if (!q || q.length > 300 || q.split('/').some(function (x) { return x === '' || x === '..' || x === '.git'; })) return send(res, 400, { error: 'path' });
+        const fp = _p.join(root, q);
+        const rp = _fs.realpathSync(fp);
+        if (rp.indexOf(_fs.realpathSync(root) + _p.sep) !== 0) return send(res, 400, { error: 'path' });
+        const st = _fs.statSync(rp);
+        if (!st.isFile() || st.size > 200000) return send(res, 422, { error: 'fichier' });
+        return send(res, 200, { path: q, content: _fs.readFileSync(rp, 'utf8') });
+      } catch (e) { return send(res, 404, { error: 'introuvable' }); }
+    }
     if (req.url === '/api/turns') return req.method === 'GET' ? send(res, 200, readTurns()) : send(res, 405, { error: 'method' });
     if (req.url === '/api/turns/plan') {
       if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
