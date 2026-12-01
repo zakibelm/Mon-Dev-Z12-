@@ -77,7 +77,7 @@ function readTurns() {
     for (const o of j.projets.slice(-30)) {
       if (!o || typeof o.id !== 'string' || !PID.test(o.id) || !TETAT.includes(o.etat)) continue;
       const s = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
-      out.projets.push({ id: o.id, titre: s(o.titre, 60) || 'Projet', etat: o.etat, creee: s(o.creee, 20), message: s(o.message, 200) || '', statut: s(o.statut, 30) });
+      out.projets.push({ id: o.id, titre: s(o.titre, 60) || 'Projet', etat: o.etat, creee: s(o.creee, 20), message: s(o.message, 200) || '', statut: s(o.statut, 30), verdict: s(o.verdict, 20), resume: s(o.resume, 600), remarques: Array.isArray(o.remarques) ? o.remarques.slice(0, 10).map((x) => ({ id: s(x && x.id, 40), gravite: s(x && x.gravite, 20), constat: s(x && x.constat, 400), correctif: s(x && x.correctif, 400) })) : [] });
     }
   } catch (e) { /* aucun projet */ }
   return out;
@@ -172,6 +172,12 @@ function handler(allowWrite) {
     if (tm) {
       if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
       if (!writeTurnReq({ action: 'review', id: tm[1] })) return send(res, 409, { error: 'busy' });
+      return send(res, 202, { ok: true });
+    }
+    const ta = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/apply$/.exec(req.url);
+    if (ta) {
+      if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
+      if (!writeTurnReq({ action: 'apply', id: ta[1] })) return send(res, 409, { error: 'busy' });
       return send(res, 202, { ok: true });
     }
     if (req.url === '/api/subscriptions') return req.method === 'GET' ? send(res, 200, readSubs()) : send(res, 405, { error: 'method' });
