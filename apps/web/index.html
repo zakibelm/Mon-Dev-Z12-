@@ -81,7 +81,7 @@ else if(s==='connecte'){stop();say('Connecté ✓');load();}
 else if(s==='echec'){stop();say(prov==='claude'?'Code refusé ou connexion interrompue. Vérifie le code et réessaie : clique sur « Connecter » pour recommencer.':'La connexion a échoué. Recommence : clique sur « Connecter ».');}
 else if(s==='expire'){stop();say('Le lien a expiré. Recommence : clique sur « Connecter ».');}
 else if(s==='trop_tot'){stop();say('Patiente une minute avant de recommencer.');}
-else if(s==='deja_connecte'){stop();say('Déjà connecté.');load();}}
+else if(s==='deja_connecte'){stop();say('Cet abonnement est déjà connecté sur le serveur. Recharge l\'écran.');load();}}
 function tick(){if(!root.isConnected){stop();return;}
 if(Date.now()>until){stop();view({state:'expire'});say('Le temps est écoulé. Recommence : clique sur « Connecter ».');return;}
 fetch('/api/subscriptions/'+prov+'/login',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){if(j&&root.isConnected)handle(j);}).catch(function(){});}

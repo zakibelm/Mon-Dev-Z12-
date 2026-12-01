@@ -1,0 +1,50 @@
+# Reconnecter les abonnements (Claude et ChatGPT) sur le serveur
+
+Page concernee : Parametres > Abonnements de mondev.z12.agency.
+Regle d'or : ne jamais coller un lien de connexion ou un code dans un journal, un message ou un document. Ils ne servent qu'une fois.
+
+## 1. Verifier l'etat
+
+L'etat affiche par la page vient de /var/lib/mondev/subscriptions.json (booleens et heure de mise a jour seulement). Il est recalcule toutes les 2 minutes.
+
+- Forcer un recalcul : `systemctl start mondev-subs-status.service`
+- Lire le resultat : `cat /var/lib/mondev/subscriptions.json`
+- Verifier le minuteur : `systemctl list-timers | grep mondev-subs-status`
+- Controle direct (le code de retour 0 = connecte, 1 = non connecte, rien n'est affiche) :
+  - Claude : `runuser -u cl-exec -- env HOME=/home/cl-exec /home/cl-exec/.local/bin/claude auth status >/dev/null 2>&1; echo $?`
+  - ChatGPT : `runuser -u cx-exec -- env HOME=/home/cx-exec /home/cx-exec/.local/bin/codex login status >/dev/null 2>&1; echo $?`
+
+Si la page affiche « Etat inconnu » : le fichier a plus de 5 minutes. Relancer le recalcul ci-dessus et verifier que le minuteur est actif (`systemctl start mondev-subs-status.timer`).
+
+## 2. Reconnecter depuis la page (methode normale)
+
+1. Ouvrir Parametres > Abonnements. Le bouton « Connecter » n'apparait que sur un abonnement « Non connecte ».
+2. ChatGPT : cliquer « Connecter », ouvrir le lien, saisir le code affiche, attendre que la page passe a « Connecte ».
+3. Claude : cliquer « Connecter », ouvrir le lien, autoriser, copier le code affiche par Claude, le coller dans le champ puis « Valider ».
+4. Une tentative dure au maximum 10 minutes. Si le lien expire, cliquer de nouveau sur « Connecter » (attendre une minute entre deux departs).
+
+## 3. Reconnecter a la main depuis le serveur (si la page ou le service echoue)
+
+Ouvrir la console web de l'hebergeur, puis :
+
+- ChatGPT : `runuser -u cx-exec -- env HOME=/home/cx-exec BROWSER=/bin/true /home/cx-exec/.local/bin/codex login --device-auth`
+  Ouvrir le lien affiche dans le navigateur, saisir le code montre dans le terminal, attendre le message de reussite.
+- Claude : `runuser -u cl-exec -- env HOME=/home/cl-exec BROWSER=/bin/true /home/cl-exec/.local/bin/claude auth login`
+  Ouvrir le lien affiche, autoriser, puis coller dans le terminal le code affiche par Claude et valider avec Entree.
+
+Apres une reconnexion, lancer `systemctl start mondev-subs-status.service` pour que la page se mette a jour. Chaque connexion terminee laisse une session active sur le compte : ne reconnecter que si l'etat est reellement « Non connecte ».
+
+## 4. Si le service de connexion echoue
+
+Chaine : la page appelle l'API (aucun droit), l'API depose une demande dans /var/lib/mondev/login-request.json, une unite systemd surveille ce fichier et lance l'assistant root /usr/local/sbin/mondev-subs-login, qui ecrit l'avancement dans /var/lib/mondev-login/login-<fournisseur>.json.
+
+- Le declencheur est-il actif ? `systemctl is-active mondev-subs-login.path` (sinon `systemctl enable --now mondev-subs-login.path`)
+- Que dit le service ? `journalctl -u mondev-subs-login --since today --no-pager` (ne contient ni lien ni code)
+- La page repond-elle ? `systemctl is-active mondev-api`, puis `curl -s http://127.0.0.1:8810/api/subscriptions` (booleens seulement)
+- Etat de la tentative : `cat /var/lib/mondev-login/login-chatgpt.json` n'est pas conseille (peut contenir un lien) ; utiliser seulement `ls -l /var/lib/mondev-login`.
+- Une tentative est bloquee ? `systemctl stop mondev-login-chatgpt` ou `systemctl stop mondev-login-claude`, puis attendre une minute.
+- Une demande reste coincee : `rm -f /var/lib/mondev/login-request.json`
+- La page reste sur « Preparation » : verifier que l'API peut lire /var/lib/mondev-login (le service mondev-api doit avoir le groupe mondev-api, voir /etc/systemd/system/mondev-api.service.d/10-login-group.conf), puis `systemctl restart mondev-api`.
+- Messages normaux : « deja connecte » (le test reel du serveur a repondu connecte), « patiente une minute » (depart trop rapproche).
+
+En dernier recours, utiliser la methode manuelle de la section 3. Pour tout retirer, suivre /root/mondev-rollback.txt.
