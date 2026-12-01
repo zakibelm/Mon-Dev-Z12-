@@ -54,6 +54,18 @@ else if (cur.pid) { ctx.appendChild(document.createTextNode("Nouvelle demande : 
 else { ctx.appendChild(document.createTextNode("Nouvelle demande : elle crée un projet.")); }
 }
 nbt.addEventListener("click", function () { newMode = !newMode; updCtx(); });
+function busyBar(txt) {
+if (!document.getElementById("md-anim")) { var st0 = document.createElement("style"); st0.id = "md-anim"; st0.textContent = "@keyframes mdp{0%,80%,100%{opacity:.2;transform:scale(.7)}40%{opacity:1;transform:scale(1)}}@keyframes mdb{0%{left:-35%}100%{left:100%}}"; document.head.appendChild(st0); }
+var w = el("div", ""); w.style.cssText = "margin:6px 0";
+var l = el("div", ""); l.style.cssText = "display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px";
+var d = el("span", ""); d.style.cssText = "display:inline-flex;gap:4px";
+for (var i = 0; i < 3; i++) { var p = el("span", ""); p.style.cssText = "width:8px;height:8px;border-radius:50%;background:var(--acc,#2255cc);display:inline-block;animation:mdp 1.2s infinite ease-in-out;animation-delay:" + (i * 0.2) + "s"; d.appendChild(p); }
+l.appendChild(d); l.appendChild(document.createTextNode(txt || "Le modèle travaille…"));
+var bar = el("div", ""); bar.style.cssText = "position:relative;height:4px;margin-top:6px;border-radius:4px;background:rgba(128,128,128,.25);overflow:hidden";
+var fl = el("div", ""); fl.style.cssText = "position:absolute;top:0;height:100%;width:35%;border-radius:4px;background:var(--acc,#2255cc);animation:mdb 1.6s infinite linear"; bar.appendChild(fl);
+w.appendChild(l); w.appendChild(bar); return w;
+}
+var busyLine = busyBar("Le modèle travaille sur un tour…"); busyLine.style.display = "none"; mrow.appendChild(busyLine);
 function post() {
       var v = ta.value.trim(); if (!v) return; var tgt = (cur.pid && !newMode) ? cur.pid : null;
       send.disabled = true;
@@ -196,7 +208,7 @@ var running = /_en_cours$/.test(pr.etat);
 var box = el('div', 'at-msg at-sys'); box.style.maxWidth = '100%'; box.style.borderLeft = '4px solid var(--acc)';
 box.appendChild(el('div', 't', pr.titre));
 box.appendChild(el('div', 'at-empty', (PH[pr.phase] && pr.etat === 'construit' ? PH[pr.phase] : (LAB[pr.etat] || pr.etat)) + (pr.message ? ' — ' + pr.message : '')));
-if (running) { var ch = el('div', 'at-empty', ''); ch.setAttribute('data-chrono', '1'); ch.style.fontWeight = '600'; box.appendChild(ch); }
+if (running) { var ch = el('div', 'at-empty', ''); ch.setAttribute('data-chrono', '1'); ch.style.fontWeight = '600'; box.appendChild(busyBar('Le modèle travaille…')); box.appendChild(ch); }
 if (/desactiv/.test(pr.message || '')) { box.appendChild(el('div', 'at-empty', 'Les appels au modèle sont fermés. Dis « Go » à Claude : il ouvre la fenêtre payante, puis tu cliques à nouveau.')); }
 if (pr.etat === 'plan_pret' || pr.etat === 'revue_desactivee' || pr.etat === 'pause' || pr.etat === 'revue_echec') { act(box, 'Lancer la revue', 'review', pr); }
 if (pr.modeEff === 'fullstack' && !pr.contrat && (pr.etat === 'revue_terminee' || pr.etat === 'construction_echec')) { act(box, 'Définir le contrat front ↔ back', 'contrat', pr); }
@@ -249,6 +261,7 @@ msgs.appendChild(nb); cards[pr.id] = nb; msgs.scrollTop = msgs.scrollHeight;
 });
 }
 function tick() {
+var anyRun = Object.keys(cards).some(function (id) { return cards[id] && cards[id].querySelector("[data-chrono]"); }); busyLine.style.display = anyRun ? "block" : "none";
 var now = Date.now();
 Object.keys(cards).forEach(function (id) { var n = cards[id].querySelector('[data-chrono]'); if (n && t0[id]) { var s = Math.floor((now - t0[id]) / 1000); n.textContent = '⏳ Ça travaille : ' + Math.floor(s / 60) + ' min ' + (s % 60) + ' s depuis le lancement (suivi par cette page).'; } });
 }
