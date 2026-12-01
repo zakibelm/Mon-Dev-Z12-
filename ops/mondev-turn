@@ -188,6 +188,61 @@ def do_choix(j, pid, v):
     p['variante'] = v
     p['message'] = 'Variante %s retenue (%s). Tu peux en changer ou refaire les 2 variantes.' % (v, fn)
 
+def do_direction(j, pid, n):
+    p = find(j, pid)
+    if not p or p.get('phase') not in ('front1', 'front1_choisi') or not isinstance(n, int) or isinstance(n, bool):
+        return
+    d = os.path.join(PROJ, pid)
+    plan = os.path.join(d, 'PLAN.md')
+    if os.path.islink(plan) or not os.path.isfile(plan):
+        return
+    _q, _ds = front_questions(d)
+    if not _ds or n < 1 or n > len(_ds):
+        return
+    dd = _ds[n - 1]
+    nom = str(dd.get('nom') or dd.get('titre') or dd.get('name') or 'Direction')
+    NLX = chr(10)
+    with open(plan, encoding='utf-8') as f:
+        txt = f.read()
+    mark = NLX + '## Direction choisie'
+    i = txt.find(mark)
+    while i >= 0:
+        k = txt.find(NLX + '## ', i + 1)
+        txt = txt[:i] + (txt[k:] if k >= 0 else '')
+        i = txt.find(mark)
+    txt = txt.rstrip(NLX) + NLX * 2 + '## Direction choisie (decision de Zaki)' + NLX * 2 + json.dumps(dd, ensure_ascii=False, indent=1) + NLX
+    with open(plan, 'w', encoding='utf-8') as f:
+        f.write(txt)
+    if not DRY:
+        try:
+            subprocess.run(['chown', 'orch-exec:orch-exec', plan], check=True)
+            as_orch('git', '-C', d, 'add', 'PLAN.md')
+            as_orch('git', '-C', d, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Direction choisie par Zaki')
+        except Exception:
+            pass
+    p['direction'] = n
+    p.update(questions=[], phase='front1_choisi', message='Direction %d (%s) enregistree. Rien ne tourne encore. Prochaine etape : Construire les 2 variantes (ce tour utilise ton abonnement).' % (n, nom))
+
+def do_note(j, pid, text):
+    p = find(j, pid)
+    if not p or not isinstance(text, str) or not text.strip() or len(text) > 3000:
+        return
+    plan = os.path.join(PROJ, pid, 'PLAN.md')
+    if os.path.islink(plan) or not os.path.isfile(plan):
+        return
+    NLX = chr(10)
+    with open(plan, 'a', encoding='utf-8') as f:
+        f.write(NLX * 2 + '## Remarque de Zaki' + NLX * 2 + text.strip() + NLX)
+    if not DRY:
+        try:
+            subprocess.run(['chown', 'orch-exec:orch-exec', plan], check=True)
+            as_orch('git', '-C', os.path.join(PROJ, pid), 'add', 'PLAN.md')
+            as_orch('git', '-C', os.path.join(PROJ, pid), '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Remarque de Zaki')
+        except Exception:
+            pass
+    if not str(p.get('etat', '')).endswith('_en_cours'):
+        p['message'] = 'Remarque ajoutee au plan du projet. Rien de payant ne tourne. Elle sera prise en compte au prochain tour.'
+
 def do_plan(j, text, mode='auto'):
     pid = 'p-%s-%s' % (time.strftime('%Y%m%d-%H%M%S', time.gmtime()), secrets.token_hex(2))
     d = os.path.join(PROJ, pid)
@@ -545,6 +600,10 @@ def main():
         do_mode(j, r['id'], r['mode'])
     elif r.get('action') == 'choix' and set(r) == {'action', 'id', 'variante'} and isinstance(r['id'], str) and IDRE.match(r['id']) and r['variante'] in ('A', 'B'):
         do_choix(j, r['id'], r['variante'])
+    elif r.get('action') == 'direction' and set(r) == {'action', 'id', 'n'} and isinstance(r['id'], str) and IDRE.match(r['id']) and isinstance(r['n'], int):
+        do_direction(j, r['id'], r['n'])
+    elif r.get('action') == 'note' and set(r) == {'action', 'id', 'text'} and isinstance(r['id'], str) and IDRE.match(r['id']) and isinstance(r['text'], str):
+        do_note(j, r['id'], r['text'])
     elif r.get('action') == 'contrat' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
         do_build(j, r['id'], 0)
     elif r.get('action') == 'front' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
