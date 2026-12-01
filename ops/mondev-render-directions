@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+# Rend references/ui/directions.html depuis bac-a-sable/ui/directions.json (aucun appel modele).
+import sys, os, json, html
+
+def e(s):
+    return html.escape(str(s if s is not None else ''), quote=True)
+
+def card(x, spec):
+    p = x.get('palette', {}) or {}
+    t = x.get('typo', {}) or {}
+    ti = (t.get('titres') or {})
+    tx = (t.get('texte') or {})
+    fT = ti.get('famille', 'sans-serif')
+    fB = tx.get('famille', 'sans-serif')
+    g = lambda k, d: p.get(k, d)
+    fond, surf, txt, sec = g('fond', '#fff'), g('surface', '#fff'), g('texte', '#111'), g('texteSecondaire', '#555')
+    acc, sura = g('accent', '#06c'), g('surAccent', '#fff')
+    pan, surp, accp = g('panneau', '#111'), g('surPanneau', '#fff'), g('accentSurPanneau', acc)
+    o = []
+    rec = '<span class="rec">Recommandee</span>' if x.get('recommandee') else ''
+    o.append('<section class="card"><h2>Direction %s : %s %s</h2>' % (e(x.get('id')), e(x.get('titre')), rec))
+    o.append('<p class="concept">%s</p><p class="ton"><b>Ton :</b> %s</p>' % (e(x.get('concept')), e(x.get('ton'))))
+    o.append('<h3>Palette</h3><div class="sw">')
+    for k, v in p.items():
+        o.append('<div class="s"><i style="background:%s"></i><span>%s<br><code>%s</code></span></div>' % (e(v), e(k), e(v)))
+    o.append('</div>')
+    o.append('<h3>Typographie</h3><p>Titres : <b>%s</b> - Texte : <b>%s</b><br><small>%s</small></p>' % (e(fT), e(fB), e((t.get('echelle') or ''))))
+    sp = spec or {}
+    o.append('<h3>Echantillon</h3>')
+    o.append('<div class="spec" style="background:%s;color:%s;font-family:%s">' % (e(fond), e(txt), e("'%s', sans-serif" % fB)))
+    o.append('<div class="sc" style="background:%s;border:1px solid %s55">' % (e(surf), e(sec)))
+    o.append('<div style="font-family:%s;font-weight:%s;font-size:28px;line-height:1.15">%s</div>' % (e("'%s', sans-serif" % fT), e(ti.get('graisse', 600)), e(sp.get('titre', 'Titre'))))
+    o.append('<p style="color:%s;font-size:16px">%s</p>' % (e(sec), e(sp.get('texte', ''))))
+    o.append('<button style="background:%s;color:%s;border:0;border-radius:8px;padding:12px 20px;font:600 16px %s">%s</button>' % (e(acc), e(sura), e("'%s', sans-serif" % fB), e(sp.get('bouton', 'Action'))))
+    o.append('</div>')
+    o.append('<div class="pn" style="background:%s;color:%s"><b style="color:%s">Panneau</b> - texte sur panneau, accent sur panneau</div></div>' % (e(pan), e(surp), e(accp)))
+    for sc in ((x.get('composition') or {}).get('ecrans') or []):
+        bl = sc.get('blocs') or {}
+        bu = sc.get('bureau') or {}
+        zones = bu.get('zones') or []
+        areas = ' '.join("'%s'" % z for z in zones)
+        o.append('<h3>Ecran : %s <small>(bureau)</small></h3>' % e(sc.get('nom')))
+        o.append('<div class="wf" style="background:%s;grid-template-columns:%s;grid-template-areas:%s">' % (e(fond), e(bu.get('colonnes', '1fr')), e(areas)))
+        for k, v in bl.items():
+            ac = (k == sc.get('accent'))
+            o.append('<div style="grid-area:%s;background:%s;color:%s;border:%s;font-family:%s;font-size:13px;padding:10px;border-radius:6px"><b>%s</b><br>%s</div>' % (e(k), e(acc if ac else surf), e(sura if ac else txt), ('2px solid ' + e(acc)) if ac else ('1px solid ' + e(sec) + '55'), e("'%s', sans-serif" % fB), e(k), e(v)))
+        o.append('</div>')
+    sg = x.get('signature') or {}
+    if sg.get('idee'):
+        o.append('<h3>Signature</h3><p>%s</p>' % e(sg.get('idee')))
+    o.append('</section>')
+    return ''.join(o)
+
+def main(d):
+    src = os.path.join(d, 'bac-a-sable', 'ui', 'directions.json')
+    with open(src, encoding='utf-8') as f:
+        j = json.load(f)
+    ds = j.get('directions') or []
+    fams = []
+    for x in ds:
+        for k in ('titres', 'texte'):
+            gg = ((x.get('typo') or {}).get(k) or {}).get('google')
+            if gg:
+                fams.append('family=' + gg)
+    link = 'https://fonts.googleapis.com/css2?' + '&'.join(fams) + '&display=swap' if fams else ''
+    out = ['<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Directions</title>']
+    if link:
+        out.append('<link rel="stylesheet" href="%s">' % e(link))
+    out.append('<style>body{margin:0;padding:16px;background:#e9e9e9;font-family:system-ui,sans-serif;color:#111}h1{font-size:22px}.card{background:#fff;border-radius:12px;padding:18px;margin:0 0 18px;box-shadow:0 1px 4px #0002}.card h2{font-size:20px;margin:0 0 8px}.card h3{font-size:14px;margin:16px 0 6px;text-transform:uppercase;letter-spacing:.06em;color:#555}.rec{background:#111;color:#fff;border-radius:999px;padding:3px 10px;font-size:12px;margin-left:8px;vertical-align:middle}.sw{display:flex;flex-wrap:wrap;gap:8px}.s{display:flex;gap:6px;align-items:center;font-size:12px}.s i{width:34px;height:34px;border-radius:6px;border:1px solid #0003;display:block}.spec{padding:14px;border-radius:10px}.sc{padding:16px;border-radius:10px}.pn{margin-top:10px;padding:12px;border-radius:10px;font-size:14px}.wf{display:grid;gap:8px;padding:10px;border-radius:10px;border:1px dashed #0004}</style></head><body>')
+    out.append('<h1>Les %d directions : palette, typographie, echantillon et composition</h1><p>Rendu automatique depuis directions.json (aucune maquette complete : ce sont les couleurs, les polices et la structure des ecrans proposees). Recommandation de l\'expert : %s</p>' % (len(ds), e(j.get('recommandation', ''))))
+    for x in ds:
+        out.append(card(x, j.get('specimen')))
+    out.append('</body></html>')
+    dst = os.path.join(d, 'references', 'ui')
+    os.makedirs(dst, exist_ok=True)
+    fp = os.path.join(dst, 'directions.html')
+    with open(fp, 'w', encoding='utf-8') as f:
+        f.write(''.join(out))
+    try:
+        import pwd, grp
+        os.chown(fp, pwd.getpwnam('cl-exec').pw_uid, grp.getgrnam('mondev-work').gr_gid)
+        os.chmod(fp, 0o664)
+    except Exception:
+        pass
+    print('OK', fp, os.path.getsize(fp))
+
+if __name__ == '__main__':
+    main(sys.argv[1])

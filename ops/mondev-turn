@@ -381,6 +381,11 @@ def do_build(j, pid, stage=None):
         else:
             p.update(etat='revue_terminee', message='Le contrat a echoue (code %s, statut %s). Reessaie.' % (code, st))
     if ok and stage == 1:
+        try:
+            import subprocess
+            subprocess.run(['/usr/local/sbin/mondev-render-directions', d], timeout=60)
+        except Exception:
+            pass
         qs, ds = front_questions(d)
         if qs:
             p.update(questions=qs, phase='front1', message='Point 1 pret : choisis une direction (proposee par l\'expert front-end).')
