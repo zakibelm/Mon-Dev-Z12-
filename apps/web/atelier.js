@@ -79,7 +79,34 @@
     views['Code'] = function () { var w = el('div', ''); if (!cur.open) { w.appendChild(el('div', 'at-empty', 'Aucun fichier ouvert. Choisis-en un dans Fichiers.')); return w; } w.appendChild(el('div', 't', cur.open)); var pre = el('pre', '', cur.content); pre.style.cssText = 'white-space:pre-wrap;font-size:12px;overflow:auto;margin:6px 0 0'; w.appendChild(pre); return w; };
     views['Fichiers'] = function () { var w = el('div', ''); if (!cur.pid) { w.appendChild(el('div', 'at-empty', 'Ouvre un projet dans la liste de gauche.')); return w; } if (!cur.files.length) { w.appendChild(el('div', 'at-empty', 'Dossier vide.')); return w; } cur.files.forEach(function (p) { var b = el('button', 'at-btn2', p); b.style.cssText = 'display:block;margin:2px 0;text-align:left'; b.addEventListener('click', function () { openFile(p); }); w.appendChild(b); }); return w; };
     views['Aperçu'] = function () { var w = el('div', ''); if (!cur.pid) { w.appendChild(el('div', 'at-empty', 'Aucun aperçu : ouvre un projet construit.')); return w; } var f = el('iframe', ''); f.setAttribute('sandbox', 'allow-scripts'); f.style.cssText = 'width:100%;height:420px;border:1px solid #ddd;border-radius:8px;background:#fff'; jget('/api/projects/' + cur.pid + '/file?path=index.html').then(function (j) { if (j && j.content) { f.srcdoc = j.content; } else { f.remove(); w.appendChild(el('div', 'at-empty', 'Aucun aperçu : rien n’a encore été construit.')); } }); w.appendChild(f); return w; };
-    var shown = {};
+    var shown = {}; var shownQ = {};
+    function showQuestions(pr) {
+      var m = el('div', 'at-msg at-sys', '');
+      m.appendChild(el('div', 't', 'Pour « ' + pr.titre + ' » : quelques choix pour que la revue ne bloque pas'));
+      var pick = pr.questions.map(function () { return null; });
+      pr.questions.forEach(function (q, qi) {
+        m.appendChild(el('div', 'at-empty', q.q));
+        var row = el('div', '', ''); row.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px';
+        var bs = q.options.map(function (o, oi) {
+          var bt = el('button', 'at-btn2', o + (oi === q.defaut ? ' (recommandé)' : '')); bt.type = 'button';
+          bt.addEventListener('click', function () { pick[qi] = oi; bs.forEach(function (x, xi) { x.style.background = xi === oi ? 'var(--line)' : ''; x.style.fontWeight = xi === oi ? '700' : ''; }); });
+          row.appendChild(bt); return bt;
+        });
+        m.appendChild(row);
+      });
+      var ok = el('button', 'at-btn2', 'Valider mes choix'); var auto = el('button', 'at-btn2', 'Je ne sais pas, décide pour moi'); auto.style.marginLeft = '6px';
+      function send(answers) {
+        ok.disabled = true; auto.disabled = true;
+        fetch('/api/turns/' + pr.id + '/clarify', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers: answers }) }).then(function (r) {
+          m.appendChild(el('div', 'at-empty', r.status === 202 ? 'Précisions ajoutées au plan.' : 'Impossible pour le moment.'));
+          setTimeout(loadTurns, 2500);
+        });
+      }
+      ok.addEventListener('click', function () { send(pick); });
+      auto.addEventListener('click', function () { send(pick.map(function () { return null; })); });
+      m.appendChild(ok); m.appendChild(auto);
+      msgs.appendChild(m); msgs.scrollTop = msgs.scrollHeight;
+    }
     function showVerdict(pr) {
       var m = el('div', 'at-msg at-sys', '');
       m.appendChild(el('div', 't', 'Revue de « ' + pr.titre + ' » — verdict : ' + pr.verdict));
@@ -116,7 +143,8 @@
         var sg = JSON.stringify(j); if (lb.__sig === sg) { return; } lb.__sig = sg; lb.textContent = '';
         if (!j || !j.projets.length) { lb.appendChild(el('div', 'at-empty', 'Aucun projet pour le moment.')); return; }
         j.projets.slice().reverse().forEach(function (pr) {
-          var b = el('div', 'at-msg at-sys'); b.style.maxWidth = '100%';
+          if (pr.questions && pr.questions.length && !shownQ[pr.id]) { shownQ[pr.id] = 1; showQuestions(pr); }
+        var b = el('div', 'at-msg at-sys'); b.style.maxWidth = '100%';
           b.appendChild(el('div', 't', pr.titre));
           b.appendChild(el('div', 'at-empty', (LAB[pr.etat] || pr.etat) + (pr.message ? ' \u2014 ' + pr.message : '')));
           if (pr.etat === 'plan_pret' || pr.etat === 'revue_desactivee' || pr.etat === 'pause' || pr.etat === 'revue_echec') {

@@ -83,7 +83,7 @@ def do_plan(j, text):
     as_orch('git', '-C', d, 'init', '-q')
     as_orch('git', '-C', d, 'add', 'PLAN.md')
     as_orch('git', '-C', d, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Plan initial')
-    j['projets'].append({'id': pid, 'titre': title, 'etat': 'plan_pret', 'creee': iso(), 'message': 'Plan pret. Lance la revue quand tu veux.'})
+    j['projets'].append({'questions': make_questions(text), 'id': pid, 'titre': title, 'etat': 'plan_pret', 'creee': iso(), 'message': 'Plan pret. Lance la revue quand tu veux.'})
 
 
 def do_apply(j, pid):
@@ -197,6 +197,45 @@ def do_review(j, pid):
     p.update(**ex)
 
 
+def make_questions(text):
+    t = (text or '').lower()
+    qs = []
+    if re.search(r'formulaire|contact|inscription|newsletter', t):
+        qs.append({'id': 'envoi', 'q': 'Que doit faire le formulaire une fois rempli ?', 'options': ['Maquette de démonstration, sans envoi (le plus simple)', 'Envoi par courriel', 'Enregistrement dans une base de données'], 'defaut': 0})
+    if not re.search(r'couleur|glass|style|thème|theme|design|minimal|sombre|clair|blanc|rouge|noir|bleu|vert|orange|violet', t):
+        qs.append({'id': 'design', 'q': 'Quelle direction de design te parle le plus ?', 'options': ['Sobre et professionnel (clair, épuré)', 'Moderne et audacieux (sombre, contrastes forts)', 'Chaleureux et doux (couleurs douces, arrondis)'], 'defaut': 0})
+    if not re.search(r'anglais|english|bilingue|français|francais', t):
+        qs.append({'id': 'langue', 'q': 'Dans quelle langue doit être le contenu ?', 'options': ['Français', 'Anglais', 'Bilingue français / anglais'], 'defaut': 0})
+    return qs
+
+
+def do_clarify(j, pid, answers):
+    p = find(j, pid)
+    qs = p.get('questions') if p else None
+    if not p or not isinstance(qs, list) or not qs or len(answers) != len(qs):
+        return
+    if p.get('etat') not in ('plan_pret', 'revue_desactivee', 'pause', 'revue_echec'):
+        return
+    for a, q in zip(answers, qs):
+        if a is not None and not (isinstance(a, int) and not isinstance(a, bool) and 0 <= a < len(q['options'])):
+            return
+    d = os.path.join(PROJ, pid)
+    plan = os.path.join(d, 'PLAN.md')
+    if os.path.islink(plan) or not os.path.isfile(plan):
+        return
+    lines = ['', '## Précisions choisies', '']
+    for a, q in zip(answers, qs):
+        k = q.get('defaut', 0) if a is None else a
+        lines.append('- %s : %s%s' % (q['q'], q['options'][k], ' (choix par défaut)' if a is None else ''))
+    with open(plan, 'a', encoding='utf-8') as f:
+        f.write('\n'.join(lines) + '\n')
+    if not DRY:
+        subprocess.run(['chown', 'orch-exec:orch-exec', plan], check=True)
+    as_orch('git', '-C', d, 'add', 'PLAN.md')
+    as_orch('git', '-C', d, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Precisions ajoutees au plan')
+    p.update(questions=[], message='Précisions ajoutées au plan. Lance la revue quand tu veux.')
+
+
 def main():
     raw = readsafe(REQ, 8192)
     try:
@@ -218,6 +257,8 @@ def main():
         do_build(j, r['id'])
     elif r.get('action') == 'apply' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
         do_apply(j, r['id'])
+    elif r.get('action') == 'clarify' and set(r) == {'action', 'id', 'answers'} and isinstance(r['id'], str) and IDRE.match(r['id']) and isinstance(r['answers'], list):
+        do_clarify(j, r['id'], r['answers'])
     save(j)
 
 

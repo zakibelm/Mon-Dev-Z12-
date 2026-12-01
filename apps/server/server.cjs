@@ -69,6 +69,10 @@ function writeCreditReq(obj) {
 }
 const PID = /^p-\d{8}-\d{6}-[0-9a-f]{4}$/;
 const TETAT = ['plan_pret', 'revue_desactivee', 'pause', 'revue_en_cours', 'revue_terminee', 'revue_echec', 'construction_en_cours', 'construit', 'construction_echec'];
+function cleanQ(a) {
+  if (!Array.isArray(a)) return [];
+  return a.slice(0, 5).filter((q) => q && typeof q === 'object').map((q) => ({ id: typeof q.id === 'string' ? q.id.slice(0, 20) : '', q: typeof q.q === 'string' ? q.q.slice(0, 200) : '', options: Array.isArray(q.options) ? q.options.slice(0, 4).map((x) => String(x).slice(0, 120)) : [], defaut: Number.isInteger(q.defaut) ? q.defaut : 0 })).filter((q) => q.options.length >= 2);
+}
 function readTurns() {
   const out = { projets: [] };
   try {
@@ -77,7 +81,7 @@ function readTurns() {
     for (const o of j.projets.slice(-30)) {
       if (!o || typeof o.id !== 'string' || !PID.test(o.id) || !TETAT.includes(o.etat)) continue;
       const s = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
-      out.projets.push({ id: o.id, titre: s(o.titre, 60) || 'Projet', etat: o.etat, creee: s(o.creee, 20), message: s(o.message, 200) || '', statut: s(o.statut, 30), verdict: s(o.verdict, 20), resume: s(o.resume, 600), remarques: Array.isArray(o.remarques) ? o.remarques.slice(0, 10).map((x) => ({ id: s(x && x.id, 40), gravite: s(x && x.gravite, 20), constat: s(x && x.constat, 400), correctif: s(x && x.correctif, 400) })) : [] });
+      out.projets.push({ id: o.id, titre: s(o.titre, 60) || 'Projet', etat: o.etat, creee: s(o.creee, 20), message: s(o.message, 200) || '', statut: s(o.statut, 30), questions: cleanQ(o.questions), verdict: s(o.verdict, 20), resume: s(o.resume, 600), remarques: Array.isArray(o.remarques) ? o.remarques.slice(0, 10).map((x) => ({ id: s(x && x.id, 40), gravite: s(x && x.gravite, 20), constat: s(x && x.constat, 400), correctif: s(x && x.correctif, 400) })) : [] });
     }
   } catch (e) { /* aucun projet */ }
   return out;
@@ -179,6 +183,22 @@ function handler(allowWrite) {
       if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
       if (!writeTurnReq({ action: 'build', id: tb[1] })) return send(res, 409, { error: 'busy' });
       return send(res, 202, { ok: true });
+    }
+    const tc = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/clarify$/.exec(req.url);
+    if (tc) {
+      if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
+      if (!(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, { error: 'json_required' });
+      let cb = '';
+      req.on('data', (d) => { cb += d; if (cb.length > 1024) req.destroy(); });
+      req.on('end', () => {
+        let cj; try { cj = JSON.parse(cb); } catch (e) { return send(res, 400, { error: 'bad_json' }); }
+        const pr = readTurns().projets.find((x) => x.id === tc[1]);
+        if (!pr || !pr.questions.length || !cj || !Array.isArray(cj.answers) || cj.answers.length !== pr.questions.length) return send(res, 422, { error: 'bad_answers' });
+        if (!cj.answers.every((a, i) => a === null || (Number.isInteger(a) && a >= 0 && a < pr.questions[i].options.length))) return send(res, 422, { error: 'bad_answers' });
+        if (!writeTurnReq({ action: 'clarify', id: tc[1], answers: cj.answers })) return send(res, 409, { error: 'busy' });
+        send(res, 202, { ok: true });
+      });
+      return;
     }
     const ta = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/apply$/.exec(req.url);
     if (ta) {
