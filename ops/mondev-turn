@@ -97,7 +97,7 @@ def append_plan(p, marker, block):
     with open(plan, encoding='utf-8', errors='replace') as f:
         cur = f.read()
     if marker in cur:
-        if not marker.startswith('Etape front-end'):
+        if not marker.startswith(('Etape front-end', 'Etape contrat')):
             return
         cur = re.sub(r'\n## ' + re.escape(marker) + r'.*?(?=\n## |\Z)', '', cur, flags=re.S)
         with open(plan, 'w', encoding='utf-8') as f:
@@ -285,6 +285,14 @@ FRONT2 = FRONT2 + """
 REGLE IMPERATIVE DE DIVERGENCE (verifiee automatiquement apres ton tour, echec sinon) : dans les blocs :root, variante-a.html et variante-b.html doivent avoir une valeur DIFFERENTE pour --fond, --accent et --titres. A garde la palette et les polices de la direction choisie. B DOIT utiliser : un fond CLAIR (creme ou papier, ex. #f4ecdc), un accent vert profond ou terracotta (pas le laiton #e3a948), une police de titres a EMPATTEMENTS (ex. Fraunces ou DM Serif Display) et un corps different de Instrument Sans. Ne reprends pas #1b130e en fond pour B.
 """
 
+CONTRAT = """## Etape contrat (full stack)
+
+Tu es l'architecte du projet. Avant tout code, ecris CONTRAT.md a la racine du depot avec ces sections : ## Endpoints (pour chacun : methode, chemin, but, authentification, corps de requete JSON avec types, reponse de succes JSON avec types, erreurs possibles avec code HTTP et corps), ## Modeles de donnees, ## Regles communes (format des dates, pagination, format des erreurs, CORS), ## Ecrans (quel ecran appelle quel endpoint). Ecris aussi contrat/exemples.json : une requete et une reponse d'exemple par endpoint, en JSON valide. N'ecris aucun code applicatif a cette etape. Regle imperative pour la suite : le back-end ET l'interface respectent ce contrat a la lettre ; toute divergence modifie d'abord CONTRAT.md.
+"""
+PROOF0 = 'test -s CONTRAT.md && grep -q "## Endpoints" CONTRAT.md && grep -q "## Modeles" CONTRAT.md && python3 -m json.tool contrat/exemples.json > /dev/null'
+FRONT1 = FRONT1 + "\n\nSi CONTRAT.md existe a la racine du depot, l'interface n'appelle que les endpoints qu'il decrit (memes chemins, memes champs) ; rien d'invente.\n"
+FRONT2 = FRONT2 + "\n\nSi CONTRAT.md existe a la racine du depot, les variantes n'appellent que les endpoints qu'il decrit (memes chemins, memes champs) ; rien d'invente.\n"
+
 def ab_check(d):
     try:
         g = lambda f, k: re.search('--' + k + r':\s*([^;]+);', open(os.path.join(d, f), encoding='utf-8').read()).group(1).strip()
@@ -301,6 +309,12 @@ def do_build(j, pid, stage=None):
         return
     if stage in (1, 2) and p.get('mode_eff') == 'code':
         p.update(message="Mode Code : pas d'etape design pour ce projet.")
+        return
+    if stage == 0 and (p.get('mode_eff') != 'fullstack' or p.get('etat') not in ('revue_terminee', 'construction_echec')):
+        p.update(message='Contrat : disponible apres la revue, en mode Full stack seulement.')
+        return
+    if stage in (1, 2) and p.get('mode_eff') == 'fullstack' and not p.get('contrat'):
+        p.update(message="Full stack : definis d'abord le contrat front-back.")
         return
     if stage == 2 and p.get('phase') not in ('front1_choisi', 'front2'):
         return
@@ -320,13 +334,16 @@ def do_build(j, pid, stage=None):
     d = os.path.join(PROJ, pid)
     out = os.path.join(ART, pid + '-build')
     subprocess.run(['chgrp', 'mondev-work', d])
+    if stage == 0:
+        append_plan(p, 'Etape contrat', CONTRAT)
+        os.chmod(d, 0o2775)
     if stage in (1, 2):
         append_plan(p, 'Etape front-end %d' % stage, FRONT1 if stage == 1 else FRONT2)
     os.chmod(d, 0o2775)
     staged = stage_frontend(d)
     try:
         r = as_orch(RUN, 'build', '--host', bld, '--builder', bld, '--provider', bld, '--cli', WRAP[bld], '--repo', d,
-                    '--plan', os.path.join(d, 'PLAN.md'), *approval_args(p), '--proof', {1: PROOF1, 2: PROOF2}.get(stage, 'test -s index.html'), '--artifacts', out, '--timeout', '900', timeout=1000)
+                    '--plan', os.path.join(d, 'PLAN.md'), *approval_args(p), '--proof', {0: PROOF0, 1: PROOF1, 2: PROOF2}.get(stage, 'test -s index.html'), '--artifacts', out, '--timeout', '900', timeout=1000)
         code = r.returncode
     except subprocess.TimeoutExpired:
         code = 124
@@ -358,6 +375,11 @@ def do_build(j, pid, stage=None):
     p.update(etat=('construit' if ok else 'construction_echec'), code=code, statut=st, fin=iso(),
              message='Construction terminee (%d fichier(s)).' % nf if ok else 'La construction a echoue (code %s, statut %s, %d fichier(s)).' % (code, st, nf))
 
+    if stage == 0:
+        if ok:
+            p.update(etat='revue_terminee', contrat=True, message="Contrat front-back pret (CONTRAT.md). Tu peux lancer la conception de l'interface.")
+        else:
+            p.update(etat='revue_terminee', message='Le contrat a echoue (code %s, statut %s). Reessaie.' % (code, st))
     if ok and stage == 1:
         qs, ds = front_questions(d)
         if qs:
@@ -503,6 +525,8 @@ def main():
         do_clarify(j, r['id'], r['answers'])
     elif r.get('action') == 'mode' and set(r) == {'action', 'id', 'mode'} and isinstance(r['id'], str) and IDRE.match(r['id']) and r['mode'] in MODES:
         do_mode(j, r['id'], r['mode'])
+    elif r.get('action') == 'contrat' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
+        do_build(j, r['id'], 0)
     elif r.get('action') == 'front' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
         do_build(j, r['id'], 1)
     elif r.get('action') == 'front2' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):

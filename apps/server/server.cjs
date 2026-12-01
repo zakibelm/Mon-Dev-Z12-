@@ -81,7 +81,7 @@ function readTurns() {
     for (const o of j.projets.slice(-30)) {
       if (!o || typeof o.id !== 'string' || !PID.test(o.id) || !TETAT.includes(o.etat)) continue;
       const s = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
-      out.projets.push({ id: o.id, titre: s(o.titre, 60) || 'Projet', etat: o.etat, creee: s(o.creee, 20), message: s(o.message, 200) || '', statut: s(o.statut, 30), phase: s(o.phase, 20), mode: s(o.mode, 12), modeEff: s(o.mode_eff, 12), questions: cleanQ(o.questions), verdict: s(o.verdict, 20), resume: s(o.resume, 600), remarques: Array.isArray(o.remarques) ? o.remarques.slice(0, 10).map((x) => ({ id: s(x && x.id, 40), gravite: s(x && x.gravite, 20), constat: s(x && x.constat, 400), correctif: s(x && x.correctif, 400) })) : [] });
+      out.projets.push({ id: o.id, titre: s(o.titre, 60) || 'Projet', etat: o.etat, creee: s(o.creee, 20), message: s(o.message, 200) || '', statut: s(o.statut, 30), phase: s(o.phase, 20), mode: s(o.mode, 12), modeEff: s(o.mode_eff, 12), contrat: !!o.contrat, questions: cleanQ(o.questions), verdict: s(o.verdict, 20), resume: s(o.resume, 600), remarques: Array.isArray(o.remarques) ? o.remarques.slice(0, 10).map((x) => ({ id: s(x && x.id, 40), gravite: s(x && x.gravite, 20), constat: s(x && x.constat, 400), correctif: s(x && x.correctif, 400) })) : [] });
     }
   } catch (e) { /* aucun projet */ }
   return out;
@@ -198,7 +198,7 @@ const tm = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/review$/.exec(req.url);
       if (!writeTurnReq({ action: 'build', id: tb[1] })) return send(res, 409, { error: 'busy' });
       return send(res, 202, { ok: true });
     }
-    const tf = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/(front|front2)$/.exec(req.url);
+    const tf = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/(front|front2|contrat)$/.exec(req.url);
     if (tf) {
       if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
       if (!writeTurnReq({ action: tf[2], id: tf[1] })) return send(res, 409, { error: 'busy' });
