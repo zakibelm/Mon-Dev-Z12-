@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Detecte un credit d'abonnement epuise (lecture seule des resultats du moteur).
+Aucune donnee sensible copiee: seulement un etat (epuise oui/non, dates)."""
+import calendar, json, os, re, stat, tempfile, time, urllib.request
+
+ART = os.environ.get('MONDEV_CREDIT_ARTIFACTS', '/srv/mondev-work/artifacts')
+STATE = os.environ.get('MONDEV_CREDIT_STATE', '/var/lib/mondev/credit.json')
+REQ = os.environ.get('MONDEV_CREDIT_REQ', '/var/lib/mondev/credit-reset-request.json')
+MEM = os.environ.get('MONDEV_CREDIT_MEM', '/var/lib/mondev-credit/memo.json')
+HOOK = os.environ.get('MONDEV_CREDIT_WEBHOOK', '/etc/mondev/credit-webhook')
+RETRY = int(os.environ.get('MONDEV_CREDIT_RETRY_SECONDS', '1800'))
+NOW = float(os.environ.get('MONDEV_CREDIT_NOW', time.time()))
+PROV = {'claude': 'claude', 'codex': 'chatgpt', 'chatgpt': 'chatgpt'}
+PAT = re.compile(r"usage (credit )?limit (has been )?reached|(reached|hit) your [a-z0-9 -]{0,20}(usage )?limit", re.I)
+
+
+def iso(t):
+    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(t))
+
+
+def parse(s):
+    try:
+        return calendar.timegm(time.strptime(s, '%Y-%m-%dT%H:%M:%SZ'))
+    except (TypeError, ValueError):
+        return 0
+
+
+def readsafe(p, maxb):
+    try:
+        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        return os.read(fd, maxb)
+    finally:
+        os.close(fd)
+
+
+def jload(p, maxb):
+    raw = readsafe(p, maxb)
+    try:
+        j = json.loads(raw) if raw else {}
+    except ValueError:
+        j = {}
+    return j if isinstance(j, dict) else {}
+
+
+def blank():
+    return {'epuise': False, 'depuis': None, 'prochain_essai': None}
+
+
+def notify(ev, p, nxt):
+    raw = readsafe(HOOK, 600)
+    lines = raw.decode('utf-8', 'replace').strip().splitlines() if raw else []
+    if not lines or not re.match(r'^https://[^\s"\']{4,500}$', lines[0]):
+        return
+    body = json.dumps({'event': ev, 'provider': p, 'prochain_essai': nxt}).encode()
+    try:
+        req = urllib.request.Request(lines[0], data=body, headers={'Content-Type': 'application/json'})
+        urllib.request.urlopen(req, timeout=10).read(1)
+    except Exception:
+        pass
+
+
+def atomic(path, obj, mode):
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.cw-')
+    with os.fdopen(fd, 'w') as f:
+        json.dump(obj, f)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def main():
+    os.makedirs(os.path.dirname(MEM), mode=0o700, exist_ok=True)
+    mem = jload(MEM, 4096)
+    cleared = mem.get('cleared') if isinstance(mem.get('cleared'), dict) else {}
+    last = mem['scan'] if isinstance(mem.get('scan'), (int, float)) else NOW
+    old = jload(STATE, 4096)
+    st = {}
+    for p in ('claude', 'chatgpt'):
+        o = old.get(p) if isinstance(old.get(p), dict) else {}
+        st[p] = blank()
+        if o.get('epuise') is True:
+            st[p] = {'epuise': True,
+                     'depuis': o['depuis'] if isinstance(o.get('depuis'), str) else None,
+                     'prochain_essai': o['prochain_essai'] if isinstance(o.get('prochain_essai'), str) else None}
+    events = []
+    raw = readsafe(REQ, 300)
+    try:
+        os.unlink(REQ)
+    except OSError:
+        pass
+    if raw:
+        try:
+            r = json.loads(raw)
+        except ValueError:
+            r = None
+        if isinstance(r, dict) and set(r) == {'provider'} and r['provider'] in st:
+            p = r['provider']
+            if st[p]['epuise']:
+                events.append(('credit_repris', p))
+            st[p] = blank()
+            cleared[p] = NOW
+    try:
+        names = os.listdir(ART)
+    except OSError:
+        names = []
+    for n in names:
+        d = os.path.join(ART, n)
+        rp = os.path.join(d, 'result.json')
+        try:
+            m = os.lstat(rp).st_mtime
+        except OSError:
+            continue
+        if m <= last:
+            continue
+        r = jload(rp, 1 << 20)
+        p = PROV.get(r.get('provider'))
+        if r.get('status') != 'failed' or not p or m <= cleared.get(p, 0):
+            continue
+        txt = b''
+        for f in ('stderr.txt', 'stdout.txt'):
+            txt += readsafe(os.path.join(d, f), 200000) or b''
+        if PAT.search(txt.decode('utf-8', 'replace')):
+            if not st[p]['epuise']:
+                events.append(('credit_epuise', p))
+            st[p] = {'epuise': True, 'depuis': iso(m), 'prochain_essai': iso(NOW + RETRY)}
+    for p in st:
+        if st[p]['epuise'] and (not st[p]['prochain_essai'] or parse(st[p]['prochain_essai']) <= NOW):
+            events.append(('credit_repris', p))
+            st[p] = blank()
+            cleared[p] = NOW
+    out = {'claude': st['claude'], 'chatgpt': st['chatgpt'], 'updated': iso(NOW)}
+    atomic(STATE, out, 0o644)
+    atomic(MEM, {'scan': NOW - 5, 'cleared': cleared}, 0o600)
+    for ev, p in events:
+        notify(ev, p, st[p]['prochain_essai'])
+
+
+if __name__ == '__main__':
+    main()

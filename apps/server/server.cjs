@@ -46,6 +46,27 @@ function writeReq(obj) {
   fs.writeFileSync(t, JSON.stringify(obj), { mode: 0o640 });
   fs.renameSync(t, f);
 }
+function readCredit() {
+  const out = { claude: { epuise: false, depuis: null, prochain_essai: null }, chatgpt: { epuise: false, depuis: null, prochain_essai: null }, connu: false };
+  try {
+    const f = process.env.MONDEV_CREDIT || '/var/lib/mondev/credit.json';
+    const j = JSON.parse(fs.readFileSync(f, 'utf8'));
+    for (const p of ['claude', 'chatgpt']) {
+      const o = j && j[p];
+      if (o && o.epuise === true) {
+        out[p] = { epuise: true, depuis: typeof o.depuis === 'string' && ISO.test(o.depuis) ? o.depuis : null, prochain_essai: typeof o.prochain_essai === 'string' && ISO.test(o.prochain_essai) ? o.prochain_essai : null };
+      }
+    }
+    if (typeof j.updated === 'string' && ISO.test(j.updated) && Date.now() - Date.parse(j.updated) < 600000) out.connu = true;
+  } catch (e) { /* etat inconnu */ }
+  return out;
+}
+function writeCreditReq(obj) {
+  const f = process.env.MONDEV_CREDIT_REQ || '/var/lib/mondev/credit-reset-request.json';
+  const t = f + '.tmp';
+  fs.writeFileSync(t, JSON.stringify(obj), { mode: 0o640 });
+  fs.renameSync(t, f);
+}
 function handler(allowWrite) {
   return (req, res) => {
     const lm = /^\/api\/subscriptions\/(chatgpt|claude)\/(login|start|code)$/.exec(req.url);
@@ -71,6 +92,13 @@ function handler(allowWrite) {
         send(res, 202, { ok: true });
       });
       return;
+    }
+    if (req.url === '/api/credit') return req.method === 'GET' ? send(res, 200, readCredit()) : send(res, 405, { error: 'method' });
+    const cm = /^\/api\/credit\/(chatgpt|claude)\/clear$/.exec(req.url);
+    if (cm) {
+      if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
+      writeCreditReq({ provider: cm[1] });
+      return send(res, 202, { ok: true });
     }
     if (req.url === '/api/subscriptions') return req.method === 'GET' ? send(res, 200, readSubs()) : send(res, 405, { error: 'method' });
     if (req.url !== '/api/settings/roles') return send(res, 404, { error: 'not_found' });

@@ -25,7 +25,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;bord
 .note{border-left:4px solid var(--acc);padding:8px 12px;color:var(--mute);font-size:.92rem}
 button{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:12px 20px;font-size:1rem;cursor:pointer;min-height:44px}
 #msg{margin-left:12px;color:var(--mute)}
-.bigcode{font-size:2rem;font-weight:700;letter-spacing:.2em;font-family:monospace;margin:8px 0;user-select:all}input{max-width:100%}</style>
+.warn{border:1px solid #b45309;background:#fffbeb;color:#78350f;border-radius:8px;padding:10px;margin:8px 0}.bigcode{font-size:2rem;font-weight:700;letter-spacing:.2em;font-family:monospace;margin:8px 0;user-select:all}input{max-width:100%}</style>
 </head>
 <body>
 <header><span class="brand">Mon-Dev-Z12</span><nav id="nav"></nav></header>
@@ -101,17 +101,20 @@ if(r.status===422){say('Vérifie le code et réessaie.');return;}
 say('Le code n\'a pas pu être envoyé. Réessaie.');}).catch(function(){ok.disabled=false;inp.value='';say('Le serveur ne répond pas. Réessaie.');});});
 fetch('/api/subscriptions/'+prov+'/login',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){if(j&&ACT.indexOf(j.state)>=0&&!tm){seen=true;t0=Date.now();until=t0+600000;handle(j);tm=setInterval(tick,3000);}}).catch(function(){});
 panels[prov]=root;return root;}
+var cred=null;
+function loadCredit(){fetch('/api/credit',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){cred=j&&j.connu?j:null;draw();}).catch(function(){cred=null;draw();});}
+function creditBox(prov,cr){var b=el('div','warn');b.appendChild(el('div','t','Crédit épuisé — travail en pause'));var m='Les tours utilisant cet abonnement sont suspendus.';if(cr.prochain_essai){var d=new Date(cr.prochain_essai);if(!isNaN(d.getTime()))m+=' Nouvel essai automatique vers '+d.toLocaleTimeString('fr-CA',{hour:'2-digit',minute:'2-digit'})+'.';}b.appendChild(el('div','d',m));var bt=el('button','btn','Réessayer maintenant');bt.addEventListener('click',function(){bt.disabled=true;fetch('/api/credit/'+prov+'/clear',{method:'POST',credentials:'same-origin'}).then(function(){setTimeout(loadCredit,3000);}).catch(function(){bt.disabled=false;});});b.appendChild(bt);return b;}
 function draw(){
 list.textContent='';
 names.forEach(function(n){
 var s=state(data&&data[n[0]]),k=el('div','card');
 k.appendChild(el('div','t',n[1]));
 k.appendChild(el('div','d',s==='ok'?'Connecté':s==='non'?'Non connecté':'État inconnu'));
-if(s==='non')k.appendChild(panel(n[0]));
+var cr=cred&&cred[n[0]];if(cr&&cr.epuise)k.appendChild(creditBox(n[0],cr));if(s==='non')k.appendChild(panel(n[0]));
 list.appendChild(k);
 });
 }
-function load(){fetch('/api/subscriptions',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){data=j;draw();}).catch(function(){data=null;draw();});}
+function load(){loadCredit();fetch('/api/subscriptions',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){data=j;draw();}).catch(function(){data=null;draw();});}
 draw();load();
 var tm=setInterval(function(){if(!list.isConnected){clearInterval(tm);return;}load();},30000);
 c.appendChild(el('p','note','Si le crédit d\'un abonnement est épuisé, le travail est mis en pause et tu es prévenu.'));

@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""Barriere: mondev-credit-gate <claude|codex|chatgpt>. Sortie 0 = ok, 75 = en pause (credit epuise).
+Si l'etat est absent ou illisible, on laisse passer (sortie 0)."""
+import json, os, sys
+
+prov = {'claude': 'claude', 'codex': 'chatgpt', 'chatgpt': 'chatgpt'}.get(sys.argv[1] if len(sys.argv) > 1 else '')
+if not prov:
+    print('usage: mondev-credit-gate <claude|codex|chatgpt>', file=sys.stderr)
+    sys.exit(2)
+try:
+    j = json.load(open(os.environ.get('MONDEV_CREDIT_STATE', '/var/lib/mondev/credit.json')))
+    o = j.get(prov) or {}
+except (OSError, ValueError, AttributeError):
+    o = {}
+if o.get('epuise') is True:
+    print('PAUSE: credit epuise pour ' + prov + (', nouvel essai vers ' + str(o.get('prochain_essai')) if o.get('prochain_essai') else ''))
+    sys.exit(75)
+print('OK')

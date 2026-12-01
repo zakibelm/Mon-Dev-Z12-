@@ -122,3 +122,65 @@ test('connexion: fichier absent', async () => {
   assert.deepStrictEqual(JSON.parse((await getLogin('claude')).body), { state: 'aucune' });
   assert.strictEqual((await call({ host: '127.0.0.1', port, method: 'GET', path: '/api/subscriptions/autre/login' })).status, 404);
 });
+
+// --- credit epuise ---
+const CRED = path.join(os.tmpdir(), 'mondev-credit-' + process.pid + '.json');
+const CREQ = path.join(os.tmpdir(), 'mondev-credit-req-' + process.pid + '.json');
+process.env.MONDEV_CREDIT = CRED;
+process.env.MONDEV_CREDIT_REQ = CREQ;
+const NOWISO = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+const getCredit = async () => JSON.parse((await call({ host: '127.0.0.1', port, method: 'GET', path: '/api/credit' })).body);
+test('credit: fichier absent => inconnu, rien d epuise', async () => {
+  _fs.rmSync(CRED, { force: true });
+  const j = await getCredit();
+  assert.strictEqual(j.connu, false);
+  assert.strictEqual(j.claude.epuise, false);
+  assert.strictEqual(j.chatgpt.epuise, false);
+});
+test('credit: etat valide lu, champs inconnus et valeurs invalides ignores', async () => {
+  _fs.writeFileSync(CRED, JSON.stringify({ claude: { epuise: true, depuis: '2026-12-01T10:00:00Z', prochain_essai: 'demain', token: 'secret' }, chatgpt: { epuise: 'oui' }, updated: NOWISO() }));
+  const j = await getCredit();
+  assert.strictEqual(j.connu, true);
+  assert.deepStrictEqual(j.claude, { epuise: true, depuis: '2026-12-01T10:00:00Z', prochain_essai: null });
+  assert.strictEqual(j.chatgpt.epuise, false);
+  assert.ok(!JSON.stringify(j).includes('secret'));
+});
+test('credit: etat trop ancien => inconnu', async () => {
+  _fs.writeFileSync(CRED, JSON.stringify({ claude: { epuise: false }, chatgpt: { epuise: false }, updated: '2020-01-01T00:00:00Z' }));
+  assert.strictEqual((await getCredit()).connu, false);
+});
+test('credit: remise a zero acceptee sur le socket, refusee sur TCP', async () => {
+  _fs.rmSync(CREQ, { force: true });
+  assert.strictEqual((await postT('/api/credit/claude/clear')).status, 405);
+  assert.strictEqual(_fs.existsSync(CREQ), false);
+  assert.strictEqual((await postU('/api/credit/claude/clear')).status, 202);
+  assert.deepStrictEqual(JSON.parse(_fs.readFileSync(CREQ, 'utf8')), { provider: 'claude' });
+  assert.strictEqual((await postU('/api/credit/autre/clear')).status, 404);
+});
+test('credit: detecteur, echec epuise detecte, succes et avertissement ignores', () => {
+  const { execFileSync } = require('node:child_process');
+  const T = _fs.mkdtempSync(path.join(os.tmpdir(), 'mc-'));
+  const mk = (n, prov, status, file, txt) => {
+    _fs.mkdirSync(path.join(T, 'a', n), { recursive: true });
+    _fs.writeFileSync(path.join(T, 'a', n, 'result.json'), JSON.stringify({ provider: prov, status }));
+    _fs.writeFileSync(path.join(T, 'a', n, file), txt);
+  };
+  const env = { ...process.env, MONDEV_CREDIT_ARTIFACTS: path.join(T, 'a'), MONDEV_CREDIT_STATE: path.join(T, 's.json'), MONDEV_CREDIT_REQ: path.join(T, 'q.json'), MONDEV_CREDIT_MEM: path.join(T, 'm', 'memo.json'), MONDEV_CREDIT_WEBHOOK: path.join(T, 'none') };
+  const w = path.join(__dirname, '..', '..', '..', 'ops', 'mondev-credit-watch');
+  const run = (extra) => execFileSync('python3', [w], { env: { ...env, ...extra } });
+  const t0 = Math.floor(Date.now() / 1000) - 100;
+  run({ MONDEV_CREDIT_NOW: String(t0) });
+  const later = new Date(); later.setSeconds(later.getSeconds() + 1);
+  mk('r1', 'claude', 'failed', 'stderr.txt', 'Error: usage limit reached');
+  mk('r2', 'codex', 'completed', 'stdout.txt', 'usage limit reached');
+  mk('r3', 'codex', 'failed', 'stderr.txt', 'Approaching usage limit');
+  run({});
+  const s = JSON.parse(_fs.readFileSync(path.join(T, 's.json'), 'utf8'));
+  assert.strictEqual(s.claude.epuise, true);
+  assert.strictEqual(s.chatgpt.epuise, false);
+  _fs.writeFileSync(path.join(T, 'q.json'), JSON.stringify({ provider: 'claude' }));
+  run({});
+  assert.strictEqual(JSON.parse(_fs.readFileSync(path.join(T, 's.json'), 'utf8')).claude.epuise, false);
+  assert.strictEqual(_fs.existsSync(path.join(T, 'q.json')), false);
+  _fs.rmSync(T, { recursive: true, force: true });
+});

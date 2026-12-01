@@ -58,3 +58,14 @@ Apres 5 echecs de mot de passe en 10 minutes, l'adresse fautive est bannie 30 mi
 - Sinon, attendre 30 minutes : le bannissement tombe tout seul.
 
 Une autre protection existe : au-dela de 30 requetes par minute depuis une meme adresse, le serveur repond 429 (ralentissement, pas un bannissement). Attendre une minute suffit.
+
+## 6. Credit epuise: mise en pause, reprise, alerte
+
+- Detection: `mondev-credit-watch` (root, minuteur 1 min) lit les runs en echec (`result.json` status failed) et cherche une phrase d'epuisement ("usage limit reached", "reached your ... limit") dans stderr/stdout. Les avertissements "Approaching ..." et les runs reussis sont ignores. Il n'appelle aucun modele et ne copie aucun texte: seul l'etat est ecrit dans `/var/lib/mondev/credit.json`.
+- Reprise: automatique 30 min apres la detection (variable `MONDEV_CREDIT_RETRY_SECONDS`), ou tout de suite via le bouton "Reessayer maintenant" de la page (POST socket seulement).
+- Page: une bannière "Credit epuise - travail en pause" apparait sur la carte de l'abonnement concerne.
+- Barriere pour l'executeur: `mondev-credit-gate <claude|codex>` retourne 0 (ok) ou 75 (en pause). A appeler avant de lancer un tour. Etat absent ou illisible = on laisse passer.
+- Alerte n8n (optionnelle): mettre l'URL du webhook (https) sur la premiere ligne de `/etc/mondev/credit-webhook` (root, chmod 600). Evenements envoyes: credit_epuise, credit_repris (fournisseur et heure de reprise seulement). Fichier absent = aucune alerte.
+- Remise a zero manuelle (root): `echo '{"provider":"claude"}' > /var/lib/mondev/credit-reset-request.json` (le service la consomme dans la minute).
+- Retour arriere: voir /root/mondev-rollback.txt (section credit epuise).
+- Non verifie sur un vrai epuisement: format exact des messages et code de sortie reels des deux CLI.
