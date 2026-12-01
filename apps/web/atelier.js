@@ -99,7 +99,7 @@ var mrow = el('div', ''); mrow.style.cssText = 'padding:4px 12px 10px;font-size:
       function send(answers) {
         ok.disabled = true; auto.disabled = true;
         fetch('/api/turns/' + pr.id + '/clarify', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers: answers }) }).then(function (r) {
-          var rc = answers.map(function (a, i) { var q = pr.questions[i]; return q.options[a == null ? (q.defaut || 0) : a]; }).join(' · '); m.appendChild(el('div', 'at-msg at-sys', r.status === 202 ? '✓ Choix enregistrés dans le plan : ' + rc + '. Prochaine étape : clique « Lancer la revue » dans la liste des projets.' : 'Echec (' + r.status + '). Reessaie dans quelques secondes.')); if (r.status !== 202) { ok.disabled = false; auto.disabled = false; } else { ok.style.opacity = '.5'; auto.style.opacity = '.5'; }
+          var rc = answers.map(function (a, i) { var q = pr.questions[i]; return q.options[a == null ? (q.defaut || 0) : a]; }).join(' · '); m.appendChild(el('div', 'at-msg at-sys', r.status === 202 ? '✓ Choix enregistrés dans le plan : ' + rc + (pr.phase === 'front1' ? '. Rien ne tourne encore. Prochaine étape : clique « Construire les 2 variantes » dans la liste des projets, à gauche (ce tour utilise ton abonnement).' : '. Prochaine étape : clique « Lancer la revue » dans la liste des projets.') : 'Echec (' + r.status + '). Reessaie dans quelques secondes.')); if (r.status !== 202) { ok.disabled = false; auto.disabled = false; } else { ok.style.opacity = '.5'; auto.style.opacity = '.5'; }
           setTimeout(loadTurns, 2500);
         });
       }
