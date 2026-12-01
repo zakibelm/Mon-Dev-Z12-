@@ -73,7 +73,7 @@ Une autre protection existe : au-dela de 30 requetes par minute depuis une meme 
 ## 7. Atelier: projets, plan et revue (un tour a la fois)
 
 - Ton message dans l'Atelier cree un projet: dossier git dans `/srv/mondev-work/projects/<id>` avec un `PLAN.md`. Aucun modele n'est appele.
-- Bouton "Lancer la revue": un seul appel du runner en mode `review` (hote claude, constructeur codex, relecteur claude), apres verification de la barriere de credit. Le service root `mondev-turn` (declenche par `mondev-turn.path`) traite une demande a la fois; l'API n'a aucun droit de lancer un modele.
+- Bouton "Lancer la revue": un seul appel du runner en mode `review` (hote claude, relecteur codex (ChatGPT, via le wrapper codex), constructeur claude), apres verification de la barriere de credit. Le service root `mondev-turn` (declenche par `mondev-turn.path`) traite une demande a la fois; l'API n'a aucun droit de lancer un modele.
 - Interrupteur: les appels modele ne partent QUE si le fichier `/etc/mondev/turns-enabled` existe. Sans lui, la revue repond "desactivee". Activer: `touch /etc/mondev/turns-enabled`. Couper: `rm /etc/mondev/turns-enabled`.
 - Etat: `/var/lib/mondev-turns/turns.json` (root:mondev-api 640). Artefacts de revue: `/srv/mondev-work/artifacts/<id>-review`.
 - Non verifie: les arguments exacts attendus par le runner pour une revue (premiere execution reelle a faire avec ton feu vert), et la lecture du verdict dans la page (onglets Code/Fichiers a brancher ensuite).

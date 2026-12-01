@@ -93,16 +93,16 @@ def do_review(j, pid):
     if not os.path.exists(FLAG):
         p.update(etat='revue_desactivee', message='Appels modele desactives: en attente de ton feu vert.')
         return
-    g = subprocess.run([GATE, 'claude'], capture_output=True, text=True)
+    g = subprocess.run([GATE, 'codex'], capture_output=True, text=True)
     if g.returncode == 75:
-        p.update(etat='pause', message='Credit epuise pour Claude: travail en pause.')
+        p.update(etat='pause', message='Credit epuise pour ChatGPT: travail en pause.')
         return
     p.update(etat='revue_en_cours', message='Revue en cours (un seul appel modele).', debut=iso())
     save(j)
     d = os.path.join(PROJ, pid)
     out = os.path.join(ART, pid + '-review')
     try:
-        r = as_orch(RUN, 'review', '--host', 'claude', '--builder', 'codex', '--provider', 'claude', '--repo', d,
+        r = as_orch(RUN, 'review', '--host', 'claude', '--builder', 'claude', '--provider', 'codex', '--cli', '/home/orch-exec/codex-wrapper', '--repo', d,
                     '--plan', os.path.join(d, 'PLAN.md'), '--artifacts', out, '--timeout', '900', timeout=1000)
         code = r.returncode
     except subprocess.TimeoutExpired:
