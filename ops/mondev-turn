@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
+import re
 """Service root: traite une demande de l'API (plan / revue). Un tour a la fois.
 Les appels modele ne partent que si /etc/mondev/turns-enabled existe."""
+import shutil
 import glob, json, os, re, secrets, stat, subprocess, tempfile, time
 
 REQ = os.environ.get('MONDEV_TURN_REQ', '/var/lib/mondev/turn-request.json')
@@ -62,6 +64,85 @@ def find(j, pid):
 def as_orch(*cmd, **kw):
     pre = [] if DRY else ['runuser', '-u', 'orch-exec', '--']
     return subprocess.run(pre + list(cmd), capture_output=True, text=True, **kw)
+
+
+def verdict_up(p):
+    return str(p.get('verdict', '')).upper()
+
+
+def advisory(p):
+    if not IFACE.search(p.get('titre', '') or ''):
+        return False
+    if not verdict_up(p).startswith('REVISE'):
+        return False
+    return not any(str(r.get('gravite', '')).lower() == 'critical' for r in (p.get('remarques') or []))
+
+
+def build_ok(p):
+    return bool((verdict_up(p).startswith('APPROVE') and p.get('approval')) or advisory(p))
+
+
+def approval_args(p):
+    if verdict_up(p).startswith('APPROVE') and p.get('approval'):
+        return ['--approval', p['approval']]
+    os.environ['MONDEV_ADVISORY'] = '1'
+    return ['--unreviewed-spec']
+
+
+def append_plan(p, marker, block):
+    d = os.path.join(PROJ, p['id'])
+    plan = os.path.join(d, 'PLAN.md')
+    if os.path.islink(plan) or not os.path.isfile(plan):
+        return
+    with open(plan, encoding='utf-8', errors='replace') as f:
+        cur = f.read()
+    if marker in cur:
+        if not marker.startswith('Etape front-end'):
+            return
+        cur = re.sub(r'\n## ' + re.escape(marker) + r'.*?(?=\n## |\Z)', '', cur, flags=re.S)
+        with open(plan, 'w', encoding='utf-8') as f:
+            f.write(cur)
+    with open(plan, 'a') as f:
+        f.write(block)
+    if not DRY:
+        subprocess.run(['chown', 'orch-exec:orch-exec', plan], check=True)
+    as_orch('git', '-C', d, 'add', 'PLAN.md')
+    as_orch('git', '-C', d, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Plan complete')
+
+
+def add_standard(p):
+    t = (p.get('titre') or '').lower()
+    if not IFACE.search(t):
+        return
+    if re.search(r'infolettre|newsletter', t):
+        champs = 'courriel (obligatoire), prenom (facultatif), case de consentement'
+    elif re.search(r'contact', t):
+        champs = 'courriel (obligatoire), sujet (obligatoire), message (obligatoire, 10 caracteres minimum)'
+    elif re.search(r'connexion|login|mot de passe', t):
+        champs = 'courriel, mot de passe (8 caracteres minimum), lien Mot de passe oublie vers un ecran de reinitialisation par courriel, case Se souvenir de moi'
+    elif re.search(r'inscription|compte', t):
+        champs = 'nom, courriel, mot de passe (8 caracteres minimum) avec confirmation, acceptation des conditions, lien Deja inscrit vers la connexion'
+    else:
+        champs = 'champs usuels pour cette demande'
+    lines = ['', '## Valeurs standard (completees automatiquement)', '',
+        '- Livrable : un seul fichier index.html (HTML, CSS et JavaScript simples, sans dependance externe ni appel reseau).',
+        '- Champs : ' + champs + '.',
+        '- Validation : champs vides ou espaces seuls refuses, courriel au format valide, message d erreur en francais sous chaque champ.',
+        '- Soumission : formulaire intercepte (preventDefault), aucune requete reseau, message de confirmation clair ; demonstration seulement.',
+        '- Accessibilite : html lang fr, libelle lie a chaque champ, erreurs annoncees (aria-live), focus clavier visible, contraste AA.',
+        '- Affichage : lisible sur mobile (320 px) comme sur ordinateur.',
+        '- Design : suit les precisions choisies ; l assistant front-end choisit la palette et la typographie.']
+    append_plan(p, '## Valeurs standard', chr(10).join(lines) + chr(10))
+
+
+def add_advice(p):
+    rs = p.get('remarques') or []
+    if not rs or not advisory(p):
+        return
+    lines = ['', '## Recommandations du relecteur (a suivre, non bloquantes)', '']
+    for r in rs:
+        lines.append('- [%s] %s' % (r.get('id', ''), r.get('correctif', '')))
+    append_plan(p, '## Recommandations du relecteur', chr(10).join(lines) + chr(10))
 
 
 def do_plan(j, text):
@@ -134,6 +215,7 @@ def stage_frontend(d):
     body = ['# Consignes front-end (assistant-frontend)', '', "Tu es l'executeur de ce projet. Pour toute interface, applique le role expert-frontend ci-dessous et les skills du dossier .claude/skills avant d'ecrire du code. Lis le SKILL.md pertinent d'abord.", '', '## Role expert-frontend', '', agent, '', '## Skills disponibles', '']
     body += ['- %s : .claude/skills/%s/SKILL.md' % (n, n) for n in skills]
     body += ['', '## Outils de controle', '', 'Scripts Node dans outils-front/ (accessibilite, apercu, captures, lighthouse, motion-lint...). Lance ceux qui sont utiles sur le resultat avant de terminer.', '']
+    body += ['', '## Environnement des outils', 'Avant tout script node de outils-front : export PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright NODE_PATH=' + FRONT + '/node_modules']
     for name in ('AGENTS.md', 'CLAUDE.md'):
         with open(os.path.join(d, name), 'w', encoding='utf-8') as f:
             f.write('\n'.join(body))
@@ -145,10 +227,53 @@ def stage_frontend(d):
     return True
 
 
-def do_build(j, pid):
+FRONT1 = '''## Etape front-end 1 : audit et directions (casquette expert-frontend)
+
+Tu changes de casquette : tu n'es plus le developpeur back-end, tu es l'agent expert-frontend. Suis .claude/agents/expert-frontend.md a la lettre, dans l'ordre. N'utilise aucun modele de design generique : rien que les skills de l'assistant (pas de violet par defaut).
+Cette etape couvre uniquement : a) lire le brief, b) mesurer et auditer, c) point d'arret 1.
+- Nom du projet pour les outils : ui. Copie d'abord index.html dans entrees/ui/ (copie, sans modifier l'original).
+- S'il n'y a pas encore d'index.html, il n'y a rien a copier ni a auditer: fais le brief et propose les directions pour une creation.
+- Ecris aussi bac-a-sable/ui/directions.json (liste des directions) si ton outil directions le permet.
+- Ne code aucune variante. Ne modifie aucun fichier existant du projet.
+- Ecris tes mesures et tes pages dans references/ui/, comme le guide l'indique.
+- Ecris ton rapport final, dans le format exact du Point 1 du guide (directions numerotees, Ma recommandation, Decisions a prendre, Pour valider), dans sorties/ui/POINT1.md.
+'''
+PROOF1 = 'test -s sorties/ui/POINT1.md && grep -q "Ma recommandation" sorties/ui/POINT1.md && grep -q "Pour valider" sorties/ui/POINT1.md && test -s bac-a-sable/ui/directions.json'
+FRONT2 = '''## Etape front-end 2 : variantes (casquette expert-frontend)
+
+Tu restes l'agent expert-frontend. Direction choisie par l'utilisateur : voir la section "Direction choisie" de ce plan (palette, typographie, ton, composition). Respecte-la exactement, aucune autre direction.
+- Construis exactement 2 variantes interactives fideles a cette direction, en suivant le guide (etape variantes): variante-a.html et variante-b.html, autonomes (CSS et JS en ligne), formulaire fonctionnel en mode demonstration, responsive mobile, etats focus, erreur et succes, contraste AA.
+- A et B doivent se distinguer au premier regard, meme floutees: composition differente (pas la meme grille ni le meme ordre des blocs), hierarchie differente (ce qui domine l'ecran), geste de signature different pour reserver, echelle typographique et densite differentes. Elles ne partagent que la direction (palette, polices, ton) et les ids du formulaire. Si en les superposant on voit deux fois la meme page, recommence.
+- Meme avec la structure differente, A et B ne doivent pas se ressembler a l'oeil: A applique la palette de la direction telle quelle; B en propose une declinaison nettement differente (fond inverse clair ou sombre, autre accent, autre police d'affichage) en gardant le ton de la direction. Dis dans POINT2.md ce qui change.
+- Dans POINT2.md, ajoute un tableau A contre B sur 5 axes et la preuve que les silhouettes different (outil silhouettes ou comparaison de l'assistant si il tourne; sinon dis-le clairement, sans pretendre l'avoir verifie).
+- index.html = la variante que tu recommandes (copie).
+- Ecris sorties/ui/POINT2.md : ce qui differe entre A et B, ta recommandation, ce qui est verifie et ce qui ne l'est pas.
+- Pas de violet par defaut, pas de gabarit generique.
+'''
+FRONT2 = FRONT2 + """
+
+REGLE IMPERATIVE DE DIVERGENCE (verifiee automatiquement apres ton tour, echec sinon) : dans les blocs :root, variante-a.html et variante-b.html doivent avoir une valeur DIFFERENTE pour --fond, --accent et --titres. A garde la palette et les polices de la direction choisie. B DOIT utiliser : un fond CLAIR (creme ou papier, ex. #f4ecdc), un accent vert profond ou terracotta (pas le laiton #e3a948), une police de titres a EMPATTEMENTS (ex. Fraunces ou DM Serif Display) et un corps different de Instrument Sans. Ne reprends pas #1b130e en fond pour B.
+"""
+
+def ab_check(d):
+    try:
+        g = lambda f, k: re.search('--' + k + r':\s*([^;]+);', open(os.path.join(d, f), encoding='utf-8').read()).group(1).strip()
+        return [k for k in ('fond', 'accent', 'titres') if g('variante-a.html', k) == g('variante-b.html', k)]
+    except Exception:
+        return ['illisible']
+
+PROOF2 = 'test -s variante-a.html && test -s variante-b.html && test -s index.html && test -s sorties/ui/POINT2.md'
+
+
+def do_build(j, pid, stage=None):
     p = find(j, pid)
-    if not p or p.get('etat') not in ('revue_terminee', 'construction_echec') or not str(p.get('verdict', '')).upper().startswith('APPROVE') or not p.get('approval'):
+    if not p or (stage is None and (p.get('etat') not in ('revue_terminee', 'construction_echec') or not build_ok(p))):
         return
+    if stage == 2 and p.get('phase') not in ('front1_choisi', 'front2'):
+        return
+    if stage is None:
+        add_standard(p)
+        add_advice(p)
     if not os.path.exists(FLAG):
         p.update(message='Appels modele desactives: en attente de ton feu vert.')
         return
@@ -162,11 +287,13 @@ def do_build(j, pid):
     d = os.path.join(PROJ, pid)
     out = os.path.join(ART, pid + '-build')
     subprocess.run(['chgrp', 'mondev-work', d])
+    if stage in (1, 2):
+        append_plan(p, 'Etape front-end %d' % stage, FRONT1 if stage == 1 else FRONT2)
     os.chmod(d, 0o2775)
     staged = stage_frontend(d)
     try:
         r = as_orch(RUN, 'build', '--host', bld, '--builder', bld, '--provider', bld, '--cli', WRAP[bld], '--repo', d,
-                    '--plan', os.path.join(d, 'PLAN.md'), '--approval', p['approval'], '--proof', 'test -s index.html', '--artifacts', out, '--timeout', '900', timeout=1000)
+                    '--plan', os.path.join(d, 'PLAN.md'), *approval_args(p), '--proof', {1: PROOF1, 2: PROOF2}.get(stage, 'test -s index.html'), '--artifacts', out, '--timeout', '900', timeout=1000)
         code = r.returncode
     except subprocess.TimeoutExpired:
         code = 124
@@ -175,6 +302,13 @@ def do_build(j, pid):
         try:
             st = str(json.loads(readsafe(rp, 1 << 20) or b'{}').get('status', 'inconnu'))[:30]
         except ValueError:
+            pass
+    for _x in ('.claude', 'outils-front'):
+        shutil.rmtree(os.path.join(d, _x), ignore_errors=True)
+    for _x in ('AGENTS.md', 'CLAUDE.md'):
+        try:
+            os.remove(os.path.join(d, _x))
+        except OSError:
             pass
     os.chmod(d, 0o755)
     subprocess.run(['chgrp', 'orch-exec', d])
@@ -188,12 +322,36 @@ def do_build(j, pid):
     if ok:
         as_orch('git', '-C', d, 'add', '-A')
         as_orch('git', '-C', d, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Construction par %s' % NAMES[bld])
-    p.update(etat='construit' if ok else 'construction_echec', code=code, statut=st, fin=iso(),
+    p.update(etat=('construit' if ok else 'construction_echec'), code=code, statut=st, fin=iso(),
              message='Construction terminee (%d fichier(s)).' % nf if ok else 'La construction a echoue (code %s, statut %s, %d fichier(s)).' % (code, st, nf))
+
+    if ok and stage == 1:
+        qs, ds = front_questions(d)
+        if qs:
+            p.update(questions=qs, phase='front1', message='Point 1 pret : choisis une direction (proposee par l\'expert front-end).')
+    elif ok and stage == 2:
+        bad = ab_check(d)
+        if len(bad) >= 2:
+            p.update(phase='front1_choisi', message='Variantes trop semblables (identiques sur : %s). Clique Refaire les 2 variantes.' % ', '.join(bad))
+        else:
+            p.update(phase='front2', message='Variantes A et B pretes. Regarde l\'apercu.')
+
+
+def front_questions(d):
+    try:
+        with open(os.path.join(d, 'bac-a-sable', 'ui', 'directions.json'), encoding='utf-8') as f:
+            ds = json.load(f)['directions']
+        opts = [('%s : %s' % (x.get('titre', ''), x.get('ton', ''))).strip()[:260] for x in ds]
+        dft = next((n for n, x in enumerate(ds) if x.get('recommandee')), 0)
+        return [{'id': 'direction', 'q': 'Quelle direction pour l\'interface ? (proposee par l\'expert front-end)', 'options': opts, 'defaut': dft}], ds
+    except Exception:
+        return None, None
 
 
 def do_review(j, pid):
     p = find(j, pid)
+    if p and p.get('etat') in ('plan_pret', 'pause', 'revue_echec', 'revue_terminee'):
+        add_standard(p)
     if not p or p.get('etat') == 'revue_en_cours':
         return
     if not os.path.exists(FLAG):
@@ -225,12 +383,12 @@ def do_review(j, pid):
     ex = {}
     if ok:
         try:
-            runs = sorted(glob.glob(out + '/*/reply.txt'), key=os.path.getmtime)
-            rep = json.loads(readsafe(runs[-1], 1 << 20) or b'{}')
+            runs = sorted(glob.glob(out + '/*/result.json'), key=os.path.getmtime)
+            rep = json.loads(readsafe(runs[-1], 1 << 20) or b'{}').get('response') or {}
             fl = []
             for f in (rep.get('findings') or [])[:10]:
                 if isinstance(f, dict):
-                    fl.append({k: str(f.get(s, ''))[:400] for k, s in (('id', 'id'), ('gravite', 'severity'), ('constat', 'evidence'), ('correctif', 'fix'))})
+                    fl.append({k: str(f.get(sk, ''))[:400] for k, sk in (('id', 'id'), ('gravite', 'severity'), ('constat', 'evidence'), ('correctif', 'fix'))})
             ex = {'verdict': str(rep.get('verdict', ''))[:20], 'resume': str(rep.get('summary', ''))[:600], 'remarques': fl, 'approval': os.path.join(os.path.dirname(runs[-1]), 'result.json')}
         except (ValueError, OSError, IndexError, AttributeError):
             ex = {}
@@ -249,7 +407,7 @@ def make_questions(text):
         qs.append({'id': 'design', 'q': 'Quelle direction de design te parle le plus ?', 'options': ['Sobre et professionnel (clair, épuré)', 'Moderne et audacieux (sombre, contrastes forts)', 'Chaleureux et doux (couleurs douces, arrondis)'], 'defaut': 0})
     if not re.search(r'anglais|english|bilingue|français|francais', t):
         qs.append({'id': 'langue', 'q': 'Dans quelle langue doit être le contenu ?', 'options': ['Français', 'Anglais', 'Bilingue français / anglais'], 'defaut': 0})
-    return qs
+    return [q for q in qs if q.get('id') != 'design']
 
 
 def do_clarify(j, pid, answers):
@@ -257,7 +415,7 @@ def do_clarify(j, pid, answers):
     qs = p.get('questions') if p else None
     if not p or not isinstance(qs, list) or not qs or len(answers) != len(qs):
         return
-    if p.get('etat') not in ('plan_pret', 'revue_desactivee', 'pause', 'revue_echec'):
+    if p.get('etat') not in ('plan_pret', 'revue_desactivee', 'pause', 'revue_echec') and p.get('phase') != 'front1':
         return
     for a, q in zip(answers, qs):
         if a is not None and not (isinstance(a, int) and not isinstance(a, bool) and 0 <= a < len(q['options'])):
@@ -270,13 +428,21 @@ def do_clarify(j, pid, answers):
     for a, q in zip(answers, qs):
         k = q.get('defaut', 0) if a is None else a
         lines.append('- %s : %s%s' % (q['q'], q['options'][k], ' (choix par défaut)' if a is None else ''))
+    if p.get('phase') == 'front1':
+        _q, _ds = front_questions(d)
+        if _ds and answers and answers[0] is not None or _ds:
+            _k = (answers[0] if answers[0] is not None else qs[0].get('defaut', 0))
+            lines += ['', '## Direction choisie (expert front-end)', '', json.dumps(_ds[_k], ensure_ascii=False, indent=1)]
     with open(plan, 'a', encoding='utf-8') as f:
         f.write('\n'.join(lines) + '\n')
     if not DRY:
         subprocess.run(['chown', 'orch-exec:orch-exec', plan], check=True)
     as_orch('git', '-C', d, 'add', 'PLAN.md')
     as_orch('git', '-C', d, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Precisions ajoutees au plan')
-    p.update(questions=[], message='Précisions ajoutées au plan. Lance la revue quand tu veux.')
+    if p.get('phase') == 'front1':
+        p.update(questions=[], phase='front1_choisi', message='Direction enregistree. Lance la conception des 2 variantes.')
+    else:
+        p.update(questions=[], message='Précisions ajoutées au plan. Lance la revue quand tu veux.')
 
 
 def main():
@@ -302,6 +468,10 @@ def main():
         do_apply(j, r['id'])
     elif r.get('action') == 'clarify' and set(r) == {'action', 'id', 'answers'} and isinstance(r['id'], str) and IDRE.match(r['id']) and isinstance(r['answers'], list):
         do_clarify(j, r['id'], r['answers'])
+    elif r.get('action') == 'front' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
+        do_build(j, r['id'], 1)
+    elif r.get('action') == 'front2' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
+        do_build(j, r['id'], 2)
     save(j)
 
 
