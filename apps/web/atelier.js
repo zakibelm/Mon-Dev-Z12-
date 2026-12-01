@@ -14,7 +14,7 @@
     '.at-pre{margin:0;font-family:monospace;font-size:.85rem;white-space:pre-wrap;color:var(--mute)}' +
     '.at-btn2{background:transparent;color:var(--acc);border:1px solid var(--acc);min-height:34px;padding:6px 12px;font-size:.9rem;margin-right:6px;text-decoration:none;display:inline-block;border-radius:10px}' +
     '.at-empty{color:var(--mute);font-size:.92rem}' +
-    '@media(max-width:900px){.at{grid-template-columns:1fr;height:auto}.at-col{min-height:300px}}';
+    '.at-tg{margin-left:auto;border:1px solid var(--line);background:transparent;color:inherit;border-radius:8px;width:34px;height:34px;cursor:pointer;font-size:1.2rem;line-height:1;padding:0}' + '.at-tg.r{margin-left:0;margin-right:6px}' + '@media(min-width:901px){.at{transition:grid-template-columns .2s}.at.nl{grid-template-columns:52px minmax(0,1fr) minmax(0,1.1fr)}.at.nr{grid-template-columns:260px minmax(0,1fr) 52px}.at.nl.nr{grid-template-columns:52px minmax(0,1fr) 52px}.at.nl>.at-col:nth-child(1) .at-b{display:none}.at.nl>.at-col:nth-child(1) .at-h{font-size:0;justify-content:center;padding:10px 6px}.at.nl>.at-col:nth-child(1) .at-tg{margin-left:0}.at.nr>.at-col:nth-child(3) .at-b{display:none}.at.nr>.at-col:nth-child(3) .at-h>button:not(.at-tg){display:none}.at.nr>.at-col:nth-child(3) .at-h{justify-content:center;padding:10px 6px}.at.nr>.at-col:nth-child(3) .at-tg{margin-right:0}}' + '@media(max-width:900px){.at{grid-template-columns:1fr;height:auto}.at-col{min-height:300px}}';
   var NAMES = { claude: 'Claude', chatgpt: 'Codex (ChatGPT)' };
   var timer = null;
 
@@ -57,6 +57,16 @@
 
     var right = el('div', 'at-col'); var rh = el('div', 'at-h'); right.appendChild(rh);
     var rb = el('div', 'at-b'); right.appendChild(rb);
+    var sd = {}; try { sd = JSON.parse(localStorage.getItem('at-side') || '{}') || {}; } catch (e) { sd = {}; }
+    var tgs = [];
+    function mkTg(side, hdr, first) {
+      var bt = el('button', first ? 'at-tg r' : 'at-tg', ''); bt.type = 'button';
+      function paint() { var c = side === 'l' ? sd.l : sd.r; root.classList.toggle(side === 'l' ? 'nl' : 'nr', !!c); bt.textContent = ((side === 'l') === !c) ? '‹' : '›'; var lab = (side === 'l' ? 'Projets : ' : 'Apercu : ') + (c ? 'deplier' : 'replier'); bt.setAttribute('aria-label', lab); bt.title = lab; }
+      bt.addEventListener('click', function () { sd[side] = sd[side] ? 0 : 1; try { localStorage.setItem('at-side', JSON.stringify(sd)); } catch (e) {} tgs.forEach(function (f) { f(); }); });
+      tgs.push(paint); if (first) { hdr.insertBefore(bt, hdr.firstChild); } else { hdr.appendChild(bt); } paint();
+    }
+    mkTg('l', left.firstChild, false); mkTg('r', rh, true);
+
     var views = {
       'Aperçu': function () { var f = document.createElement('iframe'); f.setAttribute('sandbox', ''); f.title = 'Aperçu'; f.style.cssText = 'width:100%;height:100%;border:0;display:none'; var p = el('div', 'at-empty', 'Aucun aperçu : rien n’a encore été construit.'); var w = el('div'); w.style.height = '100%'; w.appendChild(p); w.appendChild(f); return w; },
       'Code': function () { return el('div', 'at-empty', 'Aucun fichier ouvert. Le code produit par la boucle s’affichera ici.'); },
