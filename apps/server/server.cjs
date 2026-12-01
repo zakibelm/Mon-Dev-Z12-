@@ -81,7 +81,7 @@ function readTurns() {
     for (const o of j.projets.slice(-30)) {
       if (!o || typeof o.id !== 'string' || !PID.test(o.id) || !TETAT.includes(o.etat)) continue;
       const s = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
-      out.projets.push({ id: o.id, titre: s(o.titre, 60) || 'Projet', etat: o.etat, creee: s(o.creee, 20), message: s(o.message, 200) || '', statut: s(o.statut, 30), phase: s(o.phase, 20), questions: cleanQ(o.questions), verdict: s(o.verdict, 20), resume: s(o.resume, 600), remarques: Array.isArray(o.remarques) ? o.remarques.slice(0, 10).map((x) => ({ id: s(x && x.id, 40), gravite: s(x && x.gravite, 20), constat: s(x && x.constat, 400), correctif: s(x && x.correctif, 400) })) : [] });
+      out.projets.push({ id: o.id, titre: s(o.titre, 60) || 'Projet', etat: o.etat, creee: s(o.creee, 20), message: s(o.message, 200) || '', statut: s(o.statut, 30), phase: s(o.phase, 20), mode: s(o.mode, 12), modeEff: s(o.mode_eff, 12), questions: cleanQ(o.questions), verdict: s(o.verdict, 20), resume: s(o.resume, 600), remarques: Array.isArray(o.remarques) ? o.remarques.slice(0, 10).map((x) => ({ id: s(x && x.id, 40), gravite: s(x && x.gravite, 20), constat: s(x && x.constat, 400), correctif: s(x && x.correctif, 400) })) : [] });
     }
   } catch (e) { /* aucun projet */ }
   return out;
@@ -167,12 +167,26 @@ function handler(allowWrite) {
         let j;
         try { j = JSON.parse(body); } catch (e) { return send(res, 400, { error: 'bad_json' }); }
         if (!j || typeof j.text !== 'string' || !j.text.trim() || j.text.length > 4000) return send(res, 422, { error: 'bad_text' });
-        if (!writeTurnReq({ action: 'plan', text: j.text })) return send(res, 409, { error: 'busy' });
+        if (!writeTurnReq({ action: 'plan', text: j.text, mode: ['auto', 'code', 'front', 'fullstack'].indexOf(j.mode) >= 0 ? j.mode : 'auto' })) return send(res, 409, { error: 'busy' });
         send(res, 202, { ok: true });
       });
       return;
     }
-    const tm = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/review$/.exec(req.url);
+    const tmo = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/mode$/.exec(req.url);
+if (tmo) {
+if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
+let mb = '';
+req.on('data', (d) => { mb += d; if (mb.length > 512) req.destroy(); });
+req.on('end', () => {
+let mj;
+try { mj = JSON.parse(mb); } catch (e) { return send(res, 400, { error: 'bad_json' }); }
+if (!mj || ['auto', 'code', 'front', 'fullstack'].indexOf(mj.mode) < 0) return send(res, 422, { error: 'bad_mode' });
+if (!writeTurnReq({ action: 'mode', id: tmo[1], mode: mj.mode })) return send(res, 409, { error: 'busy' });
+send(res, 202, { ok: true });
+});
+return;
+}
+const tm = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/review$/.exec(req.url);
     if (tm) {
       if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
       if (!writeTurnReq({ action: 'review', id: tm[1] })) return send(res, 409, { error: 'busy' });
