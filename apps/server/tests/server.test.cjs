@@ -23,11 +23,17 @@ function call(opts, body) {
 }
 const tcp = (method, body, ct) => call({ host: '127.0.0.1', port, method, headers: { 'Content-Type': ct || 'application/json' } }, body);
 const uds = (method, body, ct, p) => call({ socketPath: sock, method, path: p || '/api/settings/roles', headers: { 'Content-Type': ct || 'application/json' } }, body);
-test('lecture TCP: mode par défaut', async () => assert.deepStrictEqual(JSON.parse((await tcp('GET')).body), { mode: 'auto' }));
+test('lecture TCP: mode par défaut', async () => assert.deepStrictEqual(JSON.parse((await tcp('GET')).body), { mode: 'auto', testeur: 'claude' }));
 test('écriture refusée sur le canal TCP (405)', async () => assert.strictEqual((await tcp('PUT', JSON.stringify({ mode: 'codex_exec' }))).status, 405));
 test('écriture via socket puis relecture TCP', async () => {
   assert.strictEqual((await uds('PUT', JSON.stringify({ mode: 'alternance' }))).status, 200);
-  assert.deepStrictEqual(JSON.parse((await tcp('GET')).body), { mode: 'alternance' });
+  assert.deepStrictEqual(JSON.parse((await tcp('GET')).body), { mode: 'alternance', testeur: 'claude' });
+});
+test('testeur: choix codex garde le mode, valeur inconnue 422', async () => {
+  assert.strictEqual((await uds('PUT', JSON.stringify({ testeur: 'codex' }))).status, 200);
+  assert.deepStrictEqual(JSON.parse((await tcp('GET')).body), { mode: 'alternance', testeur: 'codex' });
+  assert.strictEqual((await uds('PUT', JSON.stringify({ testeur: 'gpt' }))).status, 422);
+  assert.strictEqual((await uds('PUT', JSON.stringify({}))).status, 422);
 });
 test('mode invalide 422', async () => assert.strictEqual((await uds('PUT', JSON.stringify({ mode: 'x' }))).status, 422));
 test('JSON invalide 400', async () => assert.strictEqual((await uds('PUT', '{')).status, 400));
@@ -213,8 +219,17 @@ test('tours: plan accepte sur le socket, refuse sur TCP, texte invalide 422, occ
   assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'a'.repeat(4001) }))).status, 422);
   assert.strictEqual(_fs.existsSync(TREQ), false);
   assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'Une page vitrine' }))).status, 202);
-  assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'plan', text: 'Une page vitrine' });
+  assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'plan', text: 'Une page vitrine', mode: 'auto' });
   assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'autre' }))).status, 409);
+});
+test('tours: plan garde un mode connu, remplace un mode inconnu par auto', async () => {
+  _fs.rmSync(TREQ, { force: true });
+  assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'Une app', mode: 'fullstack' }))).status, 202);
+  assert.strictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')).mode, 'fullstack');
+  _fs.rmSync(TREQ, { force: true });
+  assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'Une app', mode: 'hack' }))).status, 202);
+  assert.strictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')).mode, 'auto');
+  _fs.rmSync(TREQ, { force: true });
 });
 test('tours: revue acceptee avec un identifiant valide seulement', async () => {
   _fs.rmSync(TREQ, { force: true });

@@ -1,0 +1,45 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Tests de l'interface (rôles)
+        run: node --test apps/web/tests/*.test.cjs
+
+      - name: Tests de l'API
+        run: node --test apps/server/tests/*.test.cjs
+
+      - name: Syntaxe JavaScript
+        run: |
+          node --check apps/web/atelier.js
+          node --check apps/server/server.cjs
+
+      - name: Syntaxe des scripts du serveur
+        run: |
+          set -e
+          for f in ops/mondev-* ops/orch/*; do
+            [ -f "$f" ] || continue
+            case "$(head -1 "$f")" in
+              *python*) python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$f" ;;
+              *bash*) bash -n "$f" ;;
+              *sh*) sh -n "$f" ;;
+            esac
+            echo "ok $f"
+          done
