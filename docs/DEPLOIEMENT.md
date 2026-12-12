@@ -15,6 +15,8 @@ Etat verifie le 2026-12-12 : chaque fichier ci-dessous etait identique entre le 
 | `ops/orch/claude-wrapper`, `codex-wrapper` | `/home/orch-exec/` |
 | `ops/orch/claudex-run` | `/home/orch-exec/bin/claudex-run` |
 | `ops/lib/` (dont `spec_kit.py`, `testeur-gabarit.txt`) | `/usr/local/lib/mondev/` |
+| `ops/systemd/mondev-conso.service`, `.timer` | `/etc/systemd/system/` (minuterie activée par le script) |
+| `ops/conso/package.json`, `package-lock.json` | `/opt/mondev-conso/` (ccusage installé par `npm ci`) |
 
 ## Hors de Git
 

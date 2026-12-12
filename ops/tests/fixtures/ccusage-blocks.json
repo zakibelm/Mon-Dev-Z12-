@@ -1,0 +1,26 @@
+{
+  "blocks": [
+    {
+      "actualEndTime": "2026-12-12T15:00:00.000Z",
+      "burnRate": null,
+      "costUSD": 0.0111,
+      "endTime": "2026-12-12T20:00:00.000Z",
+      "entries": 1,
+      "id": "2026-12-12T15:00:00.000Z",
+      "isActive": false,
+      "isGap": false,
+      "models": [
+        "claude-sonnet-4-20250514"
+      ],
+      "projection": null,
+      "startTime": "2026-12-12T15:00:00.000Z",
+      "tokenCounts": {
+        "cacheCreationInputTokens": 0,
+        "cacheReadInputTokens": 2000,
+        "inputTokens": 1000,
+        "outputTokens": 500
+      },
+      "totalTokens": 3500
+    }
+  ]
+}

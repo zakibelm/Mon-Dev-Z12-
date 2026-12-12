@@ -1,0 +1,8 @@
+{
+  "name": "mondev-conso",
+  "private": true,
+  "description": "ccusage, version figee, pour la consommation de Claude et Codex",
+  "dependencies": {
+    "ccusage": "20.1.3"
+  }
+}

@@ -1,0 +1,151 @@
+#!/usr/bin/python3 -B
+"""Consommation réelle de Claude et Codex, lue par ccusage dans les journaux locaux des CLI.
+
+Écrit /var/lib/mondev/conso.json (agrégats seulement, jamais le contenu des conversations).
+Le plan Max n'annonce pas de limite exacte : tout est présenté comme une estimation.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+CCUSAGE = '/opt/mondev-conso/node_modules/.bin/ccusage'
+VERSION = '20.1.3'
+SORTIE = '/var/lib/mondev/conso.json'
+FUSEAU = 'America/Toronto'
+JOURS = 30
+TAUX_DEFAUT = 1.38
+NOTE = ('Estimation : jetons comptés dans les journaux locaux de Claude Code et de Codex sur le serveur. '
+        'La limite exacte du plan Max n’est pas publiée ; la valeur affichée est le prix équivalent '
+        'au tarif de l’API, pas une facture.')
+COMPTES = {
+    'claude': ('cl-exec', {'HOME': '/home/cl-exec', 'CLAUDE_CONFIG_DIR': '/home/cl-exec/.claude'}),
+    'codex': ('cx-exec', {'HOME': '/home/cx-exec', 'CODEX_HOME': '/home/cx-exec/.codex'}),
+}
+
+
+def entier(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
+
+
+def montant(v):
+    return round(float(v), 4) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 else 0.0
+
+
+def cout(ligne):
+    return montant(ligne.get('totalCost', ligne.get('costUSD', 0)))
+
+
+def jours(rapport, aujourdhui, taux):
+    lignes = rapport.get('daily') if isinstance(rapport, dict) else None
+    lignes = [l for l in lignes if isinstance(l, dict)] if isinstance(lignes, list) else []
+    par_jour = []
+    for l in lignes:
+        date = l.get('date') or l.get('period')
+        if isinstance(date, str) and len(date) == 10:
+            par_jour.append({'date': date, 'jetons': entier(l.get('totalTokens')), 'valeur_api_usd': cout(l)})
+    par_jour.sort(key=lambda r: r['date'])
+    par_jour = par_jour[-JOURS:]
+    jour = next((r for r in par_jour if r['date'] == aujourdhui), {'jetons': 0, 'valeur_api_usd': 0.0})
+    total_j = sum(r['jetons'] for r in par_jour)
+    total_v = round(sum(r['valeur_api_usd'] for r in par_jour), 4)
+    return {
+        'aujourdhui': {'jetons': jour['jetons'], 'valeur_api_usd': jour['valeur_api_usd'],
+                       'valeur_api_cad_estimee': round(jour['valeur_api_usd'] * taux, 2)},
+        'trente_jours': {'jetons': total_j, 'valeur_api_usd': total_v,
+                         'valeur_api_cad_estimee': round(total_v * taux, 2)},
+        'par_jour': par_jour,
+    }
+
+
+def fenetre(rapport):
+    """Fenêtre de 5 heures en cours, comparée à la plus grosse fenêtre passée (repère, pas une limite)."""
+    blocs = rapport.get('blocks') if isinstance(rapport, dict) else None
+    blocs = [b for b in blocs if isinstance(b, dict) and not b.get('isGap')] if isinstance(blocs, list) else []
+    if not blocs:
+        return None
+    passes = [entier(b.get('totalTokens')) for b in blocs if not b.get('isActive')]
+    actif = next((b for b in blocs if b.get('isActive')), None)
+    repere = max(passes) if passes else None
+    if actif is None:
+        return {'active': False, 'debut': None, 'fin': None, 'jetons': 0,
+                'projection_jetons': None, 'repere_plus_grosse_fenetre': repere}
+    projection = actif.get('projection')
+    projetes = entier(projection.get('totalTokens')) if isinstance(projection, dict) else None
+    return {'active': True, 'debut': actif.get('startTime'), 'fin': actif.get('endTime'),
+            'jetons': entier(actif.get('totalTokens')), 'projection_jetons': projetes,
+            'repere_plus_grosse_fenetre': repere}
+
+
+def resumer(claude_jours, claude_blocs, codex_jours, maintenant, taux):
+    aujourdhui = maintenant.astimezone(ZoneInfo(FUSEAU)).date().isoformat()
+    resultat = {
+        'source': 'ccusage ' + VERSION,
+        'maj': maintenant.astimezone(ZoneInfo('UTC')).strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'estimation': True,
+        'note': NOTE,
+        'taux_usd_cad': taux,
+        'claude': None,
+        'codex': None,
+    }
+    if claude_jours is not None:
+        resultat['claude'] = jours(claude_jours, aujourdhui, taux)
+        resultat['claude']['fenetre_5h'] = fenetre(claude_blocs) if claude_blocs is not None else None
+    if codex_jours is not None:
+        resultat['codex'] = jours(codex_jours, aujourdhui, taux)
+    return resultat
+
+
+def lancer(outil, args):
+    compte, env = COMPTES[outil]
+    commande = ['/usr/sbin/runuser', '-u', compte, '--', '/usr/bin/env', '-i',
+                'PATH=/usr/local/bin:/usr/bin:/bin', 'LANG=C.UTF-8', 'TZ=' + FUSEAU,
+                'CCUSAGE_TELEMETRY_DISABLED=1', 'CI=1',
+                *('%s=%s' % kv for kv in env.items()), CCUSAGE, *args]
+    try:
+        r = subprocess.run(commande, capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode:
+        return None
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return None
+
+
+def ecrire(chemin, donnees):
+    dossier = os.path.dirname(chemin)
+    fd, tmp = tempfile.mkstemp(prefix='.conso-', dir=dossier)
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        json.dump(donnees, f, ensure_ascii=False, separators=(',', ':'))
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, chemin)
+
+
+def main():
+    try:
+        taux = float(os.environ.get('MONDEV_TAUX_USD_CAD', TAUX_DEFAUT))
+    except ValueError:
+        taux = TAUX_DEFAUT
+    if not 0.5 <= taux <= 3:
+        taux = TAUX_DEFAUT
+    maintenant = datetime.now(ZoneInfo('UTC'))
+    depuis = (maintenant.astimezone(ZoneInfo(FUSEAU)) - timedelta(days=JOURS)).strftime('%Y%m%d')
+    commun = ['--json', '--offline', '--timezone', FUSEAU]
+    claude_jours = lancer('claude', ['claude', 'daily', '--since', depuis, *commun])
+    claude_blocs = lancer('claude', ['blocks', '--recent', *commun])
+    codex_jours = lancer('codex', ['codex', 'daily', '--since', depuis, *commun])
+    ecrire(os.environ.get('MONDEV_CONSO', SORTIE),
+           resumer(claude_jours, claude_blocs, codex_jours, maintenant, taux))
+    print('Consommation enregistrée.')
+
+
+if __name__ == '__main__':
+    if os.geteuid() != 0:
+        print('Refus : ce script doit être exécuté sous root.', file=sys.stderr)
+        sys.exit(2)
+    main()
