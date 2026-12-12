@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+# mondev-subs-login: repartiteur (unite path) + "session <fournisseur>" + "clean <fournisseur>". Ne journalise jamais lien ni code.
+import os, sys, re, json, time, stat, pty, fcntl, termios, struct, select, signal, secrets, subprocess, grp
+
+REQ = os.environ.get('MONDEV_LOGIN_REQ', '/var/lib/mondev/login-request.json')
+LDIR = os.environ.get('MONDEV_LOGIN_DIR', '/var/lib/mondev-login')
+RUN = '/run/mondev-login'
+ME = os.path.abspath(__file__)
+MAXS = 600
+PROV = {
+    'chatgpt': ('cx-exec', '/home/cx-exec', '/home/cx-exec/.local/bin/codex', ['login', '--device-auth'], ['login', 'status']),
+    'claude': ('cl-exec', '/home/cl-exec', '/home/cl-exec/.local/bin/claude', ['auth', 'login'], ['auth', 'status']),
+}
+FINAL = ('connecte', 'echec', 'expire', 'deja_connecte', 'trop_tot')
+ANSI = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\r')
+CODE_RE = re.compile(r'^[A-Za-z0-9_#-]{10,200}$')
+DN = subprocess.DEVNULL
+
+def ts(t): return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(t))
+
+def conf(p):
+    user, home, binp, login, status = PROV[p]
+    home = os.environ.get('MONDEV_LOGIN_TEST_HOME') or home
+    env = ['HOME=' + home, 'BROWSER=/bin/true', 'TERM=dumb', 'NO_COLOR=1']
+    if p == 'claude': env.append('CLAUDE_CONFIG_DIR=' + home + '/.claude')
+    return user, env, binp, login, status
+
+def connected(p):
+    user, env, binp, login, status = conf(p)
+    cmd = ['timeout', '-k', '2', '20', 'setsid', 'runuser', '-u', user, '--', 'env'] + env + [binp] + status
+    return subprocess.run(cmd, stdin=DN, stdout=DN, stderr=DN).returncode == 0
+
+def put(p, obj):
+    try: gid = grp.getgrnam('mondev-api').gr_gid
+    except KeyError: gid = 0
+    tmp = '%s/.login-%s.%s' % (LDIR, p, secrets.token_hex(6))
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
+    try:
+        os.fchmod(fd, 0o640); os.fchown(fd, 0, gid); os.write(fd, json.dumps(obj).encode())
+    finally: os.close(fd)
+    os.rename(tmp, '%s/login-%s.json' % (LDIR, p))
+
+def rm(p):
+    try: os.unlink('%s/login-%s.json' % (LDIR, p))
+    except OSError: pass
+
+def clean_later(p):
+    subprocess.run(['systemd-run', '--quiet', '--no-block', '--collect', '--on-active=90', '--unit=mondev-login-clean-%s-%s' % (p, secrets.token_hex(3)), ME, 'clean', p], stdin=DN, stdout=DN, stderr=DN)
+
+def clean_now(p):
+    try:
+        with open('%s/login-%s.json' % (LDIR, p)) as f: j = json.load(f)
+    except Exception: return
+    if isinstance(j, dict) and j.get('state') in FINAL: rm(p)
+
+def active(p):
+    return subprocess.run(['systemctl', 'is-active', '--quiet', 'mondev-login-' + p], stdin=DN, stdout=DN, stderr=DN).returncode == 0
+
+def start(p):
+    os.makedirs(RUN, 0o700, exist_ok=True)
+    if active(p): return
+    last = '%s/%s.last' % (RUN, p)
+    try:
+        if time.time() - os.stat(last).st_mtime < 60:
+            put(p, {'state': 'trop_tot'}); clean_later(p); return
+    except OSError: pass
+    if connected(p):
+        put(p, {'state': 'deja_connecte'}); clean_later(p); return
+    open(last, 'w').close()
+    subprocess.run(['systemd-run', '--quiet', '--no-block', '--collect', '--unit=mondev-login-' + p, '-p', 'RuntimeMaxSec=900', ME, 'session', p], stdin=DN, stdout=DN, stderr=DN)
+
+def give(p, c):
+    if not active(p): return
+    os.makedirs(RUN, 0o700, exist_ok=True)
+    fd = os.open('%s/%s.code' % (RUN, p), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    try: os.write(fd, c.encode())
+    finally: os.close(fd)
+
+def nodup(pairs):
+    d = {}
+    for k, v in pairs:
+        if k in d: raise ValueError('dup')
+        d[k] = v
+    return d
+
+def dispatch():
+    try: fd = os.open(REQ, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError: return
+    try:
+        st = os.fstat(fd)
+        data = os.read(fd, 1025) if stat.S_ISREG(st.st_mode) and st.st_size <= 1024 else None
+    finally: os.close(fd)
+    try: os.unlink(REQ)
+    except OSError: pass
+    if not data or len(data) > 1024: return
+    try: j = json.loads(data.decode('utf-8'), object_pairs_hook=nodup)
+    except Exception: return
+    if not isinstance(j, dict): return
+    p, a = j.get('provider'), j.get('action')
+    if p not in PROV or not isinstance(a, str): return
+    k = set(j)
+    if a == 'start' and k == {'provider', 'action'}: start(p)
+    elif a == 'code' and p == 'claude' and k == {'provider', 'action', 'code'}:
+        c = j['code']
+        if isinstance(c, str) and CODE_RE.match(c): give(p, c)
+
+def session(p):
+    os.makedirs(RUN, 0o700, exist_ok=True)
+    lk = os.open('%s/%s.lock' % (RUN, p), os.O_RDWR | os.O_CREAT, 0o600)
+    try: fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: return
+    test = bool(os.environ.get('MONDEV_LOGIN_TEST_HOME'))
+    codefile = '%s/%s.code' % (RUN, p)
+    try: os.unlink(codefile)
+    except OSError: pass
+    user, env, binp, login, status = conf(p)
+    pid, fd = pty.fork()
+    if pid == 0:
+        try: fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', 50, 500, 0, 0))
+        except Exception: pass
+        os.execvp('runuser', ['runuser', '-u', user, '--', 'env'] + env + [binp] + login)
+    start_t = time.time(); exp = ts(start_t + MAXS)
+    buf = ''; url = code = last = result = rc = None; sent = False
+    put(p, {'state': 'demarrage', 'expires': exp})
+    while True:
+        if time.time() - start_t > MAXS: result = 'expire'; break
+        if select.select([fd], [], [], 0.5)[0]:
+            try: d = os.read(fd, 4096)
+            except OSError: d = b''
+            if not d: break
+            buf = (buf + ANSI.sub('', d.decode('utf-8', 'replace')))[-8000:]
+            if url is None:
+                for m in re.finditer(r'https://[^\s"\'<>]+(?=\s)', buf):
+                    if p == 'chatgpt' or 'authorize' in m.group(0): url = m.group(0)[:2048]; break
+            if p == 'chatgpt' and code is None:
+                m = re.search(r'one-time code[^\n]*\n\s*([A-Z0-9]{4,6}-[A-Z0-9]{4,6})(?=\s)', buf)
+                if m: code = m.group(1)
+        st = 'attente' if (p == 'chatgpt' and url and code) else ('attente_code' if (p == 'claude' and url and not sent) else None)
+        if st and st != last:
+            o = {'state': st, 'url': url, 'expires': exp}
+            if code: o['code'] = code
+            put(p, o); last = st
+            if test: result = 'test_ok'; break
+        if p == 'claude' and url and not sent and os.path.exists(codefile):
+            try:
+                with open(codefile, 'rb') as f: c = f.read(300).decode('utf-8', 'ignore').strip()
+            except OSError: c = ''
+            try: os.unlink(codefile)
+            except OSError: pass
+            if CODE_RE.match(c):
+                os.write(fd, (c + '\r').encode()); sent = True
+                put(p, {'state': 'verification', 'expires': exp}); last = 'verification'
+            c = None
+        w, stt = os.waitpid(pid, os.WNOHANG)
+        if w: rc = os.waitstatus_to_exitcode(stt); break
+    if result in ('expire', 'test_ok'):
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try: os.killpg(pid, sig)
+            except OSError: pass
+            time.sleep(0.5)
+        try: os.waitpid(pid, os.WNOHANG)
+        except OSError: pass
+    elif rc is None:
+        try: rc = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+        except OSError: rc = 1
+    try: os.close(fd)
+    except OSError: pass
+    try: os.unlink(codefile)
+    except OSError: pass
+    if test:
+        print('TEST', p, 'url=%s' % bool(url), 'code=%s' % bool(code), 'host=%s' % (url.split('/')[2] if url else '-'))
+        rm(p); return
+    if result is None: result = 'connecte' if rc == 0 else 'echec'
+    if result == 'connecte' and not connected(p): result = 'echec'
+    put(p, {'state': result})
+    if result == 'connecte': subprocess.run(['/usr/local/sbin/mondev-subs-status'], stdin=DN, stdout=DN, stderr=DN)
+    clean_later(p)
+
+if __name__ == '__main__':
+    a = sys.argv[1:]
+    try:
+        if not a: dispatch()
+        elif len(a) == 2 and a[0] == 'session' and a[1] in PROV: session(a[1])
+        elif len(a) == 2 and a[0] == 'clean' and a[1] in PROV: clean_now(a[1])
+    except Exception as e:
+        sys.stderr.write(type(e).__name__ + '\n'); sys.exit(1)

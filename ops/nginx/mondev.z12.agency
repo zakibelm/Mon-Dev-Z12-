@@ -1,0 +1,43 @@
+server {
+  server_name mondev.z12.agency;
+  access_log /var/log/nginx/mondev.access.log;
+  error_log /var/log/nginx/mondev.error.log;
+  limit_req zone=mondev_rl burst=120 nodelay;
+  limit_req_status 429;
+  root /var/www/mondev-site;
+  add_header X-Robots-Tag "noindex, nofollow" always;
+  location /api/ {
+    auth_basic "Mon-Dev-Z12";
+    auth_basic_user_file /etc/nginx/mondev.htpasswd;
+    proxy_pass http://unix:/run/mondev-api/api.sock;
+    proxy_set_header Host $host;
+    client_max_body_size 2k;
+  }
+  location / {
+    auth_basic "Mon-Dev-Z12";
+    auth_basic_user_file /etc/nginx/mondev.htpasswd;
+    try_files $uri $uri/ =404;
+  }
+
+    listen [::]:443 ssl http2; # managed by Certbot
+    listen 443 ssl http2; # managed by Certbot
+    ssl_certificate /etc/letsencrypt/live/mondev.z12.agency/fullchain.pem; # managed by Certbot
+    ssl_certificate_key /etc/letsencrypt/live/mondev.z12.agency/privkey.pem; # managed by Certbot
+    include /etc/letsencrypt/options-ssl-nginx.conf; # managed by Certbot
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem; # managed by Certbot
+
+}
+server {
+    if ($host = mondev.z12.agency) {
+        return 301 https://$host$request_uri;
+    } # managed by Certbot
+
+
+  listen 80;
+  listen [::]:80;
+  server_name mondev.z12.agency;
+  access_log /var/log/nginx/mondev.access.log;
+    return 404; # managed by Certbot
+
+
+}

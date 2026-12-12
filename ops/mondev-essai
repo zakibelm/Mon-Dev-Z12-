@@ -1,0 +1,492 @@
+#!/usr/bin/python3 -I
+import argparse
+from contextlib import contextmanager
+from datetime import datetime
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import stat
+import subprocess
+import tempfile
+import sys
+import time
+from zoneinfo import ZoneInfo
+
+TEST_ROOT = Path('/var/tmp/essai-92')
+REFERENCE = 'b97b1bdb1f52fbb938273d2e0454c1dedbc5404766d3b31aa228e1068f325d3b'
+PID = re.compile(r'p-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}')
+SHA = re.compile(r'[a-f0-9]{64}')
+TERMINAL = {'construit', 'construction_echec', 'pause', 'revue_echec'}
+NAMES = ('turns-enabled', 'testeur-enabled')
+DEFAULTS = dict(FLAGS='/etc/mondev', TURNS='/var/lib/mondev-turns/turns.json',
+                JOURNAL='/root/mondev-testeur.log', FROZEN='/var/lib/mondev-tests-figes',
+                OUT='/root/essai-92', PROJECTS='/srv/mondev-work/projects',
+                ARTIFACTS='/srv/mondev-work/artifacts', REQUEST='/var/lib/mondev/turn-request.json')
+KEY_FILES = ('/usr/local/sbin/mondev-turn', '/usr/local/sbin/mondev-testeur',
+             '/usr/local/sbin/mondev-gel-tests', '/usr/local/lib/mondev/proof_driver.py',
+             '/usr/local/lib/mondev/prove.py', '/etc/systemd/system/mondev-turn.service.d/delai.conf')
+TEST_OPTIONS = {'ESSAI_' + k for k in DEFAULTS} | {'ESSAI_TEST','ESSAI_UNIT','ESSAI_SECONDS',
+                                                 'ESSAI_POLL','ESSAI_BLOCK','ESSAI_WAIT'}
+COUNTERS = {'tests','pass','fail','cancelled','skipped','todo'}
+REAL_GUARD = 'mondev-essai-garde'
+TEST_GUARD = REAL_GUARD + '-test'
+
+
+class Refus(Exception):
+    pass
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def now():
+    return datetime.now(ZoneInfo('America/Toronto')).isoformat(timespec='seconds')
+
+
+def safe_read(path, limit=4 << 20):
+    path = Path(path)
+    if path.resolve() != path:
+        raise Refus('Chemin de lecture indésirable.')
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as reader:
+        info = os.fstat(reader.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            raise Refus('Fichier de lecture non conforme.')
+        data = reader.read(limit + 1)
+    if len(data) > limit:
+        raise Refus('Fichier de lecture trop grand.')
+    return data
+
+
+def read_json(path):
+    return json.loads(safe_read(path))
+
+
+def observed(fn, default=None):
+    try:
+        return fn()
+    except (OSError, ValueError, TypeError, KeyError, Refus):
+        return default
+
+
+def write_json(path, obj):
+    raw = json.dumps(obj, ensure_ascii=False, indent=2) + '\n'
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix='.essai-')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as out:
+            out.write(raw)
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    return raw
+
+
+def identifiers(cfg):
+    return [p for p in read_json(cfg.TURNS)['projets']
+            if isinstance(p, dict) and PID.fullmatch(str(p.get('id', '')))]
+
+
+def exists(path):
+    return os.path.lexists(path)
+
+
+class Configuration:
+    def __init__(self):
+        self.env = {k: v for k, v in os.environ.items() if k.startswith('ESSAI_')}
+        self.test = self.env.get('ESSAI_TEST') == '1'
+        if self.env and (not self.test or self.env.keys() - TEST_OPTIONS):
+            raise Refus("Variables d'essai interdites.")
+        for key, value in DEFAULTS.items():
+            if self.test:
+                value = self.env.get('ESSAI_' + key)
+                if not value:
+                    raise Refus("Tous les chemins d'essai sont requis.")
+                p = Path(value)
+                if not p.is_absolute() or p != p.resolve() or not p.is_relative_to(TEST_ROOT) or p == TEST_ROOT:
+                    raise Refus("Chemin hors du dossier d'essai.")
+            setattr(self, key, Path(value))
+        self.unit = self.env.get('ESSAI_UNIT') if self.test else REAL_GUARD
+        if self.test and self.unit != TEST_GUARD:
+            raise Refus("Unité d'essai interdite.")
+        self.flags = tuple(self.FLAGS / name for name in NAMES)
+        self.poll = self.number('ESSAI_POLL', 10, 0.05, 10)
+        self.block = self.number('ESSAI_BLOCK', 900, 0.05, 900)
+        self.wait = self.number('ESSAI_WAIT', 900, 0.05, 900)
+
+    def number(self, key, default, minimum, maximum):
+        value = float(self.env.get(key, default))
+        if not minimum <= value <= maximum:
+            raise Refus("Durée d'essai invalide.")
+        return value
+
+
+def system(*args):
+    return subprocess.run(args, capture_output=True, text=True, timeout=15)
+
+
+def unit_state(cfg, suffix='timer'):
+    r = system('/usr/bin/systemctl', 'show', '-p', 'ActiveState', '--value', cfg.unit + '.' + suffix)
+    value = r.stdout.strip()
+    if value not in {'active','inactive','failed','activating','deactivating','reloading'}:
+        raise Refus('État de la garde inconnu.')
+    return value
+
+
+def stopped(cfg):
+    return all(unit_state(cfg, suffix) == 'inactive' for suffix in ('timer','service'))
+
+
+def arm(cfg, minutes):
+    cmd = ['/usr/bin/systemd-run', '--collect', '--unit=' + cfg.unit,
+           '--timer-property=AccuracySec=100ms',
+           '--on-active=' + (f"{cfg.number('ESSAI_SECONDS', minutes * 60, 1, 3600):g}s"
+                            if cfg.test else f'{minutes}m')]
+    if cfg.test:
+        cmd.extend('--setenv=' + k + '=' + v for k, v in sorted(cfg.env.items()))
+    program = str(Path(__file__).resolve()) if cfg.test else '/usr/local/sbin/mondev-essai'
+    cmd += [program, 'fermer', '--garde']
+    if system(*cmd).returncode or unit_state(cfg) != 'active':
+        raise Refus("Impossible d'armer la garde.")
+
+
+@contextmanager
+def lock(cfg):
+    fd = os.open(cfg.FLAGS, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def log(cfg, event, **fields):
+    if cfg.OUT.resolve() != cfg.OUT:
+        raise Refus('Répertoire de sortie non conforme.')
+    line = json.dumps({'date': now(), 'evenement': event, **fields}, ensure_ascii=False)
+    fd = os.open(cfg.OUT / 'chronologie.log', os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'a', encoding='utf-8') as stream:
+        stream.write(line + '\n')
+
+
+def remove_flags(cfg):
+    for p in cfg.flags:
+        p.unlink(missing_ok=True)
+    if any(map(exists, cfg.flags)):
+        raise Refus('Fermeture des drapeaux non confirmée.')
+
+
+def stop_timer(cfg):
+    if unit_state(cfg) != 'inactive':
+        system('/usr/bin/systemctl', 'stop', cfg.unit + '.timer')
+    if unit_state(cfg) != 'inactive':
+        raise Refus('Minuterie encore active.')
+
+
+def close(cfg, cause):
+    with lock(cfg):
+        remove_flags(cfg)
+        stop_timer(cfg)
+        if cfg.OUT.is_dir():
+            log(cfg, 'fermeture', cause=cause)
+
+
+def ensure_output(cfg):
+    cfg.OUT.mkdir(mode=0o700, exist_ok=True)
+    info = cfg.OUT.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o700:
+        raise Refus('Répertoire de sortie non conforme.')
+
+
+def open_flags(cfg, minutes):
+    if not 1 <= minutes <= 210:
+        raise Refus('Durée hors limites.')
+    with lock(cfg):
+        if any(map(exists, cfg.flags)) or not stopped(cfg):
+            raise Refus('Drapeau ou garde déjà présent.')
+        if exists(cfg.REQUEST) or any(cfg.FROZEN.iterdir()):
+            raise Refus('Demande en attente ou racine des tests figés non vide.')
+        if not cfg.test:
+            service = system('/usr/bin/systemctl', 'is-active', 'mondev-turn.service')
+            if service.stdout.strip() != 'inactive':
+                raise Refus('Service des tours indisponible ou actif.')
+        ensure_output(cfg)
+        depart = cfg.OUT / 'depart.json'
+        if exists(depart):
+            raise Refus('Un état de départ existe déjà.')
+        snap = {'date': now(), 'pids': [p['id'] for p in identifiers(cfg)],
+                'empreintes': {p: digest(safe_read(p)) for p in KEY_FILES} if not cfg.test else {},
+                'lignes_testeur': len(safe_read(cfg.JOURNAL).splitlines()), 'racine_figee_vide': True}
+        write_json(depart, snap)
+        try:
+            arm(cfg, minutes)
+            log(cfg, 'garde_armée', drapeaux_presents=sum(map(exists, cfg.flags)))
+            for item in cfg.flags:
+                fd = os.open(item, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                os.close(fd)
+            if not all(map(exists, cfg.flags)):
+                raise Refus('Ouverture non confirmée.')
+            log(cfg, 'ouverture')
+        except BaseException:
+            remove_flags(cfg)
+            stop_timer(cfg)
+            raise
+
+
+def public_message(value):
+    if not value:
+        return ''
+    if re.fullmatch(r'(?i)(Plan prêt|Revue en cours|Revue terminée|Construction en cours|Construction terminée)', value):
+        return value
+    static = (
+        r'Plan pret\. Lance la revue quand tu veux\.',
+        r'Revue en cours \(un seul appel modele\)\.',
+        r'Revue terminee \((?:reprise|session neuve)\)\. Ouvre le detail pour lire le verdict\.',
+        r'Construction en cours \(un seul tour de (?:Claude|Codex)\)\.',
+        r'Construction terminee \([0-9]+ fichier\(s\)\)\.',
+        r'Tests indépendants (?:en préparation \(quelques minutes\)…|invalides \(dossier figé non conforme\)\.|introuvables après le gel\.|refusés : projet non éligible\.|: délai dépassé\.)',
+        r'Testeur indépendant (?:en échec répété : décision requise\.|: délai du modèle dépassé\.|en erreur \(code [0-9]+\)\.)',
+        r'Pause : crédit Claude épuisé pour les tests indépendants, réessayez plus tard\.',
+        r'Réponse du testeur indépendant inutilisable\.',
+        r'Gel des tests indépendants refusé\.',
+    )
+    return value if any(re.fullmatch(pattern, value) for pattern in static) else '[MASQUÉ]'
+
+
+def demand_sha(cfg, pid):
+    plan = safe_read(cfg.PROJECTS / pid / 'PLAN.md')
+    section = re.search(rb'^## Demande[ \t]*\n(.*?)(?=^#{1,2}[ \t]|\Z)', plan, re.M | re.S)
+    return digest(section[1].strip() + b'\n') if section else None
+
+
+def demand(cfg, pid):
+    return 'conforme' if demand_sha(cfg, pid) == REFERENCE else 'différente'
+
+
+def baseline(cfg, supplied):
+    if supplied is not None:
+        if any(not PID.fullmatch(pid) for pid in supplied):
+            raise Refus('Liste des PID de départ invalide.')
+        return set(supplied)
+    for path in (cfg.OUT / 'avant.json', cfg.OUT / 'depart.json'):
+        if exists(path):
+            pids = read_json(path)['pids']
+            if not isinstance(pids, list) or any(not isinstance(pid, str) or not PID.fullmatch(pid) for pid in pids):
+                raise Refus('Instantané des PID invalide.')
+            return set(pids)
+    ensure_output(cfg)
+    pids = [p['id'] for p in identifiers(cfg)]
+    write_json(cfg.OUT / 'avant.json', {'date': now(), 'pids': pids})
+    return set(pids)
+
+
+def await_project(cfg, expected_sha, supplied):
+    if not SHA.fullmatch(expected_sha):
+        raise Refus('Empreinte de demande invalide.')
+    old = baseline(cfg, supplied)
+    deadline = time.monotonic() + cfg.wait
+    while True:
+        new = [p for p in identifiers(cfg) if p['id'] not in old]
+        unmatched = None
+        for project in new:
+            pid = project['id']
+            actual = observed(lambda: demand_sha(cfg, pid))
+            if actual == expected_sha:
+                print(pid, 'DEMANDE CONFORME')
+                return 0
+            if actual and unmatched is None:
+                unmatched = pid
+        if unmatched is not None:
+            print(unmatched, 'DEMANDE DIFFÉRENTE')
+            return 3
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            print('DÉLAI EXPIRÉ')
+            return 4
+        time.sleep(min(cfg.poll, remaining))
+
+
+def monitor(cfg, chosen=None):
+    def interrupted(signum, frame):
+        raise InterruptedError
+
+    previous_handlers = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGINT, signal.SIGTERM)}
+    cause, previous, other = 'fin d’essai', None, None
+    announced = False
+    since = time.monotonic()
+    try:
+        old = set(read_json(cfg.OUT / 'depart.json')['pids']) if chosen is None else set()
+        while any(map(exists, cfg.flags)):
+            projects = identifiers(cfg)
+            if chosen is None:
+                first = next((p for p in projects if p['id'] not in old), None)
+                if first is not None:
+                    chosen = first['id']
+            if chosen is not None and not announced and any(p['id'] == chosen for p in projects):
+                status = observed(lambda: demand(cfg, chosen), 'différente')
+                log(cfg, 'projet', pid=chosen, demande=status)
+                announced = True
+            request = observed(lambda: read_json(cfg.REQUEST), {})
+            req_pid = request.get('id') if isinstance(request, dict) else None
+            if isinstance(req_pid, str) and PID.fullmatch(req_pid) and req_pid != chosen:
+                if other != req_pid:
+                    log(cfg, 'demande_autre_projet', pid=req_pid)
+                other = req_pid
+            else:
+                other = None
+            p = next((p for p in projects if p['id'] == chosen), None)
+            if p is not None:
+                state, message = p.get('etat', ''), p.get('message', '')
+                if (state, message) != previous:
+                    previous, since = (state, message), time.monotonic()
+                    clean_state = state if re.fullmatch(r'[a-z_]{1,30}', str(state)) else '[MASQUÉ]'
+                    log(cfg, 'état', pid=chosen, etat=clean_state, message=public_message(str(message)))
+                blocking = re.search(r'(?i)tests indépendants|testeur indépendant', str(message))
+                preparing = str(message).startswith('Tests indépendants en préparation')
+                if state in TERMINAL or (state == 'revue_terminee' and blocking and not preparing
+                                         and time.monotonic() - since > cfg.block):
+                    return
+            time.sleep(cfg.poll)
+    except InterruptedError:
+        cause = 'signal'
+        return
+    except BaseException:
+        cause = 'exception'
+        raise
+    finally:
+        for sig in previous_handlers:
+            signal.signal(sig, signal.SIG_IGN)
+        try:
+            close(cfg, cause)
+        finally:
+            for sig, handler in previous_handlers.items():
+                signal.signal(sig, handler)
+
+
+def proof_report(cfg, pid, project):
+    path = Path(project.get('preuves', ''))
+    root = cfg.ARTIFACTS / (pid + '-proofs')
+    if not path.is_absolute() or not path.is_relative_to(root) or path.name != 'report.json':
+        raise Refus('Chemin de preuve inattendu.')
+    return read_json(path), path.stat().st_mtime
+
+
+def judge_count(manifest, data):
+    count = manifest.get('nombre_tests')
+    if type(count) is int and count > 0:
+        return count
+    match = re.findall(rb'(?mi)^[ \t]*//[ \t]*(?:nombre[_ ](?:de[_ ])?tests|tests)[ \t]*:[ \t]*([0-9]+)[ \t]*$', data or b'')
+    return int(match[0]) if len(match) == 1 and int(match[0]) > 0 else None
+
+
+def stamp(value):
+    date = datetime.fromisoformat(value)
+    if date.tzinfo is None:
+        raise ValueError()
+    return date.timestamp()
+
+
+def report(cfg, pid):
+    depart = read_json(cfg.OUT / 'depart.json')
+    project = next((p for p in identifiers(cfg) if p['id'] == pid), {})
+    journal = observed(lambda: safe_read(cfg.JOURNAL).splitlines(), [])
+    recent = [observed(lambda: json.loads(line), {}) for line in journal[depart['lignes_testeur']:]]
+    logged = any(isinstance(line, dict) and line.get('pid') == pid and type(line.get('code')) is int
+                 and line['code'] == 0 for line in recent)
+    folder = cfg.FROZEN / pid
+    judge = observed(lambda: safe_read(folder / 'conformite.test.js', 300000))
+    annex = observed(lambda: safe_read(folder / 'conformite.test.js.sha256', 128).decode('ascii').strip(), '')
+    m = observed(lambda: read_json(folder / 'manifeste.json'), {})
+    m = m if isinstance(m, dict) else {}
+    plan_sha = observed(lambda: digest(safe_read(cfg.PROJECTS / pid / 'PLAN.md')))
+    frozen = (folder.is_dir() and judge is not None and SHA.fullmatch(annex)
+              and digest(judge) == annex and m.get('pid') == pid
+              and bool(SHA.fullmatch(str(m.get('sha256_tests', ''))))
+              and plan_sha is not None and m.get('sha256_plan') == plan_sha
+              and m.get('etat_au_gel') == 'revue_terminee'
+              and m.get('verdict_au_gel') in ('APPROVED','REVISE') and m.get('testeur') == 'claude')
+    proof, finish = observed(lambda: proof_report(cfg, pid, project), ({}, None))
+    checks = proof.get('checks', []) if isinstance(proof, dict) else []
+    matches = [c for c in checks if isinstance(c, dict) and c.get('name') == 'frozen']
+    frozen_passed = len(matches) == 1 and matches[0].get('status') == 'pass'
+    tap = observed(lambda: json.loads(matches[0]['reason'])['compteurs'], {}) if len(matches) == 1 else {}
+    full_tap = (isinstance(tap, dict) and tap.keys() == COUNTERS and
+                all(type(v) is int and v >= 0 for v in tap.values()) and
+                tap['pass'] == tap['tests'] > 0 and
+                all(tap[k] == 0 for k in COUNTERS - {'tests','pass'}))
+    count = judge_count(m, judge)
+    gel = observed(lambda: stamp(m['date']))
+    proof_second = int(finish) if matches and finish is not None else None
+    gel_second = int(gel) if gel is not None else None
+    if gel_second is None or proof_second is None:
+        chronology = 'non établie : date du gel ou du rapport frozen manquante'
+    elif gel_second == proof_second:
+        chronology = 'non établie : gel et rapport frozen à la même seconde'
+    elif gel_second > proof_second:
+        chronology = 'non conforme : rapport frozen antérieur au gel'
+    else:
+        chronology = 'conforme : gel antérieur au rapport frozen'
+    state = project.get('etat')
+    final = state in TERMINAL and (state != 'construit' or project.get('phase') == 'complet')
+    results = dict(a=logged, b=bool(frozen),
+                   c=bool(frozen_passed and full_tap and (count is None or count == tap['tests'])),
+                   d=bool(gel_second is not None and proof_second is not None and gel_second < proof_second),
+                   e=bool(judge is not None and digest(judge) == m.get('sha256_tests')),
+                   f=final, g=not any(map(exists, cfg.flags)) and stopped(cfg))
+    failed = [key for key, value in results.items() if not value]
+    obj = {'pid': pid, 'points': results, 'non_satisfaits': failed,
+           'compteurs': tap if full_tap else {},
+           'ordre_gel_rapport': chronology,
+           'comparaison_nombre_tests': ('impossible' if count is None else
+                                        'conforme' if full_tap and count == tap['tests'] else 'différente'),
+           'verdict': 'CHAÎNE VÉRIFIÉE' if not failed else 'CHAÎNE NON VÉRIFIÉE'}
+    print(write_json(cfg.OUT / 'rapport.json', obj), end='')
+    return int(bool(failed))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    subs = parser.add_subparsers(dest='cmd', required=True)
+    subs.add_parser('ouvrir').add_argument('--duree-max', required=True, type=int)
+    subs.add_parser('fermer').add_argument('--garde', action='store_true')
+    watcher = subs.add_parser('surveiller').add_mutually_exclusive_group(required=True)
+    watcher.add_argument('--pid-ou-nouveau', action='store_true')
+    watcher.add_argument('--pid')
+    wait = subs.add_parser('attendre-projet')
+    wait.add_argument('--demande-sha', required=True)
+    wait.add_argument('--pids-avant', nargs='*')
+    subs.add_parser('rapport').add_argument('--pid', required=True)
+    args = parser.parse_args()
+    if os.geteuid():
+        raise Refus('Exécution réservée à root.')
+    os.umask(0o077)
+    cfg = Configuration()
+    if args.cmd == 'ouvrir':
+        open_flags(cfg, args.duree_max)
+    elif args.cmd == 'fermer':
+        close(cfg, 'garde' if args.garde else 'manuel')
+    elif args.cmd == 'attendre-projet':
+        return await_project(cfg, args.demande_sha, args.pids_avant)
+    elif args.cmd == 'surveiller':
+        if args.pid is not None and not PID.fullmatch(args.pid):
+            raise Refus('PID invalide.')
+        monitor(cfg, args.pid)
+    else:
+        if not PID.fullmatch(args.pid):
+            raise Refus('PID invalide.')
+        return report(cfg, args.pid)
+
+
+if __name__ == '__main__':
+    try:
+        raise SystemExit(main())
+    except Refus as exc:
+        print(str(exc), file=sys.stderr)
+        raise SystemExit(2)
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        print('Opération indisponible.', file=sys.stderr)
+        raise SystemExit(2)

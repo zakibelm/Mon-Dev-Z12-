@@ -1,0 +1,19 @@
+#!/bin/sh
+# Etape minimale : dossier de run du runner (option -o) accessible au groupe mondev-work.
+printf '%s wrapper=codex-wrapper user=%s argv=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(id -un)" "$(printf '%s ' "$@" | tr '\n\r' '  ')" >> /srv/mondev-work/loop/commands.log 2>/dev/null || true
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-o" ]; then
+    d=$(dirname -- "$a")
+    case "$d" in
+      *..*) echo "codex-wrapper: chemin refuse: $d" >&2; exit 1 ;;
+      /srv/mondev-work/?*) ;;
+      *) echo "codex-wrapper: dossier de run hors de /srv/mondev-work: $d" >&2; exit 1 ;;
+    esac
+    chgrp -R mondev-work -- "$d" || exit 1
+    chmod -R g+rwX -- "$d" || exit 1
+    find "$d" -type d -exec chmod g+s {} + || exit 1
+  fi
+  prev="$a"
+done
+exec sudo -n -u cx-exec -H /home/cx-exec/.local/bin/codex "$@"

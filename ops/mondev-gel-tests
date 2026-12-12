@@ -1,0 +1,497 @@
+#!/usr/bin/python3 -B
+import argparse
+import ctypes
+import fcntl
+import grp
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+PROD = Path('/var/lib/mondev-tests-figes')
+STATE = Path('/var/lib/mondev-turns/turns.json')
+PROJECTS = Path('/srv/mondev-work/projects')
+SETTINGS = Path('/var/lib/mondev/settings.json')
+LOG = Path('/root/mondev-gel-tests.log')
+JUDGE = 'conformite.test.js'
+TRACE_FILE = 'tracabilite.json'
+TRACE_LIMIT = 512 * 1024
+FROZEN_FILES = frozenset((JUDGE, JUDGE + '.sha256', 'manifeste.json'))
+ALLOWED = {
+    'node:test', 'node:assert', 'node:assert/strict', 'node:child_process',
+    'node:http', 'node:net', 'node:fs', 'node:fs/promises', 'node:path',
+    'node:url', 'node:os', 'node:crypto', 'node:timers/promises',
+    'node:readline', 'node:module',
+}
+BLOCKED = (
+    ('eval', r'\beval\s*\('), ('new Function', r'\bnew\s+Function\b'),
+    ('fetch', r'\bfetch\s*\('), ('XMLHttpRequest', r'\bXMLHttpRequest\b'),
+    ('WebSocket', r'\bWebSocket\b'), ('execSync', r'\bexecSync\b'),
+    ('rmSync', r'\brmSync\b'), ('unlinkSync', r'\bunlinkSync\b'),
+    ('writeFileSync', r'\bwriteFileSync\b'), ('appendFileSync', r'\bappendFileSync\b'),
+)
+INSPECT = r'''
+const fs = require('node:fs');
+const acorn = require('internal/deps/acorn/acorn/dist/acorn');
+const source = fs.readFileSync(0, 'utf8');
+const comments = [];
+const options = {ecmaVersion:'latest', onComment:comments};
+let tree;
+try { tree = acorn.parse(source, {...options, sourceType:'module'}); }
+catch {
+  comments.length = 0;
+  tree = acorn.parse(source, {...options, sourceType:'script'});
+}
+const modules = [];
+const titles = [];
+const tests = new Set();
+const namespaces = new Set();
+const isTest = (name) => name === 'test' || name === 'it';
+function testModule(n) {
+  return n?.type === 'CallExpression' && n.callee.name === 'require' &&
+         n.arguments.length === 1 && n.arguments[0].value === 'node:test';
+}
+for (const n of tree.body) {
+  if (n.type === 'ImportDeclaration' && n.source.value === 'node:test') {
+    for (const s of n.specifiers) {
+      if (s.type === 'ImportNamespaceSpecifier') namespaces.add(s.local.name);
+      if (s.type === 'ImportDefaultSpecifier' || isTest(s.imported?.name)) tests.add(s.local.name);
+    }
+  }
+  if (n.type !== 'VariableDeclaration' || n.kind !== 'const') continue;
+  for (const {id,init} of n.declarations) {
+    if (testModule(init) && id.type === 'Identifier') {
+      tests.add(id.name);
+      namespaces.add(id.name);
+    } else if (testModule(init) && id.type === 'ObjectPattern') {
+      for (const p of id.properties) {
+        if (isTest(p.key?.name ?? p.key?.value) && p.value?.type === 'Identifier') tests.add(p.value.name);
+      }
+    }
+  }
+}
+function titleOf(callee, argument) {
+  const bound = (callee.type === 'Identifier' && tests.has(callee.name)) ||
+    (callee.type === 'MemberExpression' && callee.object.type === 'Identifier' &&
+     namespaces.has(callee.object.name) &&
+     isTest(callee.computed ? callee.property.value : callee.property.name)) ||
+    testModule(callee);
+  if (!bound) return;
+  if (argument?.type === 'Literal' && typeof argument.value === 'string') titles.push(argument.value);
+  if (argument?.type === 'TemplateLiteral' && !argument.expressions.length) {
+    titles.push(argument.quasis[0].value.cooked);
+  }
+}
+for (const n of tree.body) {
+  const call = n.type === 'ExpressionStatement' ? n.expression : null;
+  if (call?.type === 'CallExpression') titleOf(call.callee, call.arguments[0]);
+}
+function record(node) {
+  modules.push(node?.type === 'Literal' && typeof node.value === 'string' ? node.value : null);
+}
+function walk(node) {
+  if (!node || typeof node !== 'object') return;
+  if (node.type === 'CallExpression') {
+    const callee = node.callee;
+    if ((callee.type === 'Identifier' && callee.name === 'require') ||
+        (callee.type === 'MemberExpression' &&
+         ((!callee.computed && callee.property.name === 'require') ||
+          (callee.computed && callee.property.value === 'require')))) {
+      record(node.arguments.length === 1 ? node.arguments[0] : null);
+    }
+  }
+  if (node.type === 'ImportExpression' || node.type === 'ImportDeclaration' ||
+      ((node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration') && node.source)) {
+    record(node.source);
+  }
+  for (const value of Object.values(node)) {
+    if (Array.isArray(value)) value.forEach(walk);
+    else walk(value);
+  }
+}
+walk(tree);
+const prefix = 'MONDEV_TRACABILITE';
+const trace = comments.filter((c) => c.type === 'Block' && c.value.trimStart().startsWith(prefix))
+  .map((c) => c.value.trimStart().slice(prefix.length).trim());
+process.stdout.write(JSON.stringify({modules,titles,trace}));
+'''
+
+
+class Refus(Exception):
+    pass
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def read_regular(path, limit=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as source:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise Refus('Fichier non régulier.')
+        data = source.read() if limit is None else source.read(limit + 1)
+        if limit is not None and len(data) > limit:
+            raise Refus('Fichier source trop volumineux.')
+    return data
+
+
+def plan_hash(pid, remplacement, state, projects_root):
+    try:
+        projects = json.loads(read_regular(state))['projets']
+        p = next((row for row in projects if row.get('id') == pid), None)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise Refus('État des projets illisible.') from None
+    if p is None:
+        raise Refus('Projet inexistant.')
+    verdict = str(p.get('verdict', '')).upper()
+    remarks = p.get('remarques')
+    accepted = p.get('reserves_acceptees')
+    if verdict == 'REVISE':
+        reserves_ok = (isinstance(remarks, list) and bool(remarks)
+                       and isinstance(accepted, list)
+                       and all(isinstance(r, dict) and isinstance(r.get('id'), str)
+                               and r['id'].strip()
+                               and str(r.get('gravite') or '').strip().lower() in ('low', 'medium')
+                               for r in remarks)
+                       and accepted == sorted(r['id'] for r in remarks))
+    else:
+        reserves_ok = False
+    if not ((verdict == 'APPROVED' and p.get('approval')) or reserves_ok):
+        raise Refus('Projet non éligible : approbation ou réserves acceptées non conformes.')
+    etat = p.get('etat')
+    if remplacement and etat not in ('revue_terminee', 'construction_echec'):
+        raise Refus('Un remplacement exige un projet en état revue_terminee ou construction_echec.')
+    if not remplacement and etat != 'revue_terminee':
+        raise Refus('Un premier gel exige un projet en état revue_terminee.')
+    folder = projects_root / pid
+    if folder.resolve() != folder:
+        raise Refus('Chemin du projet invalide.')
+    try:
+        data = read_regular(folder / 'PLAN.md')
+        expected = plan_trace_ids(data.decode('utf-8'), accepted if reserves_ok else ())
+        return sha(data), etat, verdict, expected
+    except (OSError, Refus):
+        raise Refus('PLAN.md doit être un fichier régulier lisible.') from None
+
+
+def plan_trace_ids(text, accepted):
+    expected = {}
+    fence = None
+    section = 'exigence'
+    for line in text.splitlines():
+        fenced = re.match(r'^\s*(\x60{3,}|~~~+)', line)
+        if fenced:
+            char = fenced[1][0]
+            if fence is None:
+                fence = char
+            elif fence == char:
+                fence = None
+            continue
+        if fence:
+            continue
+        heading = re.match(r'^#{1,2}\s+(.+?)\s*#*$', line)
+        if heading:
+            title = heading[1].strip().casefold()
+            section = ('demande' if title == 'demande' else
+                       'reserve' if title.startswith('réserves acceptées') else 'exigence')
+        found = re.match(r'^\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)?(?:\*\*)?'
+                         r'(?:\[([A-Z][A-Z0-9_]*-\d{1,4})\]|'
+                         r'([A-Z][A-Z0-9_]*-\d{1,4})(?=(?:\*\*)?\s*(?:[:—–]|\s-\s|$)))', line)
+        if found and section != 'demande':
+            identifier = found[1] or found[2]
+            if section == 'reserve' or identifier not in expected:
+                expected[identifier] = section
+    expected.update((identifier, 'reserve') for identifier in accepted)
+    return expected
+
+
+def validate_trace(blocks, titles, expected):
+    if not blocks:
+        raise Refus('Tracabilite manquante.')
+    if len(blocks) != 1:
+        raise Refus('Commentaire de tracabilite non unique.')
+    try:
+        trace = json.loads(blocks[0])['tracabilite']
+    except (ValueError, KeyError, TypeError, RecursionError):
+        raise Refus('Tracabilite JSON invalide.') from None
+    if not isinstance(trace, list) or not 1 <= len(trace) <= 256:
+        raise Refus('Liste de tracabilite invalide.')
+    title_set = set(titles)
+    ids = {}
+    for row in trace:
+        if not isinstance(row, dict) or set(row) != {'id', 'type', 'tests', 'statut', 'raison'}:
+            raise Refus('Entree de tracabilite invalide.')
+        identifier, kind, names, status, reason = (row[k] for k in ('id', 'type', 'tests', 'statut', 'raison'))
+        if (not isinstance(identifier, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,40}', identifier)
+                or identifier in ids or kind not in ('exigence', 'reserve', 'demande')
+                or status not in ('couverte', 'partielle', 'non_couverte')
+                or not isinstance(reason, str) or len(reason) > 240
+                or (reason and not reason.isprintable()) or (status != 'couverte' and not reason.strip())
+                or not isinstance(names, list)
+                or any(not isinstance(name, str) or not name or len(name) > 300 for name in names)):
+            raise Refus('Entree de tracabilite invalide ou identifiant duplique.')
+        if status == 'couverte' and not names:
+            raise Refus('Identifiant couvert sans test.')
+        if any(name not in title_set for name in names):
+            raise Refus('Nom de test cite mais absent du fichier.')
+        ids[identifier] = kind
+    if any(ids.get(identifier) != kind for identifier, kind in expected.items()):
+        raise Refus('Identifiant du plan ou des reserves absent ou mal classe.')
+    if not any(kind == 'demande' for kind in ids.values()):
+        raise Refus('Tracabilite de la demande manquante.')
+    return trace
+
+
+def validate_source(path, scratch, expected):
+    try:
+        data = read_regular(path, 300000)
+    except OSError:
+        raise Refus('Fichier source inaccessible ou lien symbolique.') from None
+    if not data or b'\0' in data:
+        raise Refus('Fichier source vide ou contenant un octet NUL.')
+    try:
+        text = data.decode('utf-8')
+    except UnicodeError:
+        raise Refus('Fichier source non UTF-8.') from None
+    with tempfile.TemporaryDirectory(prefix='analyse-gel-', dir=scratch) as tmp:
+        copy = Path(tmp) / JUDGE
+        copy.write_bytes(data)
+        syntax = subprocess.run(['/usr/bin/node', '--check', str(copy)],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+    if syntax.returncode:
+        raise Refus('Syntaxe JavaScript invalide.')
+    inspect = subprocess.run(['/usr/bin/node', '--expose-internals', '-e', INSPECT],
+                             input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
+    if inspect.returncode:
+        raise Refus('Analyse statique des imports impossible.')
+    analysis = json.loads(inspect.stdout)
+    modules = analysis['modules']
+    if any(name is None for name in modules):
+        raise Refus('Import ou require sans unique littéral.')
+    if any(name not in ALLOWED for name in modules):
+        raise Refus('Module hors liste autorisée.')
+    for name, pattern in BLOCKED:
+        if re.search(pattern, text):
+            raise Refus(f'Motif interdit : {name}.')
+    for match in re.finditer(r'https?://[^\s"<>\\]+', text, re.IGNORECASE):
+        # An apostrophe or backtick may close a JavaScript literal.
+        target = re.split(r"['\x60]", match[0], maxsplit=1)[0]
+        try:
+            host = urlsplit(target).hostname
+        except ValueError:
+            host = None
+        if host not in ('127.0.0.1', 'localhost'):
+            raise Refus('URL HTTP(S) hors boucle locale.')
+    trace = validate_trace(analysis['trace'], analysis['titles'], expected)
+    return data, trace
+
+
+def secure_dir(path):
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise Refus('Répertoire de gel non sûr.')
+
+
+def set_rights(path, group, mode):
+    os.chown(path, 0, group)
+    path.chmod(mode)
+
+
+def exchange(left, right):
+    # Linux exchanges two existing directories in one atomic rename operation.
+    rename = ctypes.CDLL(None, use_errno=True).renameat2
+    rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    rename.restype = ctypes.c_int
+    if rename(-100, os.fsencode(left), -100, os.fsencode(right), 2) != 0:
+        raise OSError(ctypes.get_errno(), 'échange atomique impossible')
+
+
+def frozen_trace(folder):
+    record = json.loads(read_regular(folder / 'manifeste.json', 8192))
+    reference = record.get('tracabilite')
+    annex = folder / TRACE_FILE
+    # Legacy gels have no field or use an inline list.
+    if reference is None or isinstance(reference, list):
+        if os.path.lexists(annex):
+            raise Refus('Annexe de tracabilite sans empreinte declaree.')
+        return None
+    if not isinstance(reference, dict) or set(reference) != {'fichier', 'sha256'}:
+        raise Refus('Reference de tracabilite invalide.')
+    if reference['fichier'] != TRACE_FILE or not isinstance(reference['sha256'], str):
+        raise Refus('Reference de tracabilite invalide.')
+    data = read_regular(annex, TRACE_LIMIT)
+    if sha(data) != reference['sha256']:
+        raise Refus('Empreinte de tracabilite incoherente.')
+    return data
+
+
+def trace_bytes(trace):
+    return (json.dumps({
+        'tracabilite': trace,
+        'non_couvertes': [{'id':row['id'], 'raison':row['raison']}
+                          for row in trace if row['statut'] == 'non_couverte'],
+    }, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8')
+
+
+def publish(root, target, group, data, manifest, previous_sha, annex):
+    if len(annex) > TRACE_LIMIT:
+        raise Refus('Annexe de tracabilite trop volumineuse.')
+    with tempfile.TemporaryDirectory(prefix='.gel-', dir=root) as tmp:
+        staged = Path(tmp) / 'version'
+        staged.mkdir()
+        set_rights(staged, group, 0o750)
+        if previous_sha is not None:
+            history = staged / 'historique'
+            existing = target / 'historique'
+            if existing.is_dir():
+                shutil.copytree(existing, history, symlinks=True, copy_function=shutil.copy2)
+                for directory, dirs, files in os.walk(history, followlinks=False):
+                    set_rights(Path(directory), group, 0o750)
+                    for name in files:
+                        set_rights(Path(directory)/name, group, 0o640)
+            else:
+                history.mkdir()
+                set_rights(history, group, 0o750)
+            archived = history / previous_sha
+            if not archived.exists():
+                archived.mkdir()
+                set_rights(archived, group, 0o750)
+                files = {name: read_regular(target / name) for name in FROZEN_FILES}
+                old_annex = frozen_trace(target)
+                if old_annex is not None:
+                    files[TRACE_FILE] = old_annex
+                for name, contents in files.items():
+                    dest = archived / name
+                    dest.write_bytes(contents)
+                    set_rights(dest, group, 0o640)
+        entries = {
+            JUDGE: data,
+            JUDGE + '.sha256': (manifest['sha256_tests'] + '\n').encode('ascii'),
+            'manifeste.json': (json.dumps(manifest, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8'),
+            TRACE_FILE: annex,
+        }
+        if len(entries['manifeste.json']) > 8192:
+            raise Refus('Manifeste trop volumineux pour le lecteur actuel.')
+        for name, contents in entries.items():
+            dest = staged / name
+            dest.write_bytes(contents)
+            set_rights(dest, group, 0o640)
+        if previous_sha is None:
+            staged.rename(target)
+        else:
+            exchange(staged, target)
+
+
+def main():
+    parser = argparse.ArgumentParser(prog='mondev-gel-tests')
+    parser.add_argument('pid')
+    parser.add_argument('fichier', type=Path)
+    parser.add_argument('--remplacer')
+    parser.add_argument('--sans-verif-projet', action='store_true')
+    args = parser.parse_args()
+    if os.geteuid() != 0:
+        raise Refus('Ce script doit être exécuté sous root.')
+    if not re.fullmatch(r'p-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}', args.pid):
+        raise Refus('Identifiant de projet invalide.')
+    supplied = Path(os.environ.get('MONDEV_FROZEN_ROOT', str(PROD)))
+    root = supplied.resolve(strict=True)
+    production = root.samefile(PROD)
+    if production and any(key in os.environ for key in ('MONDEV_TURNS', 'MONDEV_PROJECTS')):
+        raise Refus('Surcharge interdite en production.')
+    if args.sans_verif_projet and production:
+        raise Refus('--sans-verif-projet est interdit en production.')
+    state = STATE if production else Path(os.environ.get('MONDEV_TURNS', STATE))
+    projects_root = PROJECTS if production else Path(os.environ.get('MONDEV_PROJECTS', PROJECTS))
+    if root != supplied.absolute():
+        raise Refus('La racine de gel doit être un chemin direct.')
+    secure_dir(root)
+    reason = args.remplacer
+    if reason is not None and (not reason.strip() or not reason.isprintable()):
+        raise Refus('Raison de remplacement vide ou multiligne.')
+    plan, etat, verdict, expected = (None, None, None, {}) if args.sans_verif_projet else plan_hash(
+        args.pid, reason is not None, state, projects_root)
+    testeur = None
+    try:
+        value = json.loads(read_regular(SETTINGS)).get('testeur')
+        if value in ('claude', 'codex'):
+            testeur = value
+    except (OSError, ValueError, AttributeError):
+        pass
+    target = root / args.pid
+    group = grp.getgrnam('orch-exec').gr_gid
+    lock = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        previous_sha = None
+        if os.path.lexists(target):
+            if reason is None:
+                raise Refus('Un gel existe déjà pour ce projet.')
+            secure_dir(target)
+            previous_sha = sha(read_regular(target/JUDGE, 300000))
+            if read_regular(target/(JUDGE + '.sha256'), 128).strip() != previous_sha.encode('ascii'):
+                raise Refus('Empreinte du gel précédent incohérente.')
+            frozen_trace(target)
+            history = target / 'historique'
+            if os.path.lexists(history):
+                secure_dir(history)
+                for archived in history.iterdir():
+                    secure_dir(archived)
+                    if not re.fullmatch(r'[0-9a-f]{64}', archived.name):
+                        raise Refus('Historique de gel invalide.')
+                    names = {p.name for p in archived.iterdir()}
+                    if names not in (FROZEN_FILES, FROZEN_FILES | {TRACE_FILE}):
+                        raise Refus('Historique de gel invalide.')
+                    for entry in archived.iterdir():
+                        info = entry.lstat()
+                        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+                            raise Refus('Fichier historique non sûr.')
+                    frozen_trace(archived)
+        data, trace = validate_source(
+            args.fichier, root.parent if root != PROD else Path('/var/tmp'), expected)
+        digest = sha(data)
+        stamp = datetime.now(ZoneInfo('America/Toronto')).isoformat(timespec='seconds')
+        annex = trace_bytes(trace)
+        manifest = {'pid':args.pid, 'sha256_tests':digest, 'sha256_plan':plan,
+                    'taille':len(data), 'date':stamp, 'source':args.fichier.name, 'etat_au_gel':etat,
+                    'verdict_au_gel':verdict,
+                    'tracabilite':{'fichier':TRACE_FILE, 'sha256':sha(annex)}}
+        if testeur is not None:
+            manifest['testeur'] = testeur
+        if reason is not None:
+            manifest['raison_remplacement'] = reason
+        if os.path.lexists(LOG):
+            info = LOG.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+                raise Refus('Journal de gel non sûr.')
+        publish(root, target, group, data, manifest, previous_sha, annex)
+        line = {'pid':args.pid, 'sha256_tests':digest, 'date':stamp}
+        if reason is not None:
+            line['raison'] = reason
+        fd = os.open(LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'a', encoding='utf-8') as journal:
+            journal.write(json.dumps(line, ensure_ascii=False) + '\n')
+        print(f'Gel enregistré : {args.pid} {digest}')
+    finally:
+        os.close(lock)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Refus as exc:
+        print(f'Refus : {exc}', file=sys.stderr)
+        raise SystemExit(2)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        print('Refus : validation ou écriture du gel impossible.', file=sys.stderr)
+        raise SystemExit(2)

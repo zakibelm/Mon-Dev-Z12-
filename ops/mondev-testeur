@@ -1,0 +1,312 @@
+#!/usr/bin/python3 -B
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shlex
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+DATA = Path('/var/lib/mondev-testeur')
+FROZEN = Path('/var/lib/mondev-tests-figes')
+LOG = Path('/root/mondev-testeur.log')
+TEMPLATE = Path('/usr/local/lib/mondev/testeur-gabarit.txt')
+DEFAULT_STATE = '/var/lib/mondev-turns/turns.json'
+DEFAULT_PROJECTS = '/srv/mondev-work/projects'
+DEFAULT_SETTINGS = '/var/lib/mondev/settings.json'
+SAFE_ENV = {'PATH':'/usr/local/bin:/usr/bin:/bin', 'LANG':'C.UTF-8'}
+OVERRIDES = ('MONDEV_TURNS', 'MONDEV_PROJECTS', 'MONDEV_SETTINGS', 'MONDEV_CREDIT_STATE',
+             'MONDEV_TESTEUR_CLI', 'MONDEV_TESTEUR_DELAI')
+CLI = ('/usr/sbin/runuser', '-u', 'orch-exec', '--', '/home/orch-exec/claude-wrapper')
+FLAGS = ('-p', '--output-format', 'stream-json', '--verbose', '--safe-mode',
+         '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--tools', '',
+         '--permission-mode', 'dontAsk', '--no-chrome', '--settings',
+         '{"disableAllHooks":true}', '--no-session-persistence')
+
+
+class Refus(Exception):
+    def __init__(self, message, code=2):
+        super().__init__(message)
+        self.code = code
+
+
+def sha(value):
+    return hashlib.sha256(value).hexdigest()
+
+
+def lire(path, max_bytes):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise Refus('Fichier attendu : fichier régulier.')
+        value = f.read(max_bytes + 1)
+    if len(value) > max_bytes:
+        raise Refus('Fichier trop volumineux.')
+    return value
+
+
+def ecrire(path, content):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'wb') as f:
+        f.write(content)
+
+
+def demande(plan):
+    lines = plan.splitlines(keepends=True)
+    headings = [i for i, line in enumerate(lines) if line.rstrip(b'\r\n') == b'## Demande']
+    if len(headings) != 1:
+        raise Refus('Section Demande absente ou ambiguë.')
+    start = headings[0] + 1
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith(b'##')), len(lines))
+    body = lines[start:end]
+    if body and not body[0].rstrip(b'\r\n'):
+        body = body[1:]
+    if end < len(lines) and body and not body[-1].rstrip(b'\r\n'):
+        body = body[:-1]
+    result = b''.join(body)
+    if not result.strip() or len(result) > 20000:
+        raise Refus('Section Demande vide ou trop volumineuse.')
+    return result
+
+
+def parameters():
+    present = {name:os.environ[name] for name in OVERRIDES if name in os.environ}
+    root_env = os.environ.get('MONDEV_FROZEN_ROOT')
+    if not root_env and present:
+        raise Refus('Surcharge interdite en production.')
+    root = Path(root_env or FROZEN).resolve(strict=True)
+    production = root.samefile(FROZEN)
+    if production and present:
+        raise Refus('Surcharge interdite en production.')
+    env = dict(SAFE_ENV)
+    if not production:
+        env['MONDEV_FROZEN_ROOT'] = str(root)
+        for name in ('MONDEV_TURNS','MONDEV_PROJECTS','MONDEV_CREDIT_STATE'):
+            if name in present:
+                env[name] = present[name]
+    return root, present, env
+
+
+def prompt_for(pid, root, overrides):
+    cfg = json.loads(lire(overrides.get('MONDEV_SETTINGS', DEFAULT_SETTINGS), 1 << 20))
+    if not isinstance(cfg, dict) or cfg.get('testeur') != 'claude':
+        raise Refus('testeur non disponible : seul claude est confiné')
+    state = json.loads(lire(overrides.get('MONDEV_TURNS', DEFAULT_STATE), 2 << 20))
+    row = next((p for p in state['projets'] if isinstance(p, dict) and p.get('id') == pid), None)
+    if row is None:
+        raise Refus('Projet inexistant.')
+    p = row
+    verdict = str(p.get('verdict', '')).upper()
+    remarks = p.get('remarques')
+    accepted = p.get('reserves_acceptees')
+    if verdict == 'REVISE':
+        reserves_ok = (isinstance(remarks, list) and bool(remarks)
+                       and isinstance(accepted, list)
+                       and all(isinstance(r, dict) and isinstance(r.get('id'), str)
+                               and r['id'].strip()
+                               and str(r.get('gravite') or '').strip().lower() in ('low', 'medium')
+                               for r in remarks)
+                       and accepted == sorted(r['id'] for r in remarks))
+    else:
+        reserves_ok = False
+    if not ((verdict == 'APPROVED' and p.get('approval')) or reserves_ok):
+        raise Refus('Projet non éligible : approbation ou réserves acceptées non conformes.')
+    if p.get('etat') != 'revue_terminee':
+        raise Refus('Le projet doit être en état revue_terminee.')
+    if os.path.lexists(root / pid):
+        raise Refus('Projet déjà gelé.')
+    base = Path(overrides.get('MONDEV_PROJECTS', DEFAULT_PROJECTS)).resolve(strict=True)
+    project = base / pid
+    if project.resolve(strict=True) != project:
+        raise Refus('Chemin de projet invalide.')
+    plan = lire(project/'PLAN.md', 200000)
+    plan.decode('utf-8', errors='strict')
+    demande(plan)
+    template = lire(TEMPLATE, 200000)
+    if template.count(b'{{PLAN}}') != 1:
+        raise Refus('Marqueur PLAN du gabarit invalide.')
+    before, after = template.split(b'{{PLAN}}', 1)
+    return before + plan + after
+
+
+def contient_outil(item):
+    if isinstance(item, dict):
+        return item.get('type') == 'tool_use' or any(contient_outil(v) for v in item.values())
+    return isinstance(item, list) and any(contient_outil(v) for v in item)
+
+
+def parse_stream(out, returncode, trace):
+    try:
+        events = [json.loads(line) for line in out.splitlines() if line.strip()]
+        if any(not isinstance(e, dict) for e in events):
+            raise ValueError
+    except (ValueError, UnicodeError, RecursionError):
+        raise Refus('Flux Claude illisible.', 3) from None
+    inits = [e for e in events if e.get('type')=='system' and e.get('subtype')=='init']
+    results = [e for e in events if e.get('type')=='result']
+    if not results:
+        raise Refus('Résultat Claude absent ou en erreur.', 3)
+    final = results[-1]
+    if inits:
+        model = inits[0].get('model')
+        if isinstance(model, str) and re.fullmatch(r'claude-[A-Za-z0-9._-]{1,80}', model):
+            trace['modele'] = model
+        trace['init_tools_vides'] = inits[0].get('tools') == []
+        trace['init_mcp_vides'] = inits[0].get('mcp_servers') == []
+    usage = final.get('usage')
+    if isinstance(usage, dict):
+        trace['usage'] = {k:usage[k] for k in ('input_tokens','output_tokens','cache_creation_input_tokens',
+                           'cache_read_input_tokens') if type(usage.get(k)) is int and usage[k] >= 0}
+    if returncode != 0:
+        raise Refus('La CLI Claude a renvoyé une erreur.', 3)
+    if len(inits) != 1 or not trace['init_tools_vides'] or not trace['init_mcp_vides']:
+        raise Refus('Initialisation Claude non conforme.', 3)
+    if contient_outil(events):
+        raise Refus('Utilisation d’un outil dans le flux Claude.', 3)
+    value = final.get('result')
+    if (final.get('type') != 'result' or final.get('is_error') is not False
+            or final.get('subtype') != 'success' or not isinstance(value, str)):
+        raise Refus('Résultat Claude absent ou en erreur.', 3)
+    try:
+        result = value.encode('utf-8', errors='strict')
+    except UnicodeError:
+        raise Refus('Texte du résultat non UTF-8.', 3) from None
+    trace['octets_texte'] = len(result)
+    trace['cloture'] = any(line.startswith(b'\x60\x60\x60') for line in result.splitlines())
+    if not result or not result.strip() or len(result) > 300000 or trace['cloture']:
+        raise Refus('Texte vide, trop volumineux ou contenant une clôture de code.', 3)
+    return result
+
+
+def appeler(pid, prompt, overrides, gel_env, trace):
+    prefix = shlex.split(overrides['MONDEV_TESTEUR_CLI']) if 'MONDEV_TESTEUR_CLI' in overrides else list(CLI)
+    delay = int(overrides.get('MONDEV_TESTEUR_DELAI', 900))
+    if not prefix or not 1 <= delay <= 900:
+        raise Refus('Paramètres de la CLI invalides.')
+    with tempfile.TemporaryDirectory(prefix='mondev-testeur-', dir='/var/tmp') as cwd:
+        os.chmod(cwd, 0o755)
+        with subprocess.Popen([*prefix,*FLAGS], cwd=cwd, env=SAFE_ENV,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              start_new_session=True) as p:
+            expired = False
+            try:
+                out, err = p.communicate(prompt, timeout=delay)
+            except subprocess.TimeoutExpired:
+                expired = True
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                out, err = p.communicate()
+    trace['sha256_sortie'] = sha(out)
+    trace['octets_sortie'] = len(out)
+    trace['code_cli'] = p.returncode
+    target = DATA / pid
+    target.mkdir(mode=0o700, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='appel-', dir=target) as staged:
+        folder = Path(staged)
+        try:
+            ecrire(folder/'stdout.jsonl', out)
+            ecrire(folder/'stderr.txt', err)
+            if expired:
+                raise Refus('Délai Claude dépassé.', 5)
+            result = parse_stream(out, p.returncode, trace)
+            judge = folder/'conformite.test.js'
+            ecrire(judge, result)
+            gel = subprocess.run(['/usr/local/sbin/mondev-gel-tests',pid,str(judge)], env=gel_env,
+                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=90)
+            if gel.returncode:
+                message = gel.stderr.decode('utf-8','replace').strip()
+                if not re.fullmatch(r'Refus : [A-Za-zÀ-ÿ0-9 .:_/’\-]+', message):
+                    message = 'Refus : gel des tests impossible.'
+                trace['motif_gel'] = message if message in (
+                    'Refus : Tracabilite manquante.',
+                    'Refus : Commentaire de tracabilite non unique.',
+                    'Refus : Tracabilite JSON invalide.',
+                    'Refus : Liste de tracabilite invalide.',
+                    'Refus : Entree de tracabilite invalide ou identifiant duplique.',
+                    'Refus : Identifiant couvert sans test.',
+                    'Refus : Nom de test cite mais absent du fichier.',
+                    'Refus : Identifiant du plan ou des reserves absent ou mal classe.',
+                    'Refus : Tracabilite de la demande manquante.',
+                    'Refus : Annexe de tracabilite trop volumineuse.',
+                ) else 'Refus : gel des tests impossible.'
+                raise Refus(message, 4)
+            trace['sha256_tests'] = sha(result)
+            trace['octets_tests'] = len(result)
+        finally:
+            # Preserve diagnostics without replacing an earlier attempt.
+            keep = Path(tempfile.mkdtemp(prefix='trace-', dir=target))
+            for item in folder.iterdir():
+                item.rename(keep/item.name)
+
+
+def journal(trace):
+    fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)
+    with os.fdopen(fd,'a',encoding='utf-8') as f:
+        f.write(json.dumps(trace, ensure_ascii=False) + '\n')
+
+
+def main():
+    arg = argparse.ArgumentParser(prog='mondev-testeur')
+    arg.add_argument('pid')
+    arg.add_argument('--prompt-seulement',type=Path)
+    args = arg.parse_args()
+    if os.geteuid() != 0 or not re.fullmatch(r'p-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}', args.pid):
+        raise Refus('Compte ou identifiant de projet invalide.')
+    lock = os.open(DATA/'verrou',os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(lock,'rb') as f:
+        try:
+            fcntl.flock(f,fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Refus('Un testeur est déjà en cours.') from None
+        root, overrides, env = parameters()
+        prompt = prompt_for(args.pid, root, overrides)
+        if args.prompt_seulement is not None:
+            ecrire(args.prompt_seulement,prompt)
+            return
+        credit = subprocess.run(['/usr/local/bin/mondev-credit-gate','claude'],env=env,
+                                stdin=subprocess.DEVNULL,capture_output=True,timeout=15)
+        if credit.returncode == 75:
+            raise Refus('pause crédit',75)
+        if credit.returncode:
+            raise Refus('Contrôle du crédit indisponible.')
+        started = time.monotonic()
+        trace = {'date':datetime.now(ZoneInfo('America/Toronto')).isoformat(timespec='seconds'),
+                 'pid':args.pid,'sha256_prompt':sha(prompt),'octets_prompt':len(prompt),
+                 'modele':None,'sha256_sortie':None,'sha256_tests':None}
+        code = 0
+        try:
+            appeler(args.pid,prompt,overrides,env,trace)
+        except Refus as exc:
+            code = exc.code
+            raise
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError, RecursionError):
+            code = 3
+            raise Refus('Exécution du testeur ou conservation du rapport impossible.',3) from None
+        finally:
+            trace['code'] = code
+            trace['duree'] = round(time.monotonic()-started,3)
+            journal(trace)
+        print('Tests figés enregistrés.')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Refus as exc:
+        message = str(exc)
+        print(message if message.startswith('Refus :') else f'Refus : {message}', file=sys.stderr)
+        raise SystemExit(exc.code)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        print('Refus : données ou fichier du testeur inaccessible.', file=sys.stderr)
+        raise SystemExit(2)

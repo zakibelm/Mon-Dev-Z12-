@@ -1,0 +1,7 @@
+#!/bin/bash
+c=false; x=false
+timeout -k 2 20 setsid runuser -u cl-exec -- env HOME=/home/cl-exec /home/cl-exec/.local/bin/claude auth status </dev/null >/dev/null 2>&1 && c=true
+timeout -k 2 20 setsid runuser -u cx-exec -- env HOME=/home/cx-exec /home/cx-exec/.local/bin/codex login status </dev/null >/dev/null 2>&1 && x=true
+T=/var/lib/mondev/subscriptions.json
+TMP=$(mktemp "$T.XXXXXX") || exit 1
+printf '{"claude":%s,"chatgpt":%s,"updated":"%s"}' "$c" "$x" "$(date -u +%FT%TZ)" > "$TMP" && chmod 644 "$TMP" && mv -f "$TMP" "$T"

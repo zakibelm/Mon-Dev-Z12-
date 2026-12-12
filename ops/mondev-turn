@@ -2,14 +2,28 @@
 import re
 """Service root: traite une demande de l'API (plan / revue). Un tour a la fois.
 Les appels modele ne partent que si /etc/mondev/turns-enabled existe."""
+from contextlib import contextmanager
+import ast
+import hashlib
+from pathlib import Path
+import pwd
 import shutil
-import glob, json, os, re, secrets, stat, subprocess, tempfile, time
+import glob, grp, json, os, re, secrets, selectors, signal, stat, subprocess, sys, tempfile, time
 
 REQ = os.environ.get('MONDEV_TURN_REQ', '/var/lib/mondev/turn-request.json')
 STATE = os.environ.get('MONDEV_TURNS', '/var/lib/mondev-turns/turns.json')
+SETTINGS = os.environ.get('MONDEV_SETTINGS', '/var/lib/mondev/settings.json')
 PROJ = os.environ.get('MONDEV_PROJECTS', '/srv/mondev-work/projects')
 ART = os.environ.get('MONDEV_TURN_ARTIFACTS', '/srv/mondev-work/artifacts')
 FLAG = os.environ.get('MONDEV_TURNS_FLAG', '/etc/mondev/turns-enabled')
+PROOF_BANK = '/usr/local/lib/mondev/proof_driver.py'
+TESTEUR_BIN = '/usr/local/sbin/mondev-testeur'
+TESTEUR_FLAG = '/etc/mondev/testeur-enabled'
+TESTEUR_MODES = ('code', 'fullstack')
+TESTEUR_MAX = 2
+TESTEUR_DELAI = 1000
+PROOF_NAMES = {'nonempty', 'html', 'refs', 'filler', 'secrets', 'tests', 'contract', 'api', 'smoke', 'frozen'}
+FROZEN_ROOT = '/var/lib/mondev-tests-figes'
 GATE = os.environ.get('MONDEV_GATE', '/usr/local/bin/mondev-credit-gate')
 RUN = os.environ.get('MONDEV_CLAUDEX_RUN', '/home/orch-exec/bin/claudex-run')
 DRY = os.environ.get('MONDEV_TURN_DRY') == '1'
@@ -39,12 +53,15 @@ def load():
     return j if isinstance(j, dict) and isinstance(j.get('projets'), list) else {'projets': []}
 
 
-def save(j):
+def save(j, *, durable=False):
     j['projets'] = j['projets'][-30:]
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(STATE), prefix='.t-')
     with os.fdopen(fd, 'w') as f:
         json.dump(j, f, ensure_ascii=False)
+        if durable:
+            f.flush()
+            os.fsync(f.fileno())
     os.chmod(tmp, 0o640)
     try:
         import grp
@@ -52,6 +69,8 @@ def save(j):
     except (KeyError, OSError):
         pass
     os.replace(tmp, STATE)
+    if durable:
+        sync_directory(Path(STATE).parent)
 
 
 def find(j, pid):
@@ -66,20 +85,56 @@ def as_orch(*cmd, **kw):
     return subprocess.run(pre + list(cmd), capture_output=True, text=True, **kw)
 
 
+def builder_for(p):
+    try:
+        settings = json.loads(readsafe(SETTINGS, 8192) or b'{}')
+    except (OSError, ValueError):
+        settings = {}
+    mode = settings.get('roles_mode') if isinstance(settings, dict) else None
+    if mode in ('claude_exec', 'codex_exec'):
+        return ('claude' if mode == 'claude_exec' else 'codex'), True
+    stored = p.get('builder')
+    return (stored if stored in ('claude', 'codex') else 'claude'), False
+
+
 def verdict_up(p):
     return str(p.get('verdict', '')).upper()
 
 
 def advisory(p):
-    if not IFACE.search(p.get('titre', '') or ''):
+    if not (IFACE.search(p.get('titre', '') or '') or p.get('variante')):
         return False
     if not verdict_up(p).startswith('REVISE'):
         return False
     return not any(str(r.get('gravite', '')).lower() == 'critical' for r in (p.get('remarques') or []))
 
 
+def reserve_acceptable(severity):
+    return str(severity or '').strip().lower() in ('low', 'medium')
+
+
+def blocking_reserve(severity):
+    return not reserve_acceptable(severity)
+
+
+def reserve_ids(p):
+    remarks = p.get('remarques') or []
+    if not remarks or any(not isinstance(r, dict) or not isinstance(r.get('id'), str) or not r['id'].strip()
+                          or blocking_reserve(r.get('gravite')) for r in remarks):
+        return []
+    return sorted(r['id'] for r in remarks)
+
+
+def accepted_reserves(p):
+    if p.get('etat') not in ('revue_terminee', 'construction_echec') or verdict_up(p) != 'REVISE':
+        return False
+    ids = reserve_ids(p)
+    accepted = p.get('reserves_acceptees')
+    return bool(ids and isinstance(accepted, list) and accepted == ids)
+
+
 def build_ok(p):
-    return bool((verdict_up(p).startswith('APPROVE') and p.get('approval')) or advisory(p))
+    return bool((verdict_up(p).startswith('APPROVE') and p.get('approval')) or advisory(p) or accepted_reserves(p))
 
 
 def approval_args(p):
@@ -186,7 +241,15 @@ def do_choix(j, pid, v):
     except OSError:
         pass
     p['variante'] = v
-    p['message'] = 'Variante %s retenue (%s). Tu peux en changer ou refaire les 2 variantes.' % (v, fn)
+    try:
+        src = os.path.join(PROJ, pid, fn)
+        if os.path.isfile(src) and not os.path.islink(src):
+            shutil.copyfile(src, os.path.join(PROJ, pid, 'index.html'))
+            as_orch('git', '-C', os.path.join(PROJ, pid), 'add', '-A')
+            as_orch('git', '-C', os.path.join(PROJ, pid), '-c', 'user.name=mondev', '-c', 'user.email=mondev@z12.agency', 'commit', '-q', '-m', 'Variante retenue')
+    except Exception:
+        pass
+    p['message'] = 'Variante %s retenue (%s) et placee comme page principale. Etape suivante : Construire la solution complete (ce tour utilise ton abonnement). Tu peux aussi changer de variante.' % (v, fn)
 
 def do_direction(j, pid, n):
     p = find(j, pid)
@@ -233,6 +296,7 @@ def do_note(j, pid, text):
     NLX = chr(10)
     with open(plan, 'a', encoding='utf-8') as f:
         f.write(NLX * 2 + '## Remarque de Zaki' + NLX * 2 + text.strip() + NLX)
+    p.pop('reserves_acceptees', None)
     if not DRY:
         try:
             subprocess.run(['chown', 'orch-exec:orch-exec', plan], check=True)
@@ -262,7 +326,7 @@ def do_plan(j, text, mode='auto'):
     as_orch('git', '-C', d, 'init', '-q')
     as_orch('git', '-C', d, 'add', 'PLAN.md')
     as_orch('git', '-C', d, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Plan initial')
-    j['projets'].append({'questions': make_questions(text), 'id': pid, 'mode': mode, 'mode_eff': (classify(text) if mode == 'auto' else mode), 'titre': title, 'etat': 'plan_pret', 'creee': iso(), 'message': 'Plan pret. Lance la revue quand tu veux.'})
+    j['projets'].append({'questions': make_questions(text), 'id': pid, 'mode': mode, 'mode_eff': (classify(text) if mode == 'auto' else mode), 'titre': title, 'etat': 'plan_pret', 'tours_correction': 0, 'creee': iso(), 'message': 'Plan pret. Lance la revue quand tu veux.'})
 
 
 def do_apply(j, pid):
@@ -291,38 +355,240 @@ FRONT = '/srv/mondev-work/mon-dev-z12/vendor/assistant-frontend'
 IFACE = re.compile(r'formulaire|page|site|interface|landing|vitrine|ecran|écran|bouton|design|infolettre|inscription', re.I)
 
 
+FRONT_PATHS = ('.claude', 'outils-front', 'AGENTS.md', 'CLAUDE.md', 'MOTIFS-UI.md')
+
+
 def stage_frontend(d):
-    import shutil
+    root = Path(d)
     try:
-        with open(os.path.join(d, 'PLAN.md'), encoding='utf-8', errors='replace') as f:
-            txt = f.read(20000)
+        txt = (root / 'PLAN.md').read_text(encoding='utf-8', errors='replace')[:20000]
     except OSError:
-        return False
+        return {}, {}, []
     if not IFACE.search(txt) or not os.path.isdir(FRONT):
-        return False
-    def skip(dp, names):
-        return [n for n in names if os.path.islink(os.path.join(dp, n))]
-    shutil.copytree(os.path.join(FRONT, '.claude'), os.path.join(d, '.claude'), dirs_exist_ok=True, ignore=skip)
-    shutil.copytree(os.path.join(FRONT, 'outils'), os.path.join(d, 'outils-front'), dirs_exist_ok=True, ignore=skip)
-    agent = ''
-    ap = os.path.join(FRONT, '.claude', 'agents', 'expert-frontend.md')
-    if os.path.isfile(ap) and not os.path.islink(ap):
-        with open(ap, encoding='utf-8', errors='replace') as f:
-            agent = f.read(15000)
-    skills = sorted(n for n in os.listdir(os.path.join(FRONT, '.claude', 'skills')) if os.path.isdir(os.path.join(FRONT, '.claude', 'skills', n)))
+        return {}, {}, []
+    try:
+        import signal
+        with subprocess.Popen(['/usr/local/sbin/af-sync'], start_new_session=True) as sync:
+            try:
+                sync.wait(timeout=45)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(sync.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                finally:
+                    with open('/var/log/af-sync.log', 'a', encoding='utf-8') as trace:
+                        trace.write(iso() + ' af-sync : délai de 45 s dépassé ; groupe arrêté.\n')
+    except OSError:
+        pass
+    import grp
+    uid = pwd.getpwnam('orch-exec').pw_uid
+    gid = grp.getgrnam('mondev-work').gr_gid
+    source = Path(FRONT)
+    agent_path = source / '.claude/agents/expert-frontend.md'
+    agent = (agent_path.read_text(encoding='utf-8')[:15000]
+             if agent_path.is_file() and not agent_path.is_symlink() else '')
+    skills = sorted(n.name for n in (source / '.claude/skills').iterdir()
+                    if n.is_dir() and not n.is_symlink())
     body = ['# Consignes front-end (assistant-frontend)', '', "Tu es l'executeur de ce projet. Pour toute interface, applique le role expert-frontend ci-dessous et les skills du dossier .claude/skills avant d'ecrire du code. Lis le SKILL.md pertinent d'abord.", '', '## Role expert-frontend', '', agent, '', '## Skills disponibles', '']
     body += ['- %s : .claude/skills/%s/SKILL.md' % (n, n) for n in skills]
     body += ['', '## Outils de controle', '', 'Scripts Node dans outils-front/ (accessibilite, apercu, captures, lighthouse, motion-lint...). Lance ceux qui sont utiles sur le resultat avant de terminer.', '']
     body += ['', '## Environnement des outils', 'Avant tout script node de outils-front : export PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright NODE_PATH=' + FRONT + '/node_modules']
-    for name in ('AGENTS.md', 'CLAUDE.md'):
-        with open(os.path.join(d, name), 'w', encoding='utf-8') as f:
-            f.write('\n'.join(body))
-    ex = os.path.join(d, '.git', 'info', 'exclude')
-    with open(ex, 'a', encoding='utf-8') as f:
-        f.write('\n.claude/\noutils-front/\nAGENTS.md\nCLAUDE.md\n')
-    subprocess.run(['chown', '-R', 'orch-exec:mondev-work', d + '/.claude', d + '/outils-front', d + '/AGENTS.md', d + '/CLAUDE.md', ex])
-    subprocess.run(['chmod', '-R', 'g+rX', d + '/.claude', d + '/outils-front', d + '/AGENTS.md', d + '/CLAUDE.md'])
-    return True
+    body = '\n'.join(body)
+    files, directories, skipped = {}, {}, []
+    try:
+        for name in FRONT_PATHS:
+            dest = root / name
+            if os.path.lexists(dest):
+                skipped.append(name)
+                continue
+            if name in ('AGENTS.md', 'CLAUDE.md'):
+                with dest.open('x', encoding='utf-8') as handle:
+                    handle.write(body)
+                prepare_tool(dest, uid, gid)
+                files[name] = tool_signature(dest)
+                continue
+            if name == 'MOTIFS-UI.md':
+                src = source / name
+                if src.is_symlink() or not src.is_file():
+                    skipped.append(name)
+                    continue
+                with src.open('rb') as inp, dest.open('xb') as out:
+                    shutil.copyfileobj(inp, out)
+                try:
+                    dest.chmod(stat.S_IMODE(src.stat().st_mode))
+                    prepare_tool(dest, uid, gid)
+                finally:
+                    files[name] = tool_signature(dest)
+                continue
+            src = source / ('.claude' if name == '.claude' else 'outils')
+            def prepare_dir(p):
+                prepare_tool(p, uid, gid)
+                info = p.lstat()
+                directories[str(p.relative_to(root))] = (info.st_dev, info.st_ino)
+            dest.mkdir()
+            prepare_dir(dest)
+            for directory, dirs, names in os.walk(src, followlinks=False):
+                dirs[:] = [n for n in dirs if not (Path(directory) / n).is_symlink()]
+                target = dest / Path(directory).relative_to(src)
+                for child in dirs:
+                    p = target / child
+                    p.mkdir()
+                    prepare_dir(p)
+                for child in names:
+                    original = Path(directory) / child
+                    if original.is_symlink() or not original.is_file():
+                        continue
+                    p = target / child
+                    with original.open('rb') as inp, p.open('xb') as out:
+                        shutil.copyfileobj(inp, out)
+                    p.chmod(stat.S_IMODE(original.stat().st_mode))
+                    prepare_tool(p, uid, gid)
+                    files[str(p.relative_to(root))] = tool_signature(p)
+    except OSError:
+        cleanup_frontend(d, files, directories)
+        raise
+    return files, directories, skipped
+
+
+def prepare_tool(path, uid, gid):
+    info = path.lstat()
+    os.chown(path, uid, gid, follow_symlinks=False)
+    extra = 0o050 if stat.S_ISDIR(info.st_mode) or info.st_mode & 0o111 else 0o040
+    path.chmod(stat.S_IMODE(info.st_mode) | extra)
+
+
+def tool_signature(path, dir_fd=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    with os.fdopen(fd, 'rb') as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            return None
+        return info.st_dev, info.st_ino, hashlib.file_digest(handle, 'sha256').hexdigest()
+
+
+def tool_parent(root, relative):
+    parts = Path(relative).parts
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(root, flags)
+    try:
+        for name in parts[:-1]:
+            next_fd = os.open(name, flags, dir_fd=fd)
+            os.close(fd)
+            fd = next_fd
+        return fd, parts[-1]
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def cleanup_frontend(root, files, directories):
+    for paths, is_dir in ((files, False), (dict(reversed(list(directories.items()))), True)):
+        for relative, expected in paths.items():
+            try:
+                fd, name = tool_parent(root, relative)
+                try:
+                    info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                    if is_dir:
+                        if stat.S_ISDIR(info.st_mode) and (info.st_dev, info.st_ino) == expected:
+                            os.rmdir(name, dir_fd=fd)
+                    elif stat.S_ISREG(info.st_mode) and tool_signature(name, fd) == expected:
+                        latest = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                        if (latest.st_dev, latest.st_ino, latest.st_mtime_ns) == (info.st_dev, info.st_ino, info.st_mtime_ns):
+                            os.unlink(name, dir_fd=fd)
+                finally:
+                    os.close(fd)
+            except OSError:
+                pass
+
+
+TOOL_EXCLUDE_BLOCK = re.compile(
+    rb'\n# mondev-tools begin ([0-9a-f]{16}) (existing|new)\n'
+    rb'(?:/(?:\.claude|outils-front|AGENTS\.md|CLAUDE\.md|MOTIFS-UI\.md)\n){1,5}'
+    rb'# mondev-tools end \1\n'
+)
+
+
+def rewrite_tool_excludes(d, transform):
+    parent, name = tool_parent(d, '.git/info/exclude')
+    temporary = None
+    try:
+        try:
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        except FileNotFoundError:
+            info, contents = None, b''
+        else:
+            with os.fdopen(fd, 'rb') as handle:
+                info = os.fstat(handle.fileno())
+                if not stat.S_ISREG(info.st_mode):
+                    raise OSError('fichier exclude non regulier')
+                handle.seek(0)
+                contents = handle.read()
+        replacement, result = transform(contents, info is not None)
+        if replacement == contents or (replacement is None and info is None):
+            return result
+        if info is not None and not info.st_mode & stat.S_IWUSR:
+            raise PermissionError('fichier exclude non inscriptible')
+        if replacement is not None:
+            temporary = '.mondev-exclude-' + secrets.token_hex(8)
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                         0o600, dir_fd=parent)
+            with os.fdopen(fd, 'wb') as handle:
+                owner = info if info is not None else os.fstat(parent)
+                os.fchown(fd, owner.st_uid, owner.st_gid)
+                os.fchmod(fd, stat.S_IMODE(info.st_mode) if info is not None else 0o644)
+                handle.write(replacement)
+                handle.flush()
+                os.fsync(fd)
+        try:
+            current = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        except FileNotFoundError:
+            current = None
+        def version(s):
+            return (s.st_dev, s.st_ino, s.st_mode, s.st_size, s.st_mtime_ns, s.st_ctime_ns) if s else None
+        if version(current) != version(info):
+            raise OSError('fichier exclude change pendant la mise a jour')
+        if replacement is None:
+            os.unlink(name, dir_fd=parent)
+        else:
+            os.replace(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
+            temporary = None
+        os.fsync(parent)
+        return result
+    finally:
+        try:
+            if temporary is not None:
+                os.unlink(temporary, dir_fd=parent)
+        finally:
+            os.close(parent)
+
+
+def add_tool_excludes(d, paths):
+    if not paths:
+        return
+    tops = sorted({name.split('/', 1)[0] for name in paths})
+    token = secrets.token_hex(8).encode()
+    def append(contents, exists):
+        origin = b'existing' if exists else b'new'
+        block = (b'\n# mondev-tools begin ' + token + b' ' + origin + b'\n' +
+                 ''.join('/' + name + '\n' for name in tops).encode() +
+                 b'# mondev-tools end ' + token + b'\n')
+        return contents + block, None
+    rewrite_tool_excludes(d, append)
+
+
+def strip_tool_excludes(contents, _):
+    blocks = list(TOOL_EXCLUDE_BLOCK.finditer(contents))
+    kept = TOOL_EXCLUDE_BLOCK.sub(b'', contents)
+    if re.search(rb'(?m)^# mondev-tools (?:begin|end) ', kept):
+        raise ValueError('marqueur temporaire incomplet')
+    if not kept and blocks and blocks[0].group(2) == b'new':
+        return None, len(blocks)
+    return kept, len(blocks)
+
+
+def remove_tool_excludes(d):
+    return rewrite_tool_excludes(d, strip_tool_excludes)
 
 
 FRONT1 = '''## Etape front-end 1 : audit et directions (casquette expert-frontend)
@@ -371,9 +637,865 @@ def ab_check(d):
 PROOF2 = 'test -s variante-a.html && test -s variante-b.html && test -s index.html && test -s sorties/ui/POINT2.md'
 
 
+def frozen_file_for(pid, folder=None):
+    if not isinstance(pid, str) or not re.fullmatch(r'p-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}', pid):
+        return None
+    root = Path(FROZEN_ROOT)
+    folder = root / pid if folder is None else Path(folder)
+    try:
+        info = folder.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return 'invalide'
+    path = folder / 'conformite.test.js'
+    checksum = folder / 'conformite.test.js.sha256'
+    try:
+        for directory in (root.lstat(), info):
+            if not stat.S_ISDIR(directory.st_mode) or directory.st_uid != 0 or directory.st_mode & 0o022:
+                return 'invalide'
+        for entry, limit in ((path, 300000), (checksum, 128)):
+            info = entry.lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
+                    or info.st_mode & 0o022 or info.st_size > limit):
+                return 'invalide'
+        data = readsafe(path, 300001)
+        raw = readsafe(checksum, 129)
+    except OSError:
+        return 'invalide'
+    if data is None or len(data) > 300000 or raw is None or len(raw) > 128:
+        return 'invalide'
+    expected = raw.strip()
+    if not re.fullmatch(rb'[0-9a-fA-F]{64}', expected):
+        return 'invalide'
+    if hashlib.sha256(data).hexdigest().encode('ascii') != expected.lower():
+        return 'invalide'
+    return str(path)
+
+
+
+def current_plan_bytes(pid):
+    plan = Path(PROJ) / pid / 'PLAN.md'
+    if plan.resolve() != plan:
+        raise ValueError('Chemin du plan non conforme.')
+    data = readsafe(plan, (1 << 20) + 1)
+    if data is None or len(data) > 1 << 20:
+        raise ValueError('Plan illisible ou trop grand.')
+    return data
+
+
+def plan_fingerprint(pid):
+    return hashlib.sha256(current_plan_bytes(pid)).hexdigest()
+
+
+def frozen_plan_fingerprint(pid, folder=None):
+    folder = Path(FROZEN_ROOT) / pid if folder is None else Path(folder)
+    manifest = folder / 'manifeste.json'
+    info = manifest.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022 or info.st_nlink != 1:
+        raise ValueError('Manifeste du juge non protégé.')
+    data = readsafe(manifest, 8193)
+    if data is None or len(data) > 8192:
+        raise ValueError('Manifeste du juge illisible.')
+    record = json.loads(data)
+    old = record.get('sha256_plan') if isinstance(record, dict) and record.get('pid') == pid else None
+    if not isinstance(old, str) or not re.fullmatch(r'[a-f0-9]{64}', old):
+        raise ValueError('Empreinte du plan au gel absente.')
+    return old
+
+
+def frozen_for(pid):
+    judge = frozen_file_for(pid)
+    if not judge or judge == 'invalide':
+        return judge
+    try:
+        return judge if frozen_plan_fingerprint(pid) == plan_fingerprint(pid) else 'invalide'
+    except (OSError, ValueError):
+        return 'invalide'
+
+
+def stale_frozen_plan(pid):
+    judge = frozen_file_for(pid)
+    if not judge or judge == 'invalide':
+        return False
+    try:
+        return frozen_plan_fingerprint(pid) != plan_fingerprint(pid)
+    except (OSError, ValueError):
+        return False
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+RENEWAL = 'renouvellement_en_cours'
+
+
+def recover_frozen_renewal(j, p):
+    intent = p[RENEWAL]
+    pid = p.get('id')
+    if not isinstance(pid, str) or not IDRE.fullmatch(pid) or not isinstance(intent, dict):
+        raise ValueError('Marqueur de renouvellement non conforme.')
+    before, after = intent.get('ancien_sha'), intent.get('nouveau_sha')
+    if any(not isinstance(v, str) or not re.fullmatch(r'[a-f0-9]{64}', v) for v in (before, after)) or before == after:
+        raise ValueError('Empreintes de renouvellement non conformes.')
+    if intent.get('source', 'APPROVED') == 'REVISE':
+        if verified_reserves_plan(p, pid) != after:
+            raise ValueError('La revue des réserves ne correspond plus au plan à renouveler.')
+    elif (intent.get('source', 'APPROVED') != 'APPROVED' or p.get('verdict') != 'APPROVED'
+          or not p.get('approval') or plan_fingerprint(pid) != after):
+        raise ValueError('La revue ne correspond plus au plan à renouveler.')
+    root = Path(FROZEN_ROOT)
+    archive = root / f'.archive-{pid}-{before}-{after}'
+    archive.mkdir(mode=0o700, exist_ok=True)
+    info = archive.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o700:
+        raise ValueError('Dossier d’archive non conforme.')
+    sync_directory(root)
+    active, saved = root / pid, archive / 'gel'
+    if os.path.lexists(active):
+        if os.path.lexists(saved) or frozen_file_for(pid) in (None, 'invalide') or frozen_plan_fingerprint(pid) != before:
+            raise ValueError('Gel actif en conflit avec l’intention.')
+        active.rename(saved)
+    elif not os.path.lexists(saved):
+        raise ValueError('Gel à renouveler introuvable.')
+    if frozen_file_for(pid, saved) in (None, 'invalide') or frozen_plan_fingerprint(pid, saved) != before:
+        raise ValueError('Intégrité du gel archivé non vérifiée.')
+    sync_directory(archive)
+    sync_directory(root)
+    p['tentatives_testeur'] = 0
+    p['tours_construction'] = 0
+    if intent.get('source') == 'REVISE' and p.get('etat') == 'construction_echec':
+        p['etat'] = 'revue_terminee'
+    save(j, durable=True)
+    p.pop(RENEWAL)
+    try:
+        save(j, durable=True)
+    except OSError:
+        p[RENEWAL] = intent
+        raise
+
+
+def recover_frozen_renewals(j):
+    blocked = set()
+    for p in j['projets']:
+        if RENEWAL not in p:
+            continue
+        try:
+            recover_frozen_renewal(j, p)
+        except (OSError, ValueError, KeyError, ResolutionError, subprocess.SubprocessError):
+            pid = p.get('id')
+            if isinstance(pid, str):
+                blocked.add(pid)
+    return blocked
+
+
+def archive_changed_judge(j, p, pid, reviewed_plan):
+    if p.get('verdict') != 'APPROVED' or not p.get('approval'):
+        return
+    judge = frozen_file_for(pid)
+    if judge is None:
+        return
+    if judge == 'invalide':
+        raise ValueError('Intégrité du juge non vérifiée.')
+    current = plan_fingerprint(pid)
+    if reviewed_plan != current:
+        raise ValueError('Revue décalée du plan courant.')
+    begin_frozen_renewal(j, p, pid, current, 'APPROVED')
+
+
+def begin_frozen_renewal(j, p, pid, current, source):
+    previous = frozen_plan_fingerprint(pid)
+    if previous == current:
+        return
+    p[RENEWAL] = {'ancien_sha': previous, 'nouveau_sha': current}
+    if source == 'REVISE':
+        p[RENEWAL]['source'] = source
+    save(j, durable=True)
+    recover_frozen_renewal(j, p)
+
+
+def atelier_proofs(project, pid, mode):
+    try:
+        frozen = frozen_for(pid) if mode != 'checkpoint' else None
+        if frozen == 'invalide':
+            return 'unavailable', None, []
+        extra = ['--frozen', frozen] if frozen else []
+        run = as_orch('/usr/bin/python3', '-B', PROOF_BANK, project,
+                      os.path.join(ART, pid + '-proofs'), mode, *extra,
+                      timeout=330 if frozen else 180)
+        if run.returncode:
+            return 'unavailable', None, []
+        result = json.loads(run.stdout)
+        status, report, failed = result['status'], result['report'], result['failed']
+        if (status not in ('passed', 'failed', 'unavailable') or
+                not isinstance(report, str) or not isinstance(failed, list) or
+                any(not isinstance(name, str) or name not in PROOF_NAMES for name in failed) or
+                (status == 'failed' and not failed)):
+            return 'unavailable', None, []
+        return status, report, failed
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return 'unavailable', None, []
+
+
+def checkpoint_retry(project, pid):
+    lists = (
+        ('diff', '--name-only', '-z', '--no-renames'),
+        ('diff', '--cached', '--name-only', '-z', '--no-renames', 'HEAD'),
+        ('ls-files', '--others', '--exclude-standard', '-z'),
+    )
+    paths, to_stage = set(), set()
+    for args in lists:
+        result = as_orch('git', '-C', project, *args)
+        if result.returncode:
+            return 'Impossible de lire les modifications du point de reprise.'
+        names = {name for name in result.stdout.split('\0') if name}
+        if args[0] == 'ls-files' and any(
+                {'node_modules', 'dist', 'build', '.cache'}.intersection(Path(name).parts[:-1])
+                for name in names):
+            return 'Point de reprise refuse : dossier genere non ignore par Git.'
+        paths.update(names)
+        if '--cached' not in args:
+            to_stage.update(names)
+    if not paths:
+        return None
+    if len(paths) > 2000:
+        return 'Point de reprise refuse : plus de 2 000 chemins a valider.'
+    size = 0
+    for name in paths:
+        try:
+            info = (Path(project) / name).lstat()
+        except FileNotFoundError:
+            continue
+        if not (stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)):
+            return 'Point de reprise refuse : type de chemin non pris en charge.'
+        size += info.st_size
+        if size > 20 * (1 << 20):
+            return 'Point de reprise refuse : taille superieure a 20 Mio.'
+    outcome, _, _ = atelier_proofs(project, pid, 'checkpoint')
+    if outcome != 'passed':
+        return 'Point de reprise refuse : controle des secrets non valide.'
+    if to_stage:
+        staged = as_orch('git', '--literal-pathspecs', '-C', project, 'add', '-A',
+                         '--pathspec-from-file=-', '--pathspec-file-nul',
+                         input='\0'.join(sorted(to_stage)) + '\0')
+        if staged.returncode:
+            return 'Impossible de preparer le commit du point de reprise.'
+    commit = as_orch('git', '-C', project, '-c', 'user.name=orch-exec',
+                     '-c', 'user.email=orch-exec@localhost', 'commit', '-qm',
+                     'Point de reprise : construction en echec')
+    if commit.returncode:
+        return 'Impossible de creer le commit du point de reprise.'
+    return None
+
+
+def build_provider(p, pid):
+    if verdict_up(p).startswith('APPROVE'):
+        try:
+            verify_approval(p, pid)
+        except (OSError, ValueError, KeyError) as exc:
+            reason = str(exc) if isinstance(exc, ValueError) else 'preuve inaccessible ou lien refuse'
+            p.update(etat='plan_pret', message='Approbation refusee : ' + reason + '. Lance une nouvelle revue.')
+            return
+    bld, explicit = builder_for(p)
+    reviewed = p.get('reviewed_builder')
+    if (explicit or reviewed) and reviewed != bld:
+        p.update(etat='plan_pret',
+                 message='Le constructeur a change ou la revue manque. Lance une nouvelle revue.')
+        return
+    if not os.path.exists(FLAG):
+        p.update(message='Appels modele desactives: en attente de ton feu vert.')
+        return
+    g = subprocess.run([GATE, bld], capture_output=True, text=True)
+    if g.returncode:
+        message = ('Credit epuise pour %s: construction en pause.' % NAMES[bld]
+                   if g.returncode == 75 else 'Controle du credit indisponible.')
+        p.update(message=message)
+        return
+    return bld
+
+
+def build_git_identity(project):
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    file_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+
+    def file_hash(parent, name):
+        fd = os.open(name, file_flags, dir_fd=parent)
+        with os.fdopen(fd, 'rb') as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                raise OSError('Métadonnée Git non régulière.')
+            return hashlib.file_digest(f, 'sha256').hexdigest()
+
+    git = os.open(Path(project) / '.git', directory_flags)
+    try:
+        info = os.fstat(git)
+        hooks = os.open('hooks', directory_flags, dir_fd=git)
+        try:
+            return (
+                info.st_dev, info.st_ino, info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode),
+                file_hash(git, 'config'), file_hash(git, 'HEAD'),
+                tuple((name, file_hash(hooks, name)) for name in sorted(os.listdir(hooks))),
+            )
+        finally:
+            os.close(hooks)
+    finally:
+        os.close(git)
+
+
+def same_build_git(project, expected):
+    try:
+        return build_git_identity(project) == expected
+    except OSError:
+        return False
+
+
+def bilan_paths_safe(project):
+    sorties = Path(project) / 'sorties'
+    try:
+        mode = sorties.lstat().st_mode
+    except FileNotFoundError:
+        return True
+    if not stat.S_ISDIR(mode):
+        return False
+    try:
+        return not stat.S_ISLNK((sorties / 'serveur-tests.json').lstat().st_mode)
+    except FileNotFoundError:
+        return True
+
+
+def commit_build(d, name):
+    if as_orch('git', '-C', d, 'add', '-A').returncode:
+        return 'git add'
+    rc = as_orch('git', '-C', d, 'diff', '--cached', '--quiet').returncode
+    if rc == 0:
+        return None
+    if rc != 1:
+        return 'git diff'
+    if as_orch('git', '-C', d, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Construction par %s' % name).returncode:
+        return 'git commit'
+    return None
+
+
+ACTIVITY_STEPS = {
+    'testeur': ('Préparation des tests indépendants', 780),
+    'construction': ('Construction de la solution', 240),
+    'verification': ('Vérification des preuves', 15),
+    'correction': ('Correction de la solution', 180),
+}
+RENEWAL_BLOCKED_MESSAGE = 'Renouvellement du gel bloqué. Faites vérifier le plan et le gel avant de relancer.'
+
+
+def start_activity(p, step, number, total, round_number):
+    label, expected = ACTIVITY_STEPS[step]
+    p['activite'] = {'etape': step, 'nom_etape': label, 'numero': number, 'sur': total,
+                    'tour': round_number, 'tours_max': 3, 'depuis': iso(),
+                    'attendu_secondes': expected}
+
+
+def clear_abandoned_activities(j):
+    changed = False
+    for p in j['projets']:
+        if not isinstance(p, dict) or 'activite' not in p:
+            continue
+        p.pop('activite')
+        if p.get('etat') in ('revue_terminee', 'construction_en_cours'):
+            p.update(etat='construction_echec', statut='failed', fin=iso(),
+                     message='Travail interrompu avant la fin. Vérifiez le dernier état avant de relancer.')
+        changed = True
+    return changed
+
+
+def record_blocked_renewals(j, blocked):
+    changed = False
+    for p in j['projets']:
+        if not isinstance(p, dict) or not isinstance(p.get('id'), str) or p['id'] not in blocked:
+            continue
+        if p.get('etat') == 'construit' and p.get('statut') == 'completed':
+            refusal = p.get('dernier_refus')
+            if not isinstance(refusal, dict) or refusal.get('motif') != RENEWAL_BLOCKED_MESSAGE:
+                p['dernier_refus'] = {'date': iso(), 'motif': RENEWAL_BLOCKED_MESSAGE}
+                changed = True
+        elif p.get('message') != RENEWAL_BLOCKED_MESSAGE:
+            p['message'] = RENEWAL_BLOCKED_MESSAGE
+            changed = True
+    return changed
+
+
+def ensure_frozen(p, pid, mode, j=None):
+    if not os.path.exists(TESTEUR_FLAG) or mode not in TESTEUR_MODES:
+        return None
+    fz = frozen_for(pid)
+    if fz == 'invalide':
+        return 'Tests indépendants invalides (dossier figé non conforme).'
+    if fz:
+        return None
+    if not (
+        p.get('etat') == 'revue_terminee'
+        and (
+            (verdict_up(p) == 'APPROVED' and p.get('approval'))
+            or (isinstance(p.get('remarques'), list) and len(p['remarques']) > 0
+                and accepted_reserves(p))
+        )
+    ):
+        return None
+    attempts = p.get('tentatives_testeur', 0)
+    if attempts >= TESTEUR_MAX:
+        return 'Testeur indépendant en échec répété : décision requise.'
+    p['tentatives_testeur'] = attempts + 1
+    p['message'] = 'Tests indépendants en préparation (quelques minutes)…'
+    if j is not None:
+        start_activity(p, 'testeur', 1, 3, min(3, p.get('tours_construction', 0) + 1))
+        save(j)
+    try:
+        result = subprocess.run([TESTEUR_BIN, pid], timeout=TESTEUR_DELAI,
+                                stdin=subprocess.DEVNULL, capture_output=True,
+                                env={'PATH': '/usr/local/bin:/usr/bin:/bin', 'LANG': 'C.UTF-8'})
+    except subprocess.TimeoutExpired:
+        return 'Tests indépendants : délai dépassé.'
+    code = result.returncode
+    if code == 0:
+        fz = frozen_for(pid)
+        if fz and fz != 'invalide':
+            return None
+        return 'Tests indépendants introuvables après le gel.'
+    if code == 75:
+        p['tentatives_testeur'] -= 1
+        return 'Pause : crédit Claude épuisé pour les tests indépendants, réessayez plus tard.'
+    return {
+        2: 'Tests indépendants refusés : projet non éligible.',
+        3: 'Réponse du testeur indépendant inutilisable.',
+        4: 'Gel des tests indépendants refusé.',
+        5: 'Testeur indépendant : délai du modèle dépassé.',
+    }.get(code, 'Testeur indépendant en erreur (code %s).' % code)
+
+
+MAX_BUILD_ROUNDS = 3
+RETRYABLE_PROOFS = {'tests', 'frozen'}
+FEEDBACK_LIMIT = 2048
+FEEDBACK_CONTROLS = frozenset(PROOF_NAMES)
+TAP_COUNTS = ('tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo')
+CONTRACT_ID = re.compile(r'(?<![\w-])[A-Z]+-[0-9]{2,3}(?![\w-])')
+
+
+def read_proof_checks(pid, report):
+    path = Path(report) if report else None
+    family = Path(ART) / (pid + '-proofs')
+    if not (path and path.is_absolute() and path.name == 'report.json' and path.parent.parent == family):
+        return []
+    try:
+        r = as_orch('/usr/bin/head', '-c', '65537', '--', str(path), timeout=5)
+        if r.returncode or len(r.stdout.encode('utf-8')) > 65536:
+            return []
+        records = json.loads(r.stdout).get('checks', [])
+        return records[:24] if isinstance(records, list) else []
+    except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError):
+        return []
+
+
+def contract_ids_for(pid):
+    try:
+        return set(CONTRACT_ID.findall(current_plan_bytes(pid).decode('utf-8')))
+    except (OSError, ValueError):
+        return set()
+
+
+def proof_details(name, reason):
+    if not isinstance(reason, str) or len(reason) > 8192:
+        return {}, []
+    try:
+        if name == 'frozen':
+            value = json.loads(reason)
+            if not isinstance(value, dict):
+                return {}, []
+            counts, titles = value.get('compteurs', {}), value.get('echecs', [])
+        elif name == 'tests':
+            match = re.fullmatch(r"(?:code=-?\d+; compteurs=)?(\{[\w\s':,]*\})", reason)
+            counts, titles = (ast.literal_eval(match[1]) if match else {}), []
+        else:
+            match = re.fullmatch(r"(\d{1,6}) fichiers texte; (zero alerte|alertes sans valeurs: .+)", reason)
+            if not match:
+                return {}, []
+            alerts = 0 if match[2] == 'zero alerte' else sum(
+                int(x) for x in re.findall(r'/[a-z]+=(\d{1,6})(?=;|$)', match[2]))
+            return {'fichiers': int(match[1]), 'alertes': alerts}, []
+    except (ValueError, SyntaxError, TypeError, RecursionError):
+        return {}, []
+    safe = {k: counts[k] for k in TAP_COUNTS
+            if isinstance(counts, dict) and type(counts.get(k)) is int and 0 <= counts[k] <= 100000}
+    return safe, titles[:8] if isinstance(titles, list) else []
+
+
+def proof_summary(pid, report):
+    result = []
+    scopes = contract_ids_for(pid)
+    seen = set()
+    for entry in read_proof_checks(pid, report):
+        if not isinstance(entry, dict):
+            continue
+        name, status = entry.get('name'), entry.get('status')
+        if name not in ('tests', 'frozen', 'secrets') or name in seen or status not in ('pass', 'warning', 'fail', 'error'):
+            continue
+        seen.add(name)
+        counters, titles = proof_details(name, entry.get('reason'))
+        item = {'controle': name, 'statut': status, 'compteurs': counters}
+        if status in ('fail', 'error'):
+            refs = [m for title in titles if isinstance(title, str)
+                    for m in CONTRACT_ID.findall(title) if m in scopes]
+            if refs:
+                item['references'] = list(dict.fromkeys(refs))[:8]
+        result.append(item)
+    return result
+
+
+def frozen_detail(reason, plan_ids):
+    if reason == 'delai depasse':
+        return {'motif': 'delai', 'compteurs_partiels': True, 'tests_en_echec': [], 'en_cours': []}
+    try:
+        value = json.loads(reason) if isinstance(reason, str) and len(reason.encode('utf-8')) <= 16384 else None
+    except (ValueError, RecursionError):
+        return {}
+    if not isinstance(value, dict) or value.get('motif') not in ('delai', 'delai_superviseur', 'resultats',
+                'demarrage_sans_evenement', 'sortie_tronquee', 'sortie_incomplete'):
+        return {}
+    detail = {'motif': value['motif'], 'compteurs_partiels': value.get('compteurs_partiels') is True}
+    for source, output, limit in (('diagnostics', 'tests_en_echec', 20), ('en_cours', 'en_cours', 3)):
+        collection = value.get(source, [])
+        detail[output] = []
+        if not isinstance(collection, list):
+            continue
+        for row in collection[:limit]:
+            if not isinstance(row, dict) or type(row.get('ligne')) is not int or not 1 <= row['ligne'] <= 300000:
+                continue
+            label = row.get('nom')
+            reduced = label if isinstance(label, str) else ''
+            for permitted in ('/api/v1/tableau-de-bord', '/api/v1/taches', '/sante',
+                              '<valeur masquée>'):
+                reduced = reduced.replace(permitted, '')
+            safe = bool(re.fullmatch(r'[\w :(),.!?;\-’«»]{0,160}', reduced)
+                        and isinstance(label, str) and 0 < len(label) <= 160
+                        and not re.search(r'\w{20,}', reduced))
+            name = {'nom': label if safe else f"Test ligne {row['ligne']}", 'ligne': row['ligne'],
+                    'exigence': row.get('exigence') if isinstance(row.get('exigence'), str)
+                    and row['exigence'] in plan_ids else None}
+            if source == 'diagnostics':
+                nature = row.get('nature')
+                name['nature'] = nature if nature in (
+                    'assertion', 'annulation', 'delai_demarrage') else 'execution'
+                for key in ('attendu','obtenu'):
+                    datum = row.get(key)
+                    name[key] = (datum if type(datum) is bool or
+                                 type(datum) is int and datum in (200,201,400,401,404,405,408,413)
+                                 or nature == 'delai_demarrage' and datum in (
+                                     'GET /sante joignable', 'serveur injoignable après 10 s')
+                                 else None)
+            detail[output].append(name)
+    return detail
+
+
+def encode_feedback(payload):
+    def encode():
+        return json.dumps(payload, ensure_ascii=False, separators=(',', ':')) + '\n'
+    text = encode()
+    if len(text.encode('utf-8')) <= FEEDBACK_LIMIT:
+        return text
+    for record in payload['resultats']:
+        rows = record.get('tests_en_echec', [])
+        if len(rows) < 2 or any(row.get('nature') != 'delai_demarrage' for row in rows):
+            continue
+        keys = ('nature', 'attendu', 'obtenu')
+        common = {key: rows[0][key] for key in keys}
+        if all(all(row.get(key) == common[key] for key in keys) for row in rows):
+            record['diagnostic_commun'] = common
+            for row in rows:
+                for key in keys:
+                    del row[key]
+                if row.get('exigence') and row['nom'].startswith(row['exigence'] + ' :'):
+                    del row['exigence']
+    text = encode()
+    if len(text.encode('utf-8')) <= FEEDBACK_LIMIT:
+        return text
+    payload['tronque'] = True
+    for record in reversed(payload['resultats']):
+        while record.get('tests_en_echec') and len(encode().encode('utf-8')) > FEEDBACK_LIMIT:
+            record['tests_en_echec'].pop()
+    text = encode()
+    if len(text.encode('utf-8')) > FEEDBACK_LIMIT:
+        return json.dumps({'controles_en_echec': payload['controles_en_echec'], 'tronque': True}) + '\n'
+    return text
+
+
+NO_CHANGE_REASONS = {
+    'contrat_deja_respecte': 'Contrat déjà respecté selon le constructeur.',
+    'preuve_inexploitable': 'Le constructeur signale un diagnostic inexploitable.',
+    'verification_non_autorisee': 'Le constructeur signale une vérification non autorisée.',
+}
+
+
+def no_change_reason(stdout):
+    if not isinstance(stdout, str):
+        return None
+    suffix = stdout[-262144:].rstrip()
+    start = suffix.rfind('\n{\n')
+    if start >= 0:
+        suffix = suffix[start + 1:]
+    try:
+        result = json.loads(suffix)
+    except (ValueError, RecursionError):
+        return None
+    reply = result.get('response') if isinstance(result, dict) else None
+    if not isinstance(reply, str):
+        return None
+    found = set(re.findall(r'(?m)^MONDEV_RAISON_SANS_CHANGEMENT=([a-z_]{1,40})[ \t]*$', reply))
+    return next(iter(found)) if len(found) == 1 and found <= NO_CHANGE_REASONS.keys() else None
+
+
+def record_unchanged_correction(project, previous, reason):
+    for key in ('preuves', 'bilan'):
+        if key in previous:
+            project[key] = previous[key]
+    message = 'La correction a répondu sans modifier de fichier.'
+    if reason in NO_CHANGE_REASONS:
+        message += ' ' + NO_CHANGE_REASONS[reason]
+    project.update(etat='construction_echec', statut='failed', fin=iso(),
+                   diagnostic_echec='correction_sans_changement', message=message,
+                   tours_construction=project.get('tours_construction', 0) + 1)
+
+
+def proof_failure_message(pid, status, report, failed):
+    if status != 'failed':
+        return 'banc_indisponible', 'Le banc de preuves n’a pas produit de résultat valide.', False
+    if 'secrets' in failed:
+        return 'secrets_detectes', 'Le contrôle des secrets a échoué. Détails masqués.', False
+    if 'frozen' in failed:
+        plan_ids = contract_ids_for(pid)
+        reason = next((x.get('reason') for x in read_proof_checks(pid, report)
+                       if isinstance(x, dict) and x.get('name') == 'frozen'), None)
+        detail = frozen_detail(reason, plan_ids)
+        if detail.get('motif') in ('delai', 'delai_superviseur'):
+            active = next(iter(detail['en_cours']), None)
+            if active:
+                where = f" Dernier test observé en cours : {active['nom']}."
+                return 'preuves_delai', 'Le juge figé a dépassé son délai.' + where, True
+            return ('preuves_delai_identite_absente',
+                    'Le juge figé a dépassé son délai. Aucun test en cours identifiable.',
+                    bool(detail['tests_en_echec']) or 'tests' in failed)
+        if detail.get('motif') in ('demarrage_sans_evenement', 'sortie_tronquee', 'sortie_incomplete'):
+            return ('preuves_rapport_incomplet',
+                    'Le rapport du juge figé est incomplet. Consultez le bilan.',
+                    bool(detail['tests_en_echec']) or 'tests' in failed)
+        return 'preuves_figees_echec', 'Les tests indépendants ont échoué. Consultez le bilan.', True
+    return 'preuves_projet_echec', 'Contrôles en échec : ' + ', '.join(failed) + '.', True
+
+
+def feedback_text(pid, report, failed):
+    controls = sorted(set(failed) & FEEDBACK_CONTROLS)
+    payload = {'controles_en_echec': controls, 'resultats': []}
+    plan_ids = contract_ids_for(pid)
+    for entry in read_proof_checks(pid, report):
+        if not isinstance(entry, dict):
+            continue
+        control = entry.get('name')
+        if control not in ('tests', 'frozen') or control not in controls or entry.get('status') != 'fail':
+            continue
+        counters, titles = proof_details(control, entry.get('reason'))
+        result = {'controle': control, 'compteurs': counters, 'tests_en_echec': [
+            {'ordre': i, 'titre': next((ref for ref in CONTRACT_ID.findall(title)
+                                      if ref in plan_ids), '[MASQUÉ]')}
+            for i, title in enumerate(titles, 1) if isinstance(title, str)
+        ]}
+        if control == 'frozen':
+            extra = frozen_detail(entry.get('reason'), plan_ids)
+            if extra:
+                result.update(extra)
+        payload['resultats'].append(result)
+    payload['si_aucun_changement'] = (
+        'Ajouter une ligne MONDEV_RAISON_SANS_CHANGEMENT= suivie de '
+        'contrat_deja_respecte, preuve_inexploitable ou verification_non_autorisee.')
+    return encode_feedback(payload)
+
+
+def project_test_fingerprint(project):
+    r = as_orch('git', '-C', project, 'ls-files', '--cached', '--others', '--exclude-standard', '-z')
+    if r.returncode:
+        raise ValueError('Inventaire des tests indisponible.')
+    base = Path(project)
+    proof = {}
+    total = 0
+    for key in sorted(set(r.stdout.split('\0')) - {''}):
+        rel = Path(key)
+        if not ({'test', 'tests', '__tests__'}.intersection(rel.parts[:-1])
+                or re.search(r'\.(?:test|spec)\.', rel.name)):
+            continue
+        path = base / rel
+        if rel.is_absolute() or '..' in rel.parts or path.resolve() != path:
+            raise ValueError('Chemin de test non conforme.')
+        if not path.exists():
+            continue
+        data = readsafe(path, (1 << 20) + 1)
+        if data is None or len(data) > 1 << 20:
+            raise ValueError('Fichier de test illisible ou trop grand.')
+        total += len(data)
+        if total > 10 << 20 or len(proof) >= 512:
+            raise ValueError('Inventaire de tests trop grand.')
+        proof[key] = hashlib.sha256(data).hexdigest()
+    return proof
+
+
+def frozen_snapshot(pid):
+    judge = frozen_for(pid)
+    if judge is None:
+        return None
+    if judge == 'invalide':
+        raise ValueError('Gel invalide.')
+    data = readsafe(Path(judge), 300001)
+    if data is None or len(data) > 300000:
+        raise ValueError('Juge devenu illisible.')
+    return hashlib.sha256(data).hexdigest()
+
+
+BUILD_DEFAULT_SECONDS = 3600
+CORRECTION_RESERVE_SECONDS = 780
+CORRECTION_MIN_SECONDS = 180
+monotonic_now = time.monotonic
+STALE_PLAN_MESSAGE = 'Plan modifié depuis le gel : construction arrêtée. Faites relire le plan avant de relancer.'
+
+
+def service_deadline():
+    try:
+        props = subprocess.run(['/usr/bin/busctl', '--system', 'get-property',
+                                'org.freedesktop.systemd1', '/org/freedesktop/systemd1/unit/mondev_2dturn_2eservice',
+                                'org.freedesktop.systemd1.Service', 'TimeoutStartUSec',
+                                'ExecMainStartTimestampMonotonic', 'MainPID'],
+                               capture_output=True, text=True, timeout=3)
+        fields = [row.split() for row in props.stdout.splitlines()]
+        if props.returncode or len(fields) != 3 or any(
+                len(pair) != 2 or pair[0] != kind or not pair[1].isascii() or not pair[1].isdigit()
+                for pair, kind in zip(fields, ('t', 't', 'u'))):
+            return None
+        limit, started, main_pid = (int(pair[1]) for pair in fields)
+        if (main_pid != os.getpid() or not 0 < limit < 2**64 - 1
+                or not 0 < started <= int(monotonic_now() * 1_000_000)):
+            return None
+        return (started + limit) / 1_000_000
+    except (OSError, ValueError, TypeError, OverflowError, subprocess.SubprocessError):
+        return None
+
+def default_build_timeout(p):
+    return int(p.get('delai') or BUILD_DEFAULT_SECONDS)
+
+
+def correction_timeout(p, deadline):
+    if deadline is None:
+        return None
+    available = int(deadline - monotonic_now() - CORRECTION_RESERVE_SECONDS)
+    limit = min(default_build_timeout(p), available)
+    return limit if limit >= CORRECTION_MIN_SECONDS else None
+
+
+BUILD_LIMIT_MESSAGE = (
+    'Limite de trois constructions atteinte.'
+)
+
+
+def exhausted_budget(p):
+    cause = p.get('message') or 'Les preuves ont échoué.'
+    if len(cause) > 80:
+        cause = cause[:79].rstrip() + '…'
+    p.update(etat='construction_echec', statut='failed', fin=iso(),
+             message=f'{cause} Budget de temps épuisé ({p.get("tours_construction", 0)} tour(s)).')
+
+
 def do_build(j, pid, stage=None):
+    try:
+        run_build_rounds(j, pid, stage)
+    except BaseException:
+        p = find(j, pid)
+        if p and p.get('activite'):
+            p.update(etat='construction_echec', statut='failed', fin=iso(),
+                     message='Travail interrompu. Vérifiez le dernier état avant de relancer.')
+        raise
+    finally:
+        p = find(j, pid)
+        if p and p.pop('activite', None) is not None:
+            save(j)
+
+
+def run_build_rounds(j, pid, stage=None):
+    failure = build_once(j, pid, stage)
     p = find(j, pid)
-    if not p or (stage is None and (p.get('etat') not in ('revue_terminee', 'construction_echec') or not build_ok(p))):
+    if failure is None or not p or stage is not None or p.get('mode_eff') != 'code':
+        return
+    deadline = None
+    while failure is not None:
+        report, failed, expected_judge = failure
+        # Existing checkpoints reject secrets. Retain that gate and stop honestly.
+        if 'secrets' in failed or not RETRYABLE_PROOFS.intersection(failed):
+            return
+        if p.get('tours_construction', 0) >= MAX_BUILD_ROUNDS:
+            cause = p['message']
+            if len(cause) > 110:
+                cause = cause[:109].rstrip() + '…'
+            p['message'] = f'{cause} {BUILD_LIMIT_MESSAGE}'
+            return
+        if not os.path.exists(FLAG):
+            return
+        try:
+            if deadline is None:
+                deadline = service_deadline()
+            if deadline is None:
+                p['message'] = 'Budget systemd non vérifiable : correction automatique arrêtée.'
+                return
+            if correction_timeout(p, deadline) is None:
+                exhausted_budget(p)
+                return
+            with correction_feedback(pid, report, failed) as file:
+                failure = build_once(j, pid, feedback=file, expected_judge=expected_judge, deadline=deadline)
+        except (OSError, KeyError, ValueError, subprocess.SubprocessError):
+            p['message'] = 'Budget ou retour des preuves indisponible : correction automatique arrêtée.'
+            return
+
+
+@contextmanager
+def correction_feedback(pid, report, failed):
+    group = grp.getgrnam('orch-exec').gr_gid
+    with tempfile.TemporaryDirectory(prefix='mondev-feedback-') as temp:
+        os.chown(temp, 0, group)
+        os.chmod(temp, 0o750)
+        file = Path(temp) / 'retour.json'
+        fd = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640)
+        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            os.fchown(stream.fileno(), 0, group)
+            os.fchmod(stream.fileno(), 0o640)
+            stream.write(feedback_text(pid, report, failed))
+        yield file
+
+
+def build_changes(project, base):
+    git = ('git', '-C', project, '-c', 'core.quotePath=true')
+    tracked = as_orch(*git, 'diff', '--name-status', '--no-renames', base, '--')
+    untracked = as_orch(*git, 'ls-files', '--others', '--exclude-standard', '--')
+    if tracked.returncode or untracked.returncode:
+        raise OSError('Etat des fichiers de construction illisible.')
+    pending = set(untracked.stdout.splitlines())
+    changes = [line.split('\t', 1) for line in tracked.stdout.splitlines()]
+    present = pending | {path for code, path in changes if code != 'D'}
+    return len(present), bool(changes or pending)
+
+
+def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=None):
+    p = find(j, pid)
+    if not p or (stage is None and ((p.get('etat') not in ('revue_terminee', 'construction_echec') and not (p.get('etat') == 'construit' and p.get('phase') in ('front2', 'complet') and p.get('variante'))) or not build_ok(p))):
+        if p:
+            motive = ('Construction complete impossible pour le moment : la revue du plan demande des corrections (verdict '
+                      + str(p.get('verdict')) + '). Il faut les appliquer puis relancer la revue.')
+            if p.get('etat') == 'construit' and p.get('statut') == 'completed':
+                p['dernier_refus'] = {'date': iso(), 'motif': motive}
+            else:
+                p['message'] = motive
         return
     if stage in (1, 2) and p.get('mode_eff') == 'code':
         p.update(message="Mode Code : pas d'etape design pour ce projet.")
@@ -386,20 +1508,93 @@ def do_build(j, pid, stage=None):
         return
     if stage == 2 and p.get('phase') not in ('front1_choisi', 'front2'):
         return
+    renewable_plan = None
+    if stage is None and stale_frozen_plan(pid):
+        if feedback is None and os.path.exists(FLAG):
+            try:
+                renewable_plan = verified_reserves_plan(p, pid)
+            except (OSError, ValueError, ResolutionError, subprocess.SubprocessError):
+                pass
+        if renewable_plan is None:
+            p.update(etat='construction_echec', statut='failed', fin=iso(), message=STALE_PLAN_MESSAGE)
+            return
+    if stage is None and renewable_plan is None and p.get('tours_construction', 0) >= MAX_BUILD_ROUNDS:
+        motive = BUILD_LIMIT_MESSAGE
+        if p.get('etat') == 'construit' and p.get('statut') == 'completed':
+            p['dernier_refus'] = {'date': iso(), 'motif': motive}
+        else:
+            p['message'] = motive
+        return
+    bld = build_provider(p, pid)
+    if bld is None:
+        return
+    if renewable_plan is not None:
+        try:
+            if verified_reserves_plan(p, pid) != renewable_plan:
+                raise ValueError('Plan des réserves modifié avant le renouvellement.')
+            begin_frozen_renewal(j, p, pid, renewable_plan, 'REVISE')
+        except (OSError, ValueError, ResolutionError, subprocess.SubprocessError):
+            p.update(etat='construction_echec', statut='failed', fin=iso(), message=STALE_PLAN_MESSAGE)
+            return
+    d = os.path.join(PROJ, pid)
     if stage is None:
+        try:
+            git_identity = build_git_identity(d)
+        except OSError:
+            p.update(etat='construction_echec', statut='failed', fin=iso(),
+                     message='Impossible de relever l’identité de .git : construction arrêtée.')
+            return
+        if feedback is None:
+            err = ensure_frozen(p, pid, p.get('mode_eff') or 'code', j)
+            if err:
+                p.update(message=err)
+                return
+        else:
+            try:
+                current_judge = frozen_snapshot(pid)
+            except (OSError, ValueError):
+                current_judge = 'invalide'
+            if current_judge != expected_judge:
+                p['message'] = 'Le gel ou le plan a changé : correction automatique arrêtée.'
+                return
+    try:
+        recovered = remove_tool_excludes(d)
+    except (OSError, ValueError):
+        p.update(etat='construction_echec', message='Impossible de retirer les exclusions temporaires orphelines.')
+        return
+    notice = ' Exclusions temporaires orphelines retirees.' if recovered else ''
+    previous_activity = p.get('activite') or {}
+    parts = 1 if stage is not None else (3 if previous_activity.get('sur') == 3 else 2)
+    tour = min(3, p.get('tours_construction', 0) + 1)
+    if feedback is not None:
+        start_activity(p, 'correction', parts - 1, parts, tour)
+        save(j)
+    if stage is None and p.get('etat') == 'construction_echec':
+        try:
+            error = checkpoint_retry(d, pid)
+        except (OSError, UnicodeError, subprocess.SubprocessError):
+            error = 'Impossible de preparer le point de reprise.'
+        if error:
+            p.update(message=error + notice)
+            return
+    if stage is None and feedback is None and not (p.get('mode_eff') == 'code' and accepted_reserves(p)):
         add_standard(p)
         add_advice(p)
-    if not os.path.exists(FLAG):
-        p.update(message='Appels modele desactives: en attente de ton feu vert.')
-        return
-    bld = p.get('builder') if p.get('builder') in ('claude', 'codex') else 'claude'
-    g = subprocess.run([GATE, bld], capture_output=True, text=True)
-    if g.returncode == 75:
-        p.update(message='Credit epuise pour %s: construction en pause.' % NAMES[bld])
-        return
-    p.update(etat='construction_en_cours', message='Construction en cours (un seul tour de %s).' % NAMES[bld], debut=iso())
+    if feedback is not None:
+        try:
+            tests_before = project_test_fingerprint(d)
+        except (OSError, ValueError):
+            p['message'] = 'Les tests existants ne peuvent pas être vérifiés avant la correction.'
+            return
+        previous_state = dict(p)
+    p.update(etat='construction_en_cours', message=('Construction en cours (un seul tour de %s).' % NAMES[bld]) + notice, debut=iso())
+    if feedback is None:
+        start_activity(p, 'construction', max(1, parts - 1), parts, tour)
+    if stage is None:
+        p.pop('preuves', None)
+        p.pop('bilan', None)
+        p.pop('diagnostic_echec', None)
     save(j)
-    d = os.path.join(PROJ, pid)
     out = os.path.join(ART, pid + '-build')
     subprocess.run(['chgrp', 'mondev-work', d])
     if stage == 0:
@@ -408,40 +1603,136 @@ def do_build(j, pid, stage=None):
     if stage in (1, 2):
         append_plan(p, 'Etape front-end %d' % stage, FRONT1 if stage == 1 else FRONT2)
     os.chmod(d, 0o2775)
-    staged = stage_frontend(d)
+    files, directories = {}, {}
+    exclude_failed = preparation_failed = False
     try:
+        if p.get('mode_eff') == 'code':
+            p['outillage_conserve'] = []
+        else:
+            files, directories, skipped = stage_frontend(d)
+            p['outillage_conserve'] = skipped
+        add_tool_excludes(d, list(files) + list(directories))
+        h0 = as_orch('git', '-C', d, 'rev-parse', 'HEAD').stdout.strip()
+        if stage is None and stale_frozen_plan(pid):
+            p.update(etat='construction_echec', statut='failed', fin=iso(), message=STALE_PLAN_MESSAGE)
+            return
+        round_seconds = default_build_timeout(p)
+        if feedback is not None:
+            round_seconds = correction_timeout(p, deadline)
+            if not os.path.exists(FLAG) or round_seconds is None:
+                p.clear()
+                p.update(previous_state)
+                if round_seconds is None:
+                    exhausted_budget(p)
+                return
+        extra = ['--feedback', str(feedback)] if feedback is not None else []
         r = as_orch(RUN, 'build', '--host', bld, '--builder', bld, '--provider', bld, '--cli', WRAP[bld], '--repo', d,
-                    '--plan', os.path.join(d, 'PLAN.md'), *approval_args(p), '--proof', {0: PROOF0, 1: PROOF1, 2: PROOF2}.get(stage, 'test -s index.html'), '--artifacts', out, '--timeout', '900', timeout=1000)
-        code = r.returncode
+                    '--plan', os.path.join(d, 'PLAN.md'), *approval_args(p), *extra, '--proof', {0: PROOF0, 1: PROOF1, 2: PROOF2}.get(stage, p.get('preuve') or 'test -s index.html'), '--artifacts', out, '--timeout', str(round_seconds), timeout=round_seconds+120)
+        code = r.returncode; open('/var/lib/mondev-turns/last-build.log','w').write('OUT:'+str(r.stdout)[-1500:]+' ERR:'+str(r.stderr)[-1500:])
+        correction_reason = no_change_reason(r.stdout) if feedback is not None else None
     except subprocess.TimeoutExpired:
         code = 124
-    st = 'inconnu'
-    for rp in sorted(glob.glob(out + '/**/result.json', recursive=True)):
+    except (OSError, ValueError):
+        preparation_failed = True
+    finally:
         try:
-            st = str(json.loads(readsafe(rp, 1 << 20) or b'{}').get('status', 'inconnu'))[:30]
-        except ValueError:
-            pass
-    for _x in ('.claude', 'outils-front'):
-        shutil.rmtree(os.path.join(d, _x), ignore_errors=True)
-    for _x in ('AGENTS.md', 'CLAUDE.md'):
+            remove_tool_excludes(d)
+        except (OSError, ValueError):
+            exclude_failed = True
+        finally:
+            cleanup_frontend(d, files, directories)
+            os.chmod(d, 0o755)
+            subprocess.run(['chgrp', 'orch-exec', d])
+    if stage is None and not same_build_git(d, git_identity):
+        p.update(etat='construction_echec', statut='failed', fin=iso(),
+                 message="Dossier .git modifié pendant la construction : arrêt avant tout git de l'Atelier.")
+        return
+    if exclude_failed or preparation_failed:
+        message = ('Impossible de retirer les exclusions temporaires du tour.'
+                   if exclude_failed else 'Preparation de la construction impossible.')
+        p.update(etat='construction_echec', statut='failed', fin=iso(), message=message + notice)
+        return
+    if feedback is not None:
         try:
-            os.remove(os.path.join(d, _x))
-        except OSError:
-            pass
-    os.chmod(d, 0o755)
-    subprocess.run(['chgrp', 'orch-exec', d])
-    nf = 0
+            tests_after = project_test_fingerprint(d)
+            tests_unchanged = all(tests_after.get(name) == checksum for name, checksum in tests_before.items())
+            judge_unchanged = frozen_snapshot(pid) == expected_judge
+        except (OSError, ValueError):
+            tests_unchanged = judge_unchanged = False
+        if not judge_unchanged:
+            p.update(etat='construction_echec', statut='failed', fin=iso(),
+                     message='Le gel ou le plan a changé pendant la correction : arrêt.')
+            return
+        if not tests_unchanged:
+            p.update(etat='construction_echec', statut='failed', fin=iso(),
+                     message='Tests du projet modifiés pendant la correction : arrêt.')
+            return
+    st = 'completed' if code == 0 else 'failed'
     try:
-        sres = as_orch('git', '-C', d, 'status', '--porcelain')
-        nf = len([x for x in sres.stdout.splitlines() if x.strip()])
-    except OSError:
-        nf = 0
-    ok = code == 0 and st == 'completed' and nf > 0
-    if ok:
+        nf, has_changes = build_changes(d, h0)
+    except (OSError, ValueError):
+        p.update(etat='construction_echec', statut='failed', fin=iso(),
+                 diagnostic_echec='git_etat_illisible',
+                 message='Git ne permet pas de vérifier les changements du constructeur.')
+        return
+    if feedback is not None and code == 0 and not has_changes:
+        record_unchanged_correction(p, previous_state, correction_reason)
+        return
+    ok = code == 0 and st == 'completed' and has_changes
+    if ok and stage is None and stale_frozen_plan(pid):
+        p.update(etat='construction_echec', statut='failed', fin=iso(), message=STALE_PLAN_MESSAGE)
+        return
+    if ok and stage is None:
+        p['tours_construction'] = p.get('tours_construction', 0) + 1
+        start_activity(p, 'verification', parts, parts, tour)
+        save(j)
+        status, report, failed = atelier_proofs(d, pid, p.get('mode_eff') or 'code')
+        p['bilan'] = proof_summary(pid, report)
+        if report:
+            p['preuves'] = report
+        if status != 'passed':
+            diagnostic, message, usable = proof_failure_message(pid, status, report, failed)
+            p.update(etat='construction_echec', code=code, statut='failed', fin=iso(),
+                     diagnostic_echec=diagnostic, message=message + notice)
+            if status == 'failed' and usable:
+                try:
+                    judge_at_failure = frozen_snapshot(pid)
+                except (OSError, ValueError):
+                    p['message'] += ' Intégrité du gel indisponible.'
+                    return
+                return report, failed, judge_at_failure
+            return
+    if ok and stage is None:
+        err = commit_build(d, NAMES[bld])
+        if err:
+            p.update(etat='construction_echec', code=code, statut=st, fin=iso(),
+                     message="Construction terminee mais l'enregistrement Git a echoue (" + err + ")." + notice)
+            return
+    elif ok:
         as_orch('git', '-C', d, 'add', '-A')
         as_orch('git', '-C', d, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Construction par %s' % NAMES[bld])
     p.update(etat=('construit' if ok else 'construction_echec'), code=code, statut=st, fin=iso(),
              message='Construction terminee (%d fichier(s)).' % nf if ok else 'La construction a echoue (code %s, statut %s, %d fichier(s)).' % (code, st, nf))
+    if ok and stage is None:
+        p['phase'] = 'complet'
+        if feedback is not None:
+            p['message'] += f' Réussi après correction au tour {tour} sur 3.'
+        if p.get('mode_eff') == 'code':
+            p['message'] += " Bilan serveur non lancé en mode Code (preuves de l'Atelier utilisées)."
+        elif not same_build_git(d, git_identity):
+            p['message'] += ' Bilan serveur non lancé : dossier .git modifié.'
+        else:
+            try:
+                paths_safe = bilan_paths_safe(d)
+            except OSError:
+                paths_safe = False
+            if not paths_safe:
+                p['message'] += ' Bilan serveur non lancé : chemin du rapport non sûr.'
+            else:
+                try:
+                    subprocess.run(['/usr/local/sbin/mondev-bilan', d], timeout=300)
+                except Exception:
+                    pass
 
     if stage == 0:
         if ok:
@@ -450,8 +1741,8 @@ def do_build(j, pid, stage=None):
             p.update(etat='revue_terminee', message='Le contrat a echoue (code %s, statut %s). Reessaie.' % (code, st))
     if ok and stage == 1:
         try:
-            import subprocess
             subprocess.run(['/usr/local/sbin/mondev-render-directions', d], timeout=60)
+            as_orch('git', '-C', d, 'add', '-A'); as_orch('git', '-C', d, '-c', 'user.name=mondev', '-c', 'user.email=mondev@z12.agency', 'commit', '-q', '-m', 'Apercu des directions')
         except Exception:
             pass
         qs, ds = front_questions(d)
@@ -464,6 +1755,8 @@ def do_build(j, pid, stage=None):
         else:
             p.update(phase='front2', message='Variantes A et B pretes. Regarde l\'apercu.')
 
+    if notice:
+        p['message'] += notice
 
 def front_questions(d):
     try:
@@ -476,6 +1769,145 @@ def front_questions(d):
         return None, None
 
 
+NORMALIZE_REVIEW = """
+import os
+import stat
+
+uid = os.geteuid()
+device = os.stat('.').st_dev
+for _, dirs, files, directory in os.fwalk('.', follow_symlinks=False):
+    info = os.fstat(directory)
+    if info.st_dev != device:
+        dirs.clear()
+        continue
+    if info.st_uid == uid and info.st_mode & 0o022:
+        os.fchmod(directory, stat.S_IMODE(info.st_mode) & ~0o022)
+    for name in files:
+        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        if (info.st_dev != device or info.st_uid != uid or
+                not stat.S_ISREG(info.st_mode) or not info.st_mode & 0o022):
+            continue
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        try:
+            info = os.fstat(fd)
+            if info.st_dev == device and info.st_uid == uid and stat.S_ISREG(info.st_mode):
+                if info.st_nlink != 1:
+                    raise ValueError('fichier lie hors du dossier de revue possible')
+                os.fchmod(fd, stat.S_IMODE(info.st_mode) & ~0o022)
+        finally:
+            os.close(fd)
+"""
+
+
+def current_review(stdout, out):
+    reported = []
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get('mode') == 'review' and 'artifacts' in event:
+            reported.append(event['artifacts'])
+    if len(reported) != 1 or not isinstance(reported[0], str):
+        raise ValueError('dossier de revue absent ou ambigu dans la sortie du runner')
+    run = os.path.abspath(reported[0])
+    if not os.path.isabs(reported[0]):
+        raise ValueError('dossier de revue non absolu')
+    fd = open_review_dir(run, out)
+    try:
+        sealed = as_orch('/usr/bin/python3', '-c', NORMALIZE_REVIEW,
+                         cwd='/proc/self/fd/%d' % fd, pass_fds=(fd,))
+        if sealed.returncode:
+            raise ValueError('orch-exec ne peut pas normaliser tous les droits de la revue')
+        data = read_approval(fd)
+    finally:
+        os.close(fd)
+    try:
+        record = json.loads(data)
+    except ValueError:
+        raise ValueError('result.json illisible') from None
+    if not isinstance(record, dict):
+        raise ValueError('result.json invalide')
+    return record, os.path.join(run, 'result.json'), hashlib.sha256(data).hexdigest()
+
+
+def open_review_dir(run, out):
+    out = os.path.abspath(out)
+    if os.path.dirname(run) != out:
+        raise ValueError('dossier de revue hors du repertoire attendu')
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent = os.open(out, flags)
+    try:
+        fd = os.open(os.path.basename(run), flags, dir_fd=parent)
+    finally:
+        os.close(parent)
+    if os.fstat(fd).st_uid != pwd.getpwnam('orch-exec').pw_uid:
+        os.close(fd)
+        raise ValueError('dossier de revue non detenu par orch-exec')
+    return fd
+
+
+def read_approval(run_fd):
+    if os.fstat(run_fd).st_mode & 0o022:
+        raise ValueError('dossier de revue inscriptible par le groupe ou les autres')
+    fd = os.open('result.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=run_fd)
+    with os.fdopen(fd, 'rb') as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != pwd.getpwnam('orch-exec').pw_uid:
+            raise ValueError('result.json non regulier ou non detenu par orch-exec')
+        if info.st_mode & 0o022:
+            raise ValueError('result.json inscriptible par le groupe ou les autres')
+        data = f.read((1 << 20) + 1)
+    if len(data) > 1 << 20:
+        raise ValueError('result.json trop volumineux')
+    return data
+
+
+def verify_approval(p, pid):
+    expected = p.get('approval_sha')
+    if not isinstance(expected, str) or not re.fullmatch(r'[0-9a-f]{64}', expected):
+        raise ValueError('empreinte absente ou invalide')
+    approval = p.get('approval')
+    if not isinstance(approval, str) or not os.path.isabs(approval) or os.path.basename(approval) != 'result.json':
+        raise ValueError('chemin de la preuve invalide')
+    run = os.path.dirname(os.path.abspath(approval))
+    fd = open_review_dir(run, os.path.join(ART, pid + '-review'))
+    try:
+        data = read_approval(fd)
+        actual = hashlib.sha256(data).hexdigest()
+    finally:
+        os.close(fd)
+    if not secrets.compare_digest(expected, actual):
+        raise ValueError('empreinte modifiee depuis la revue')
+    return data
+
+
+def review_resume(p, pid, reviewer, repo):
+    if not verdict_up(p).startswith('REVISE'):
+        return [], 'verdict precedent different de REVISE'
+    try:
+        record = json.loads(verify_approval(p, pid))
+    except (OSError, KeyError, ValueError):
+        return [], 'preuve precedente inaccessible ou empreinte invalide'
+    expected = {
+        'status': 'completed', 'mode': 'review', 'provider': reviewer,
+        'repo': repo, 'plan': os.path.join(repo, 'PLAN.md'),
+        'requested_model': None, 'requested_effort': None,
+    }
+    for key, value in expected.items():
+        if not isinstance(record, dict) or key not in record or record[key] != value:
+            return [], 'champ incompatible: ' + key
+    session = record.get('session_id')
+    if not isinstance(session, str) or not re.fullmatch(
+            r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',
+            session, re.IGNORECASE):
+        return [], 'identifiant de session precedent invalide'
+    return ['--resume', p['approval']], ''
+
+
+REVIEW_CONTEXT = '/usr/local/lib/mondev/review-context-plan.txt'
+
+
 def do_review(j, pid):
     p = find(j, pid)
     if p and p.get('etat') in ('plan_pret', 'pause', 'revue_echec', 'revue_terminee'):
@@ -485,45 +1917,83 @@ def do_review(j, pid):
     if not os.path.exists(FLAG):
         p.update(etat='revue_desactivee', message='Appels modele desactives: en attente de ton feu vert.')
         return
-    bld0 = p.get('builder') if p.get('builder') in ('claude', 'codex') else 'claude'
+    bld0, _ = builder_for(p)
     rev0 = 'codex' if bld0 == 'claude' else 'claude'
     g = subprocess.run([GATE, rev0], capture_output=True, text=True)
     if g.returncode == 75:
         p.update(etat='pause', message='Credit epuise pour %s: travail en pause.' % NAMES[rev0])
         return
-    p.update(etat='revue_en_cours', message='Revue en cours (un seul appel modele).', debut=iso())
-    save(j)
     d = os.path.join(PROJ, pid)
+    resume, reason = review_resume(p, pid, rev0, d)
+    if reason:
+        print('Revue %s en session neuve: %s.' % (pid, reason), file=sys.stderr)
+    feedback = []
+    notice = ''
+    try:
+        if os.path.isfile(REVIEW_CONTEXT) and as_orch('/usr/bin/test', '-r', REVIEW_CONTEXT, timeout=5).returncode == 0:
+            feedback = ['--feedback', REVIEW_CONTEXT]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if not feedback:
+        notice = ' Contexte hote de revue absent ou illisible.'
+    p.pop('reserves_acceptees', None)
+    p.update(etat='revue_en_cours', message='Revue en cours (un seul appel modele).' + notice, debut=iso(),
+             reviewed_builder=None, approval=None, approval_sha=None, verdict=None, reprise=bool(resume))
+    save(j)
     out = os.path.join(ART, pid + '-review')
     try:
         r = as_orch(RUN, 'review', '--host', bld0, '--builder', bld0, '--provider', rev0, '--cli', WRAP[rev0], '--repo', d,
-                    '--plan', os.path.join(d, 'PLAN.md'), '--artifacts', out, '--timeout', '900', timeout=1000)
-        code = r.returncode
+                    '--plan', os.path.join(d, 'PLAN.md'), *feedback, *resume, '--artifacts', out, '--timeout', str(int(p.get('delai') or 3600)), timeout=int(p.get('delai') or 3600)+120)
+        code, stdout = r.returncode, r.stdout
     except subprocess.TimeoutExpired:
-        code = 124
-    st = 'inconnu'
-    for rp in sorted(glob.glob(out + '/**/result.json', recursive=True)):
-        try:
-            st = str(json.loads(readsafe(rp, 1 << 20) or b'{}').get('status', 'inconnu'))[:30]
-        except ValueError:
-            pass
-    ok = code == 0 and st == 'completed'
-    ex = {}
-    if ok:
-        try:
-            runs = sorted(glob.glob(out + '/*/result.json'), key=os.path.getmtime)
-            rep = json.loads(readsafe(runs[-1], 1 << 20) or b'{}').get('response') or {}
+        code, stdout = 124, ''
+    st, error, ex = 'inconnu', None, {}
+    try:
+        record, approval, approval_sha = current_review(stdout, out)
+        st = str(record.get('status', 'inconnu'))[:30]
+        if code == 0 and st == 'completed':
+            rep = record.get('response')
+            if not isinstance(rep, dict) or rep.get('verdict') not in ('APPROVED', 'REVISE', 'BLOCKED'):
+                raise ValueError('verdict de revue absent ou invalide')
             fl = []
             for f in (rep.get('findings') or [])[:10]:
                 if isinstance(f, dict):
                     fl.append({k: str(f.get(sk, ''))[:400] for k, sk in (('id', 'id'), ('gravite', 'severity'), ('constat', 'evidence'), ('correctif', 'fix'))})
-            ex = {'verdict': str(rep.get('verdict', ''))[:20], 'resume': str(rep.get('summary', ''))[:600], 'remarques': fl, 'approval': os.path.join(os.path.dirname(runs[-1]), 'result.json')}
-        except (ValueError, OSError, IndexError, AttributeError):
-            ex = {}
+            ex = {'verdict': rep['verdict'], 'resume': str(rep.get('summary', ''))[:600],
+                  'remarques': fl, 'approval': approval, 'approval_sha': approval_sha}
+            if rep['verdict'] == 'BLOCKED':
+                limitations = rep.get('limitations')
+                if isinstance(limitations, list):
+                    detail = ' '.join(' '.join(item.split()) for item in limitations[:3] if isinstance(item, str))
+                    if detail:
+                        summary = ex['resume'][:180].rstrip()
+                        ex['resume'] = (summary + ' Limitations : ' + detail).strip()[:600]
+    except (OSError, KeyError):
+        error = 'dossier ou result.json inaccessible ou lien refuse'
+    except ValueError as exc:
+        error = str(exc)
+    except TypeError:
+        error = 'result.json invalide'
+    ok = bool(ex)
+    session_label = 'reprise' if resume else 'session neuve'
+    if ok and ex['verdict'] == 'BLOCKED':
+        message = 'Revue bloquee (%s). Lis les limitations, ajoute une remarque au plan si necessaire, puis relance la revue.' % session_label
+    elif ok:
+        message = 'Revue terminee (%s). Ouvre le detail pour lire le verdict.' % session_label
+    elif error and code == 0:
+        message = 'Approbation refusee : ' + error + '.'
+    else:
+        message = 'La revue a echoue (code %s, statut %s).' % (code, st)
     p.update(etat='revue_terminee' if ok else 'revue_echec', code=code, statut=st, fin=iso(),
-             message='Revue terminee. Ouvre le detail pour lire le verdict.' if ok else 'La revue a echoue (code %s, statut %s).' % (code, st),
-             artefacts=pid + '-review')
+             message=message + notice, artefacts=pid + '-review')
     p.update(**ex)
+    if ok and ex.get('verdict') in ('APPROVED', 'REVISE', 'BLOCKED'):
+        p['reviewed_builder'] = bld0
+    if ok and ex.get('verdict') == 'APPROVED':
+        try:
+            archive_changed_judge(j, p, pid, record.get('plan_sha256'))
+        except (OSError, ValueError):
+            p['message'] += ' Le gel existant n’a pas pu être renouvelé.'
 
 
 def make_questions(text):
@@ -573,7 +2043,494 @@ def do_clarify(j, pid, answers):
         p.update(questions=[], message='Précisions ajoutées au plan. Lance la revue quand tu veux.')
 
 
+RESOLVE_PROMPT = (
+    'Tu rédiges UNE section Markdown nommée « ## Décisions » pour un plan de développement. '
+    'Pour chaque constat fourni (identifiant entre crochets), donne une décision concrète et vérifiable : '
+    'statuts HTTP, noms de champs, formats, valeurs initiales, limites chiffrées, ordre des contrôles, '
+    'scénarios de test avec résultat attendu. Choisis toi-même la valeur la plus simple et cohérente avec la demande. '
+    "N'ajoute aucune route ni fonctionnalité absente de la demande. "
+    'Si un constat sort du périmètre de la demande, écris « Hors périmètre : » avec la raison en une phrase. '
+    "Si une décision contredit la demande, la demande l'emporte. "
+    "Ne réécris pas la demande, ne produis aucune autre section, aucun titre d'un autre niveau. "
+    "Commence chaque décision par l'identifiant du constat entre crochets, par exemple [R-01]. "
+    "Résous un constat en simplifiant ou en retirant le comportement concerné quand c'est possible, plutôt qu'en ajoutant de nouvelles règles. "
+    "N'introduis aucun comportement HTTP absent de la demande (méthode, en-tête ou statut supplémentaire) sauf si un constat l'exige explicitement."
+)
+RESOLVE_TIMEOUT = 300
+RESOLVE_CAPTURE = 64 * 1024
+RESOLVE_SECRET = re.compile(
+    r'(?<![\w])(?:sk-[\w-]{8,}|ghp_\w{8,}|AKIA[A-Z0-9]{16})|-----BEGIN [A-Z ]*PRIVATE KEY-----|[0-9a-f]{40,}',
+    re.IGNORECASE,
+)
+RESOLVE_SUCCESS = 'Décisions ajoutées. Relance la revue.'
+
+
+class ResolutionError(Exception):
+    pass
+
+
+def resolution_git(repo, *args):
+    result = as_orch('git', '--no-optional-locks', '-C', str(repo), '-c',
+                     'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', *args)
+    if result.returncode:
+        raise ResolutionError('Opération Git impossible.')
+    return result.stdout.strip()
+
+
+def regular_bytes(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            raise ResolutionError('Fichier de travail non régulier.')
+        return handle.read()
+
+
+def resolution_git_metadata(repo):
+    git = repo / '.git'
+    info = git.lstat()
+    if not stat.S_ISDIR(info.st_mode):
+        raise ResolutionError('Répertoire .git invalide.')
+    for directory in (git / 'hooks', git / 'info'):
+        if not stat.S_ISDIR(directory.lstat().st_mode):
+            raise ResolutionError('Sous-répertoire .git invalide.')
+    return {
+        'git': [info.st_ino, info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)],
+        'config': hashlib.sha256(regular_bytes(git / 'config')).hexdigest(),
+        'hooks': sorted(os.listdir(git / 'hooks')),
+        'exclude': hashlib.sha256(regular_bytes(git / 'info' / 'exclude')).hexdigest(),
+    }
+
+
+def resolution_run_dir(pid):
+    uid = pwd.getpwnam('orch-exec').pw_uid
+    gid = grp.getgrnam('mondev-work').gr_gid
+    parent = Path(ART) / (pid + '-resolve')
+    try:
+        parent.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    else:
+        os.chown(parent, uid, gid, follow_symlinks=False)
+        parent.chmod(0o2750)
+    info = parent.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or
+            info.st_gid != gid or stat.S_IMODE(info.st_mode) != 0o2750):
+        raise ResolutionError('Répertoire de correction invalide.')
+    run = Path(tempfile.mkdtemp(prefix='correction-', dir=parent))
+    os.chown(run, uid, gid, follow_symlinks=False)
+    run.chmod(0o2750)
+    return run
+
+
+def resolution_artifact(run, name, contents):
+    fd = os.open(run / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
+    with os.fdopen(fd, 'wb') as handle:
+        os.fchown(handle.fileno(), pwd.getpwnam('orch-exec').pw_uid, grp.getgrnam('mondev-work').gr_gid)
+        os.fchmod(handle.fileno(), 0o640)
+        handle.write(contents)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def resolution_cli(run):
+    # Mount the projects tree read-only only for this process tree; keep sudo's normal identity transition.
+    command = [
+        '/usr/bin/unshare', '--mount', '--propagation', 'private',
+        '--pid', '--fork', '--mount-proc', '--kill-child', '/bin/sh', '-ec',
+        '/usr/bin/mount --bind "$1" "$1"; /usr/bin/mount -o remount,bind,ro "$1"; shift; exec "$@"',
+        'mondev-resolve', PROJ, '/usr/sbin/runuser', '-u', 'orch-exec', '--', WRAP['claude'],
+        '-p', '--output-format', 'text', '--tools', '', '--safe-mode',
+        '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+        '--settings', '{"disableAllHooks":true}', '--permission-mode', 'dontAsk',
+        '--no-session-persistence', '--system-prompt', RESOLVE_PROMPT,
+    ]
+    output, errors = bytearray(), bytearray()
+    reason, stderr_truncated, code = None, False, None
+    deadline = time.monotonic() + RESOLVE_TIMEOUT
+    with (run / 'input.txt').open('rb') as input_file, selectors.DefaultSelector() as streams:
+        with subprocess.Popen(command, cwd=run, stdin=input_file, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, start_new_session=True) as process:
+            streams.register(process.stdout, selectors.EVENT_READ, output)
+            streams.register(process.stderr, selectors.EVENT_READ, errors)
+            try:
+                while streams.get_map():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise subprocess.TimeoutExpired(command[:1], RESOLVE_TIMEOUT)
+                    for key, _ in streams.select(remaining):
+                        chunk = os.read(key.fd, 8192)
+                        if not chunk:
+                            streams.unregister(key.fileobj)
+                            continue
+                        room = RESOLVE_CAPTURE - len(key.data)
+                        key.data.extend(chunk[:room])
+                        if len(chunk) > room:
+                            if key.data is output:
+                                raise ResolutionError('Sortie Claude supérieure à 64 Kio.')
+                            stderr_truncated = True
+                code = process.wait(timeout=max(0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                reason = 'Délai Claude dépassé.'
+            except ResolutionError as exc:
+                reason = str(exc)
+            finally:
+                # Also terminate descendants which outlive the wrapper or hold a pipe open.
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+    resolution_artifact(run, 'output.txt', output)
+    if stderr_truncated:
+        errors += b'\n[stderr tronque]\n'
+    resolution_artifact(run, 'stderr.txt', errors)
+    if reason:
+        raise ResolutionError(reason)
+    if code:
+        raise ResolutionError('Claude a échoué (code %s).' % code)
+    return bytes(output)
+
+
+def resolution_section(raw, remarks):
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        raise ResolutionError('Sortie Claude non valide en UTF-8.') from None
+    if re.search(r'[\x00-\x08\x0b-\x1f\x7f-\x9f]', text):
+        raise ResolutionError('Caractère de contrôle dans la sortie Claude.')
+    text = text.strip(' \t\n')
+    section = text.encode('utf-8')
+    if not 200 <= len(section) <= 32000:
+        raise ResolutionError('Sortie Claude vide ou hors de la limite de 200 à 32 000 octets.')
+    lines = text.split('\n')
+    if lines[0] != '## Décisions' or any(line.lstrip().startswith('#') for line in lines[1:]):
+        raise ResolutionError('La sortie Claude doit contenir un seul titre « ## Décisions ».')
+    for remark in remarks:
+        finding_id = remark.get('id')
+        if not finding_id or not re.search(r'(?<![\w-])' + re.escape(finding_id) + r'(?![\w-])', text):
+            raise ResolutionError('La sortie Claude ne couvre pas tous les constats.')
+    if RESOLVE_SECRET.search(text):
+        raise ResolutionError('Motif de secret dans la sortie Claude.')
+    return section
+
+
+def resolution_replace(plan, data, run):
+    name = run / '.plan-write'
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, 'wb') as handle:
+            account = pwd.getpwnam('orch-exec')
+            os.fchown(handle.fileno(), account.pw_uid, account.pw_gid)
+            os.fchmod(handle.fileno(), stat.S_IMODE(plan.lstat().st_mode))
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(name, plan)
+    finally:
+        name.unlink(missing_ok=True)
+
+
+def finish_resolution(p, state, message):
+    p.pop('correction_pending', None)
+    p.update(etat=state, message=message, fin=iso())
+
+
+def recover_resolution(p, message):
+    pending = p.get('correction_pending')
+    if not pending:
+        finish_resolution(p, 'revue_terminee', message)
+        return
+    repo = Path(PROJ) / p['id']
+    plan = repo / 'PLAN.md'
+    try:
+        if resolution_git_metadata(repo) != pending['git']:
+            raise ResolutionError('Métadonnées Git changées.')
+        head = resolution_git(repo, 'rev-parse', 'HEAD')
+        sha = hashlib.sha256(regular_bytes(plan)).hexdigest()
+        if head == pending['head'] and sha in (pending['old'], pending['new']):
+            run = Path(ART) / (p['id'] + '-resolve') / pending['run']
+            (run / '.plan-write').unlink(missing_ok=True)
+            if sha == pending['new']:
+                original = regular_bytes(run / 'input.txt')[:pending['size']]
+                if hashlib.sha256(original).hexdigest() != pending['old']:
+                    raise ResolutionError('Sauvegarde du plan invalide.')
+                resolution_replace(plan, original, run)
+            finish_resolution(p, 'revue_terminee', message)
+        elif (sha == pending['new'] and resolution_git(repo, 'rev-parse', 'HEAD^') == pending['head']
+              and resolution_git(repo, 'log', '-1', '--format=%s') == 'Decisions de plan (Claude)'
+              and not resolution_git(repo, 'status', '--porcelain', '--', 'PLAN.md')):
+            finish_resolution(p, 'plan_pret', RESOLVE_SUCCESS)
+        else:
+            raise ResolutionError('Changement concurrent du plan ou du commit.')
+    except (OSError, ResolutionError):
+        p.update(etat='correction_echec', message='Correction interrompue : état du plan ou de Git à vérifier.', fin=iso())
+
+
+def recover_resolutions(j):
+    interrupted = [p for p in j['projets'] if p.get('etat') == 'correction_en_cours']
+    for p in interrupted:
+        recover_resolution(p, 'Correction interrompue avant sa fin. Le tour est compté.')
+    return bool(interrupted)
+
+
+def resolution_notes(remarks):
+    lines = []
+    for remark in remarks:
+        finding_id, severity, evidence, fix = (
+            ' '.join(str(remark.get(key) or '').split())
+            for key in ('id', 'gravite', 'constat', 'correctif')
+        )
+        lines.append('[%s] (%s) Constat : %s Correctif : %s' % (finding_id, severity, evidence, fix))
+    return '\n'.join(lines).encode('utf-8')
+
+
+def do_resolve(j, pid):
+    p = find(j, pid)
+    if not p:
+        return
+    remarks = p.get('remarques')
+    count = p.get('tours_correction', 0)
+    if not os.path.exists(FLAG):
+        p['message'] = 'Correction désactivée : les appels au modèle sont fermés.'
+        return
+    if any(str(other.get('etat', '')).endswith('_en_cours') for other in j['projets']):
+        p['message'] = 'Un tour est déjà en cours.'
+        return
+    if p.get('etat') != 'revue_terminee' or not verdict_up(p).startswith('REVISE') or not remarks:
+        p['message'] = 'La correction exige une revue REVISE avec des constats.'
+        return
+    if builder_for(p)[0] != 'claude':
+        p['message'] = 'La correction automatique exige Claude comme constructeur, pour garder un relecteur indépendant'
+        return
+    if type(count) is not int or not 0 <= count < 2:
+        p['message'] = 'Limite de deux corrections atteinte.'
+        return
+    try:
+        credit = subprocess.run([GATE, 'claude'], capture_output=True, timeout=15)
+        if credit.returncode:
+            p['message'] = ('Crédit Claude épuisé.' if credit.returncode == 75
+                            else 'Contrôle du crédit Claude indisponible.')
+            return
+        repo = Path(PROJ) / pid
+        if repo.resolve() != repo:
+            raise ResolutionError('Chemin du projet invalide.')
+        plan = repo / 'PLAN.md'
+        before = regular_bytes(plan)
+        before.decode('utf-8')
+        metadata = resolution_git_metadata(repo)
+        head = resolution_git(repo, 'rev-parse', 'HEAD')
+        if resolution_git(repo, 'status', '--porcelain', '--', 'PLAN.md'):
+            raise ResolutionError('Le plan a des modifications non enregistrées.')
+        run = resolution_run_dir(pid)
+        resolution_artifact(run, 'input.txt', before + b'\n\nConstats de la revue:\n' + resolution_notes(remarks) + b'\n')
+    except (OSError, UnicodeError, subprocess.SubprocessError, ResolutionError) as exc:
+        p['message'] = str(exc) if isinstance(exc, ResolutionError) else 'Préparation de la correction impossible.'
+        return
+    p.update(etat='correction_en_cours', tours_correction=count + 1, debut=iso(),
+             message='Correction du plan en cours (un seul appel Claude).')
+    save(j)
+    try:
+        raw = resolution_cli(run)
+        if resolution_git_metadata(repo) != metadata:
+            finish_resolution(p, 'correction_echec', 'Métadonnées Git changées pendant la correction.')
+            return
+        section = resolution_section(raw, remarks)
+        if (regular_bytes(plan) != before or resolution_git(repo, 'rev-parse', 'HEAD') != head
+                or resolution_git(repo, 'status', '--porcelain', '--', 'PLAN.md')):
+            raise ResolutionError('Le plan a changé pendant la correction.')
+        after = before + b'\n' + section + b'\n'
+        p['correction_pending'] = {
+            'head': head, 'old': hashlib.sha256(before).hexdigest(),
+            'new': hashlib.sha256(after).hexdigest(), 'size': len(before),
+            'git': metadata, 'run': run.name,
+        }
+        save(j)
+        resolution_replace(plan, after, run)
+        if regular_bytes(plan) != after:
+            raise ResolutionError('Écriture du plan non conforme.')
+        resolution_git(repo, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost',
+                       'commit', '-q', '-m', 'Decisions de plan (Claude)', '--only', '--', 'PLAN.md')
+        if resolution_git_metadata(repo) != metadata:
+            p.update(etat='correction_echec', message='Métadonnées Git changées après le commit.', fin=iso())
+            return
+        finish_resolution(p, 'plan_pret', RESOLVE_SUCCESS)
+    except (OSError, subprocess.SubprocessError, ResolutionError) as exc:
+        message = str(exc) if isinstance(exc, ResolutionError) else 'Exécution de la correction impossible.'
+        try:
+            if resolution_git_metadata(repo) != metadata:
+                raise ResolutionError('Métadonnées Git changées.')
+        except (OSError, ResolutionError):
+            p.update(etat='correction_echec', message='Métadonnées Git changées pendant la correction.', fin=iso())
+        else:
+            recover_resolution(p, message)
+
+
+
+
+RESERVES_HEADING = '## Réserves acceptées par Zaki'
+RESERVES_COMMIT = 'Reserves acceptees (Zaki)'
+
+
+def check_reserves_review(p, pid, repo, ids, *, exact_remarks=False):
+    record = json.loads(verify_approval(p, pid))
+    response = record.get('response') if isinstance(record, dict) else None
+    findings = response.get('findings') if isinstance(response, dict) else None
+    if (not isinstance(findings, list) or not isinstance(record, dict)
+            or record.get('status') != 'completed' or record.get('mode') != 'review'
+            or response.get('verdict') != 'REVISE'
+            or record.get('repo') != str(repo) or record.get('plan') != str(repo / 'PLAN.md')
+            or len(findings) != len(ids)
+            or any(not isinstance(f, dict) or not isinstance(f.get('id'), str)
+                   or blocking_reserve(f.get('severity')) for f in findings)
+            or sorted(f['id'] for f in findings) != ids):
+        raise ResolutionError('La revue complète ne correspond pas aux réserves acceptables.')
+    if exact_remarks:
+        sealed = [{k: str(f.get(src, ''))[:400] for k, src in
+                   (('id', 'id'), ('gravite', 'severity'), ('correctif', 'fix'))} for f in findings]
+        if reserves_suffix(p['remarques']) != reserves_suffix(sealed):
+            raise ResolutionError('Le bloc des réserves diffère de la revue scellée.')
+    return record.get('plan_sha256')
+
+
+def reserves_suffix(remarks):
+    rows = []
+    for remark in remarks:
+        values = (' '.join(str(remark.get(k, '')).split()) for k in ('id', 'gravite', 'correctif'))
+        rows.append('- [%s] (%s) %s' % tuple(values))
+    return ('\n' + RESERVES_HEADING + '\n\n' + '\n'.join(rows) + '\n').encode('utf-8')
+
+
+def verified_reserves_plan(p, pid):
+    if p.get('mode_eff') != 'code' or not accepted_reserves(p):
+        raise ResolutionError('Réserves de construction non acceptées.')
+    repo = Path(PROJ) / pid
+    if repo.resolve() != repo:
+        raise ResolutionError('Chemin du projet invalide.')
+    reviewed = check_reserves_review(p, pid, repo, reserve_ids(p), exact_remarks=True)
+    current = current_plan_bytes(pid)
+    suffix = reserves_suffix(p['remarques'])
+    if not current.endswith(suffix):
+        raise ResolutionError('Le bloc exact des réserves ne termine pas le plan.')
+    before = current[:-len(suffix)]
+    if (hashlib.sha256(before).hexdigest() != reviewed
+            or any(line.strip() == RESERVES_HEADING for line in before.decode('utf-8').splitlines())):
+        raise ResolutionError('Le plan diffère de la revue en dehors du bloc accepté.')
+    return hashlib.sha256(current).hexdigest()
+
+
+def commit_reserves(repo, remarks, reviewed_sha):
+    plan = repo / 'PLAN.md'
+    before = regular_bytes(plan)
+    if any(line.strip() == RESERVES_HEADING for line in before.decode('utf-8').splitlines()):
+        raise ResolutionError('Les réserves ont déjà été ajoutées au plan.')
+    if hashlib.sha256(before).hexdigest() != reviewed_sha:
+        raise ResolutionError('Le plan a changé depuis la revue des réserves.')
+    metadata = resolution_git_metadata(repo)
+    if strip_tool_excludes(regular_bytes(repo / '.git' / 'info' / 'exclude'), True)[1]:
+        raise ResolutionError('Des exclusions temporaires sont encore présentes.')
+    head = resolution_git(repo, 'rev-parse', 'HEAD')
+    if resolution_git(repo, 'status', '--porcelain', '--untracked-files=all'):
+        raise ResolutionError('Le dépôt doit être propre avant d’accepter les réserves.')
+
+    after = before + reserves_suffix(remarks)
+    with tempfile.TemporaryDirectory(prefix='.accept-', dir=ART) as scratch:
+        try:
+            if regular_bytes(plan) != before or resolution_git_metadata(repo) != metadata:
+                raise ResolutionError('Le plan ou les métadonnées Git ont changé.')
+            resolution_replace(plan, after, Path(scratch))
+            if regular_bytes(plan) != after or resolution_git_metadata(repo) != metadata:
+                raise ResolutionError('Le plan ou les métadonnées Git ont changé après ajout.')
+            resolution_git(repo, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost',
+                           'commit', '-q', '-m', RESERVES_COMMIT, '--only', '--', 'PLAN.md')
+            if (resolution_git_metadata(repo) != metadata or regular_bytes(plan) != after
+                    or resolution_git(repo, 'status', '--porcelain', '--untracked-files=all')):
+                raise ResolutionError('Le plan ou les métadonnées Git ne concordent pas après le commit.')
+        except (OSError, ResolutionError) as exc:
+            try:
+                present = regular_bytes(plan)
+                if present == after:
+                    resolution_replace(plan, before, Path(scratch))
+                if regular_bytes(plan) != before:
+                    raise ResolutionError('Contenu du plan inattendu.')
+                if resolution_git_metadata(repo)['git'] != metadata['git']:
+                    raise ResolutionError('Identité de .git modifiée.')
+                current = resolution_git(repo, 'rev-parse', 'HEAD')
+                if current != head:
+                    if (resolution_git(repo, 'rev-parse', 'HEAD^') != head
+                            or resolution_git(repo, 'log', '-1', '--format=%s') != RESERVES_COMMIT):
+                        raise ResolutionError('HEAD modifié par une autre opération.')
+                    resolution_git(repo, 'update-ref', 'HEAD', head, current)
+                    resolution_git(repo, 'reset', '-q', head, '--', 'PLAN.md')
+            except (OSError, ResolutionError) as rollback_error:
+                raise ResolutionError('Ajout échoué : restauration à vérifier.') from rollback_error
+            if isinstance(exc, ResolutionError):
+                raise
+            raise ResolutionError('Écriture des réserves impossible. Plan restauré.') from exc
+
+
+def do_accept_build(j, pid):
+    p = find(j, pid)
+    if not p:
+        return
+    if not os.path.exists(FLAG):
+        p['message'] = 'Construction désactivée : les appels au modèle sont fermés.'
+        return
+    if any(other is not p and str(other.get('etat', '')).endswith('_en_cours') for other in j['projets']):
+        p['message'] = 'Un autre projet est déjà en cours.'
+        return
+    if p.get('etat') not in ('revue_terminee', 'construction_echec') or verdict_up(p) != 'REVISE':
+        p['message'] = 'L’acceptation des réserves exige le verdict REVISE après une revue terminée ou une construction en échec.'
+        return
+    if p.get('mode_eff') != 'code':
+        p['message'] = 'L’acceptation des réserves est disponible en mode Code.'
+        return
+    ids = reserve_ids(p)
+    if not ids:
+        p['message'] = 'La revue doit contenir des réserves identifiées, toutes de gravité low ou medium (aucune réserve high, critical ou inconnue).'
+        return
+    try:
+        # Share the normal build checks without updating the project's state on refusal.
+        preview = dict(p)
+        if build_provider(preview, pid) is None:
+            p['message'] = preview['message']
+            return
+        repo = Path(PROJ) / pid
+        if repo.resolve() != repo:
+            raise ResolutionError('Chemin du projet invalide.')
+        lines = regular_bytes(repo / 'PLAN.md').decode('utf-8').splitlines()
+        titles = [line for line in lines if line.strip() == RESERVES_HEADING]
+        if titles:
+            if titles != [RESERVES_HEADING]:
+                raise ResolutionError('Le titre des réserves est dupliqué ou non conforme.')
+            if not accepted_reserves(p):
+                raise ResolutionError('Les réserves ont déjà été ajoutées au plan, mais le marqueur ne correspond pas.')
+            if p['etat'] == 'revue_terminee' and resolution_git(repo, 'status', '--porcelain', '--untracked-files=all'):
+                raise ResolutionError('Le dépôt doit être propre pour relancer après la revue.')
+        else:
+            reviewed_sha = check_reserves_review(p, pid, repo, ids)
+            commit_reserves(repo, p['remarques'], reviewed_sha)
+            p['reserves_acceptees'] = ids
+            save(j)
+    except (OSError, UnicodeError, ValueError, ResolutionError, subprocess.SubprocessError) as exc:
+        p['message'] = str(exc) if isinstance(exc, ResolutionError) else 'Contrôle de la revue ou préparation du plan impossible.'
+        return
+    do_build(j, pid)
+
+
+
+
 def main():
+    os.environ.update({
+        'GIT_CONFIG_COUNT': '3',
+        'GIT_CONFIG_KEY_0': 'core.hooksPath', 'GIT_CONFIG_VALUE_0': '/dev/null',
+        'GIT_CONFIG_KEY_1': 'core.fsmonitor', 'GIT_CONFIG_VALUE_1': 'false',
+        'GIT_CONFIG_KEY_2': 'commit.gpgsign', 'GIT_CONFIG_VALUE_2': 'false',
+    })
+    j = load()
+    renewals_blocked = recover_frozen_renewals(j)
+    resumed_activity = clear_abandoned_activities(j)
+    visible_renewals = record_blocked_renewals(j, renewals_blocked)
+    if resumed_activity or visible_renewals:
+        save(j)
     raw = readsafe(REQ, 8192)
     try:
         os.unlink(REQ)
@@ -583,15 +2540,22 @@ def main():
         r = json.loads(raw) if raw else None
     except ValueError:
         r = None
+    if recover_resolutions(j):
+        save(j)
     if not isinstance(r, dict):
         return
-    j = load()
+    if isinstance(r.get('id'), str) and r['id'] in renewals_blocked:
+        return
     if r.get('action') == 'plan' and set(r) <= {'action', 'text', 'mode'} and isinstance(r.get('text'), str) and 1 <= len(r['text'].strip()) <= 4000:
         do_plan(j, r['text'], r.get('mode') if r.get('mode') in MODES else 'auto')
     elif r.get('action') == 'review' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
         do_review(j, r['id'])
     elif r.get('action') == 'build' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
         do_build(j, r['id'])
+    elif r.get('action') == 'accept_build' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
+        do_accept_build(j, r['id'])
+    elif r.get('action') == 'resolve' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
+        do_resolve(j, r['id'])
     elif r.get('action') == 'apply' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
         do_apply(j, r['id'])
     elif r.get('action') == 'clarify' and set(r) == {'action', 'id', 'answers'} and isinstance(r['id'], str) and IDRE.match(r['id']) and isinstance(r['answers'], list):
@@ -614,4 +2578,8 @@ def main():
 
 
 if __name__ == '__main__':
+    def stop_turn(signum, frame):
+        raise SystemExit(128 + signum)
+
+    signal.signal(signal.SIGTERM, stop_turn)
     main()

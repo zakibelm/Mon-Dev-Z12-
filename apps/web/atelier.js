@@ -53,7 +53,7 @@ if (cur.pid && !newMode) { ctx.appendChild(document.createTextNode("Tu écris da
 else if (cur.pid) { ctx.appendChild(document.createTextNode("Nouvelle demande : elle crée un projet. ")); nbt.textContent = "Revenir au projet ouvert"; ctx.appendChild(nbt); }
 else { ctx.appendChild(document.createTextNode("Nouvelle demande : elle crée un projet.")); }
 }
-nbt.addEventListener("click", function () { newMode = !newMode; updCtx(); });
+nbt.addEventListener("click", function () { newMode = !newMode; if (lastJ) { renderCards(lastJ); } else { updCtx(); } });
 function busyBar(txt) {
 if (!document.getElementById("md-anim")) { var st0 = document.createElement("style"); st0.id = "md-anim"; st0.textContent = "@keyframes mdp{0%,80%,100%{opacity:.2;transform:scale(.7)}40%{opacity:1;transform:scale(1)}}@keyframes mdb{0%{left:-35%}100%{left:100%}}"; document.head.appendChild(st0); }
 var w = el("div", ""); w.style.cssText = "margin:6px 0";
@@ -66,6 +66,11 @@ var fl = el("div", ""); fl.style.cssText = "position:absolute;top:0;height:100%;
 w.appendChild(l); w.appendChild(bar); return w;
 }
 var busyLine = busyBar("Le modèle travaille sur un tour…"); busyLine.style.display = "none"; mrow.appendChild(busyLine);
+var connectionLine = el('div', 'at-empty', '');
+connectionLine.setAttribute('role', 'status');
+connectionLine.hidden = true;
+mrow.appendChild(connectionLine);
+var lastTurnsResponse = Date.now();
 function post() {
       var v = ta.value.trim(); if (!v) return; var tgt = (cur.pid && !newMode) ? cur.pid : null;
       send.disabled = true;
@@ -161,18 +166,23 @@ function post() {
     root.appendChild(left); root.appendChild(mid); root.appendChild(right);
 
 
-    var LAB = { plan_pret: 'Plan pr\u00eat', revue_desactivee: 'Revue d\u00e9sactiv\u00e9e', pause: 'En pause (cr\u00e9dit)', revue_en_cours: 'Revue en cours', revue_terminee: 'Revue termin\u00e9e', revue_echec: 'Revue \u00e9chou\u00e9e', construction_en_cours: 'Construction en cours', construit: 'Construit', construction_echec: 'Construction \u00e9chou\u00e9e' };
+    var LAB = { plan_pret: 'Plan pr\u00eat', revue_desactivee: 'Revue d\u00e9sactiv\u00e9e', pause: 'En pause (cr\u00e9dit)', revue_en_cours: 'Revue en cours', correction_en_cours: 'Correction en cours', correction_echec: 'Correction en erreur', revue_terminee: 'Revue termin\u00e9e', revue_echec: 'Revue \u00e9chou\u00e9e', construction_en_cours: 'Construction en cours', construit: 'Construit', construction_echec: 'Construction \u00e9chou\u00e9e' };
     var cards = {}; var t0 = {}; var lastJ = null;
-var PH = { front1: 'Choix de direction', front1_choisi: 'Direction choisie', front2: 'Variantes prêtes' };
-function act(box, label, path, pr, body) {
+var PH = { front1: 'Choix de direction', front1_choisi: 'Direction choisie', complet: 'Solution construite', front2: 'Variantes prêtes' };
+function act(box, label, path, pr, body, confirmation) {
 var b = el('button', 'at-btn2', label); b.style.marginTop = '6px';
+b.disabled = box.running && ['resolve', 'build', 'accept-build', 'front2'].includes(path);
 b.addEventListener('click', function () {
-var bs = box.querySelectorAll('button'); for (var i = 0; i < bs.length; i++) { bs[i].disabled = true; }
+if (b.disabled) { return; }
+if (confirmation && !confirm(confirmation)) { return; }
+var bs = box.querySelectorAll('button'); var previous = Array.from(bs, function (button) { return button.disabled; }); for (var i = 0; i < bs.length; i++) { bs[i].disabled = true; }
 var o = { method: 'POST', credentials: 'same-origin' };
 if (body) { o.headers = { 'Content-Type': 'application/json' }; o.body = JSON.stringify(body); }
-fetch('/api/turns/' + pr.id + '/' + path, o).then(function (r) { if (r.status !== 202) { box.appendChild(el('div', 'at-empty', 'Échec (' + r.status + '). Réessaie dans un instant.')); for (var i = 0; i < bs.length; i++) { bs[i].disabled = false; } } setTimeout(loadTurns, 1500); });
+fetch('/api/turns/' + pr.id + '/' + path, o).then(function (r) { if (r.status !== 202) { box.appendChild(el('div', 'at-empty', path === 'resolve' && r.status === 403 ? 'Correction désactivée : les appels au modèle sont fermés.' : 'Échec (' + r.status + '). Réessaie dans un instant.')); for (var i = 0; i < bs.length; i++) { bs[i].disabled = previous[i]; } } setTimeout(loadTurns, 1500); });
 });
-box.appendChild(b); return b;
+box.appendChild(b);
+if (path === 'build' || path === 'accept-build' || path === 'front2') { box.hasBuildAction = true; }
+return b;
 }
 function dirBlock(box, pr) {
 if (!((pr.phase === "front1" || pr.phase === "front1_choisi") && pr.etat === "construit")) { return; }
@@ -203,16 +213,92 @@ if (r.status === 202) { st.textContent = "Choix envoyé : Direction " + (sel + 1
 });
 var vi = el("button", "at-btn2", "Voir les 3 directions en grand"); vi.style.marginTop = "6px"; vi.addEventListener("click", function () { cur.pid = pr.id; show(Object.keys(views)[0]); }); sec.appendChild(vi);
 }
+function formatElapsed(seconds) {
+return Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s';
+}
+function updateActivity(box, now) {
+var a = box.activite;
+if (!a) { return; }
+var elapsed = Math.max(0, Math.floor((now - Date.parse(a.depuis)) / 1000));
+box.querySelector('[data-chrono]').textContent = 'Temps écoulé : ' + formatElapsed(elapsed);
+box.querySelector('[data-retard]').textContent = elapsed > a.attendu_secondes ? 'Ça dure plus que prévu. Le travail continue.' : '';
+}
+function appendProofSummary(box, pr) {
+if (Array.isArray(pr.bilan)) {
+if (!pr.bilan.length) {
+box.appendChild(el('div', 'at-empty', pr.rapport_preuves === true
+  ? 'Le rapport ne contient aucun résultat de preuve exploitable.'
+  : "Les preuves n'ont pas pu démarrer."));
+}
+var labels = { tests: 'Tests du projet', frozen: 'Tests indépendants', secrets: 'Contrôle des secrets' };
+var counts = { tests: ['test', 'tests'], pass: ['réussi', 'réussis'], fail: ['échoué', 'échoués'], cancelled: ['annulé', 'annulés'], skipped: ['ignoré', 'ignorés'], todo: ['à faire', 'à faire'], fichiers: ['fichier', 'fichiers'], alertes: ['alerte', 'alertes'] };
+pr.bilan.forEach(function (b) {
+var prefix = b.statut === 'pass' ? '✅ ' : b.statut === 'warning' ? '⚠️ ' : '❌ ';
+var c = Object.keys(counts).filter(function (k) { return Number.isInteger(b.compteurs[k]); }).map(function (k) { return b.compteurs[k] + ' ' + counts[k][b.compteurs[k] > 1 ? 1 : 0]; });
+box.appendChild(el('div', 'at-empty', prefix + labels[b.controle] + (c.length ? ' · ' + c.join(' · ') : '') + (b.references && b.references.length ? ' · ' + b.references.join(', ') : '')));
+});
+} else if (pr.etat === 'construction_echec') {
+box.appendChild(el('div', 'at-empty', 'Aucune preuve enregistrée. L’étape des preuves n’a pas été atteinte ou le projet est ancien.'));
+} else if (pr.etat === 'construit' && pr.phase === 'complet' && pr.modeEff === 'code') {
+box.appendChild(el('div', 'at-empty', 'Ancien projet Code sans bilan de preuves enregistré.'));
+}
+}
+function modeEditable(pr) {
+return pr.id === cur.pid && !newMode;
+}
 function renderCard(pr) {
-var running = /_en_cours$/.test(pr.etat);
+var running = !!pr.activite || /_en_cours$/.test(pr.etat);
 var box = el('div', 'at-msg at-sys'); box.style.maxWidth = '100%'; box.style.borderLeft = '4px solid var(--acc)';
+box.running = running;
+box.modeWasEditable = modeEditable(pr);
+box.zipWasAdvertised = pr.zip_disponible === true;
 box.appendChild(el('div', 't', pr.titre));
 box.appendChild(el('div', 'at-empty', (PH[pr.phase] && pr.etat === 'construit' ? PH[pr.phase] : (LAB[pr.etat] || pr.etat)) + (pr.message ? ' — ' + pr.message : '')));
-if (running) { var ch = el('div', 'at-empty', ''); ch.setAttribute('data-chrono', '1'); ch.style.fontWeight = '600'; box.appendChild(busyBar('Le modèle travaille…')); box.appendChild(ch); }
+if (pr.diagnostic_echec && typeof pr.diagnostic_echec.action === 'string') {
+box.appendChild(el('div', 'at-empty', pr.diagnostic_echec.action));
+}
+if (pr.dernier_refus && typeof pr.dernier_refus.motif === 'string') {
+box.appendChild(el('div', 'at-empty', 'Dernier refus : ' + pr.dernier_refus.motif));
+}
+if (pr.activite) {
+var a = pr.activite;
+box.activite = a;
+var step = 'En cours · ' + a.nom_etape + ' · étape ' + a.numero + ' sur ' + a.sur;
+if (a.etape === 'correction') { step += ' · tour ' + a.tour + ' sur ' + a.tours_max; }
+box.appendChild(busyBar(step));
+box.appendChild(el('div', 'at-empty', 'Durée estimée : ' + formatElapsed(a.attendu_secondes)));
+[['data-chrono', ''], ['data-retard', '']].forEach(function (item) {
+var node = el('div', 'at-empty', item[1]); node.setAttribute(item[0], '1'); box.appendChild(node);
+});
+updateActivity(box, Date.now());
+} else if (running) {
+var ch = el('div', 'at-empty', ''); ch.setAttribute('data-chrono', '1'); ch.style.fontWeight = '600'; box.appendChild(busyBar('Le modèle travaille…')); box.appendChild(ch);
+}
 if (/desactiv/.test(pr.message || '')) { box.appendChild(el('div', 'at-empty', 'Les appels au modèle sont fermés. Dis « Go » à Claude : il ouvre la fenêtre payante, puis tu cliques à nouveau.')); }
-if (pr.etat === 'plan_pret' || pr.etat === 'revue_desactivee' || pr.etat === 'pause' || pr.etat === 'revue_echec') { act(box, 'Lancer la revue', 'review', pr); }
+if (pr.etat === 'plan_pret' || pr.etat === 'revue_desactivee' || pr.etat === 'pause' || pr.etat === 'revue_echec' || (pr.etat === 'revue_terminee' && pr.verdict === 'BLOCKED')) { act(box, 'Lancer la revue', 'review', pr); }
 if (pr.modeEff === 'fullstack' && !pr.contrat && (pr.etat === 'revue_terminee' || pr.etat === 'construction_echec')) { act(box, 'Définir le contrat front ↔ back', 'contrat', pr); }
-if (pr.etat === 'revue_terminee' && pr.modeEff !== 'code' && (pr.modeEff !== 'fullstack' || pr.contrat) && /^(APPROVE|REVISE)/i.test(pr.verdict || '')) { act(box, 'Concevoir l’interface (expert front-end)', 'front', pr); }
+if (pr.etat === 'revue_terminee' && pr.modeEff !== 'code' && (pr.modeEff !== 'fullstack' || pr.contrat) && /^(APPROVE|REVISE)/i.test(pr.verdict || '') && !pr.variante) { act(box, 'Concevoir l’interface (expert front-end)', 'front', pr); }
+if (pr.etat === 'revue_terminee' && (pr.variante || (/^APPROVE/i.test(pr.verdict || '') && pr.approval))) { act(box, 'Construire la solution complète', 'build', pr); }
+if (pr.etat === 'revue_terminee' && /^REVISE/i.test(pr.verdict || '') && pr.remarques && pr.remarques.length) {
+var corrections = pr.tours_correction || 0;
+box.appendChild(el('div', 'at-empty', 'Corrections : ' + corrections + '/2'));
+if (corrections < 2) { act(box, 'Corriger le plan (Claude)', 'resolve', pr); }
+}
+if ((pr.etat === 'revue_terminee' || pr.etat === 'construction_echec') && pr.verdict === 'REVISE' && pr.modeEff === 'code' &&
+    pr.remarques && pr.remarques.length && pr.remarques.every(function (r) { return /^(low|medium)$/i.test(String(r.gravite || '').trim()); })) {
+var ids = pr.remarques.map(function (r) { return r.id; }).sort();
+var accepted = Array.isArray(pr.reserves_acceptees) ? pr.reserves_acceptees.slice().sort() : [];
+if (accepted.length === ids.length && ids.every(function (id, i) { return id === accepted[i]; })) {
+act(box, 'Relancer la construction (réserves déjà acceptées)', 'accept-build', pr, null,
+    'La construction va être relancée, avec un appel au modèle. Continuer ?');
+} else {
+var reserves = pr.remarques.map(function (r) { return '[' + r.id + '] (' + r.gravite + ')'; }).join(', ');
+act(box, 'Construire en acceptant les réserves (' + pr.remarques.length + ')', 'accept-build', pr, null,
+    "Le plan n'est pas approuvé. Les réserves suivantes seront ajoutées au plan, puis la construction démarre : " + reserves + ". Continuer ?");
+}
+} else if (pr.etat === 'construction_echec' && pr.variante) {
+act(box, 'Relancer la construction', 'build', pr);
+}
 dirBlock(box, pr);
 if (pr.phase === 'front1_choisi') { act(box, 'Construire les 2 variantes', 'front2', pr); }
 if (pr.phase === 'front2' && pr.etat === 'construit') {
@@ -220,15 +306,51 @@ box.appendChild(el('div', 'at-empty', 'Regarde les variantes A et B dans l’ape
 var vo = el('button', 'at-btn2', 'Voir A et B'); vo.style.marginTop = '6px'; vo.addEventListener('click', function () { cur.pid = pr.id; show('Aperçu'); }); box.appendChild(vo);
 act(box, 'Garder A' + (pr.variante === 'A' ? ' ✓' : ''), 'choix', pr, { variante: 'A' });
 act(box, 'Garder B' + (pr.variante === 'B' ? ' ✓' : ''), 'choix', pr, { variante: 'B' });
+if (pr.variante) { act(box, 'Construire la solution complète', 'build', pr); }
 act(box, 'Refaire les 2 variantes', 'front2', pr);
+}
+if (!running && (pr.etat === 'construction_echec' || (pr.etat === 'construit' && pr.phase === 'complet'))) {
+appendProofSummary(box, pr);
+}
+if (pr.phase === 'complet' && pr.etat === 'construit') {
+if (!Array.isArray(pr.bilan) && pr.modeEff !== 'code') {
+var bl = el('div', 'at-empty', 'Chargement du bilan\u2026'); bl.style.fontWeight = '600'; box.appendChild(bl);
+jget('/api/projects/' + pr.id + '/file?path=sorties/serveur-tests.json').then(function (k) { var b = null; try { b = JSON.parse(k.content); } catch (e) { b = null; } if (!b) { bl.textContent = 'Ancien projet sans bilan serveur enregistré.'; return; } bl.textContent = 'Serveur : ' + b.fichiers.length + ' fichiers \u00b7 Tests : ' + b.pass + ' r\u00e9ussis sur ' + b.tests + (b.fail ? ' \u00b7 ' + b.fail + ' en \u00e9chec' : ' \u00b7 0 \u00e9chec'); var fl = el('div', 'at-empty', b.fichiers.join('\n')); fl.style.cssText = 'white-space:pre-wrap;font-size:12px;max-height:150px;overflow:auto;margin-top:4px'; box.appendChild(fl); }).catch(function () { bl.textContent = 'Ancien projet sans bilan serveur enregistré.'; });
+}
+var vf = el('button', 'at-btn2', 'Voir les fichiers'); vf.style.marginTop = '6px'; vf.addEventListener('click', function () { openProject(pr.id); }); box.appendChild(vf);
+if (pr.zip_disponible === true && !running) {
+var zipPath = '/api/projects/' + encodeURIComponent(pr.id) + '/zip';
+jget(zipPath + '?controle=1').then(function (status) {
+if (!status || status.zip_disponible !== true || cards[pr.id] !== box || box.running) { return; }
+var download = el('a', 'at-btn2', 'Télécharger le zip');
+download.href = zipPath;
+box.appendChild(download);
+}).catch(function () {});
+}
+var relance = el('button', 'at-btn2', 'Relancer la construction');
+relance.disabled = true;
+box.appendChild(relance);
+box.appendChild(el('div', 'at-empty', 'Construction terminée. Tu peux voir les fichiers ou créer un nouveau projet.'));
 }
 if (pr.mode) {
 var mw = el('div', ''); mw.style.cssText = 'font-size:12px;margin-top:6px;color:#444'; var ms2 = document.createElement('select'); ms2.style.cssText = 'margin-left:4px;padding:2px 6px;border:1px solid #bbb;border-radius:6px;background:#fff;color:#111';
 [['auto', 'Auto'], ['code', 'Code'], ['front', 'Front-end'], ['fullstack', 'Full stack']].forEach(function (o) { var o2 = document.createElement('option'); o2.value = o[0]; o2.textContent = o[1]; ms2.appendChild(o2); });
-ms2.value = pr.mode; ms2.addEventListener('change', function () { ms2.disabled = true; fetch('/api/turns/' + pr.id + '/mode', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: ms2.value }) }).then(function () { setTimeout(loadTurns, 1500); }); });
+ms2.value = pr.mode;
+ms2.disabled = !box.modeWasEditable;
+ms2.addEventListener('change', function () {
+if (ms2.disabled || !modeEditable(pr)) { ms2.value = pr.mode; return; }
+ms2.disabled = true;
+fetch('/api/turns/' + pr.id + '/mode', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: ms2.value }) }).then(function (r) {
+if (r.status !== 202) { ms2.value = pr.mode; ms2.disabled = !modeEditable(pr); }
+setTimeout(loadTurns, 1500);
+}).catch(function () { ms2.value = pr.mode; ms2.disabled = !modeEditable(pr); });
+});
 mw.appendChild(document.createTextNode('Mode')); mw.appendChild(ms2);
 if (pr.mode === 'auto' && pr.modeEff) { mw.appendChild(document.createTextNode(' → détecté : ' + ({ code: 'Code', front: 'Front-end', fullstack: 'Full stack' }[pr.modeEff] || pr.modeEff))); }
 box.appendChild(mw);
+}
+if (pr.etat === 'construction_echec' && !box.hasBuildAction) {
+box.appendChild(el('div', 'at-empty', "Aucune relance n'est proposée. Crée un nouveau projet pour recommencer."));
 }
 return box;
 }
@@ -247,28 +369,41 @@ lb.appendChild(b);
 function renderCards(j) { updCtx();
 var list = j.projets.slice().reverse();
 list.forEach(function (pr, idx) {
-var running = /_en_cours$/.test(pr.etat);
+var running = !!pr.activite || /_en_cours$/.test(pr.etat);
 if (running) { if (!t0[pr.id]) { t0[pr.id] = Date.now(); } } else { delete t0[pr.id]; }
 if (pr.questions && pr.questions.length && !shownQ[pr.id]) { shownQ[pr.id] = 1; showQuestions(pr); }
 var vk = pr.id + '|' + pr.verdict + '|' + pr.resume;
 if (pr.etat === 'revue_terminee' && pr.verdict && !shown[vk]) { shown[vk] = 1; showVerdict(pr); }
-if (!(idx === 0 || running || pr.id === cur.pid)) { return; }
-var sg = [pr.etat, pr.phase, pr.message, pr.contrat, pr.verdict, pr.mode, pr.modeEff, pr.variante, pr.direction].join('|');
+var existing = cards[pr.id];
+if (!(idx === 0 || running || pr.id === cur.pid || (existing && (existing.running || existing.modeWasEditable || existing.zipWasAdvertised)))) { return; }
+var sg = [modeEditable(pr), pr.zip_disponible === true, pr.etat, pr.phase, pr.message, JSON.stringify(pr.activite), JSON.stringify(pr.bilan), JSON.stringify(pr.diagnostic_echec), pr.rapport_preuves, pr.dernier_refus && pr.dernier_refus.date, pr.dernier_refus && pr.dernier_refus.motif, pr.contrat, pr.verdict, pr.mode, pr.modeEff, pr.variante, pr.direction].join('|');
 if (cards[pr.id] && cards[pr.id].sig === sg) { return; }
 var nb = renderCard(pr); nb.sig = sg;
 if (cards[pr.id] && cards[pr.id].parentNode) { cards[pr.id].parentNode.removeChild(cards[pr.id]); }
 msgs.appendChild(nb); cards[pr.id] = nb; msgs.scrollTop = msgs.scrollHeight;
 });
 }
+function updateTurnsConnection(now) {
+var minutes = Math.max(0, Math.floor((now - lastTurnsResponse) / 60e3));
+var message = minutes >= 2 ? 'Le serveur ne répond plus depuis ' + minutes + ' min. Le travail peut continuer. Recharge la page.' : '';
+connectionLine.hidden = !message;
+if (connectionLine.textContent !== message) { connectionLine.textContent = message; }
+}
 function tick() {
 var anyRun = Object.keys(cards).some(function (id) { return cards[id] && cards[id].querySelector("[data-chrono]"); }); busyLine.style.display = anyRun ? "block" : "none";
 var now = Date.now();
-Object.keys(cards).forEach(function (id) { var n = cards[id].querySelector('[data-chrono]'); if (n && t0[id]) { var s = Math.floor((now - t0[id]) / 1000); n.textContent = '⏳ Ça travaille : ' + Math.floor(s / 60) + ' min ' + (s % 60) + ' s depuis le lancement (suivi par cette page).'; } });
+updateTurnsConnection(now);
+Object.keys(cards).forEach(function (id) {
+if (cards[id].activite) { updateActivity(cards[id], now); return; }
+var n = cards[id].querySelector('[data-chrono]'); if (n && t0[id]) { var s = Math.floor((now - t0[id]) / 1000); n.textContent = '⏳ Ça travaille : ' + Math.floor(s / 60) + ' min ' + (s % 60) + ' s depuis le lancement (suivi par cette page).'; } });
 }
 setInterval(function () { if (!root.isConnected) { return; } tick(); }, 1000);
 function loadTurns() {
 fetch('/api/turns', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-if (!j || !j.projets.length) { if (!lb.__sig) { lb.__sig = 'vide'; lb.appendChild(el('div', 'at-empty', 'Aucun projet pour le moment.')); } return; }
+if (!j || !Array.isArray(j.projets)) { return; }
+lastTurnsResponse = Date.now();
+updateTurnsConnection(lastTurnsResponse);
+if (!j.projets.length) { if (!lb.__sig) { lb.__sig = 'vide'; lb.appendChild(el('div', 'at-empty', 'Aucun projet pour le moment.')); } return; }
 lastJ = j; renderSide(j); renderCards(j); tick();
 }).catch(function () { });
 }

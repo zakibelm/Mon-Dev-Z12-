@@ -31,7 +31,7 @@ button{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:12px
 <header><span class="brand">Mon-Dev-Z12</span><nav id="nav"></nav></header>
 <main id="app"></main>
 <script src="roles.js"></script>
-<script src="atelier.js?v=23"></script>
+<script src="atelier.js?v=37"></script>
 <script>
 (function(){
   var KEY='mondev.roles.mode', app=document.getElementById('app'), nav=document.getElementById('nav');
@@ -121,24 +121,78 @@ var tm=setInterval(function(){if(!list.isConnected){clearInterval(tm);return;}lo
 c.appendChild(el('p','note','Si le crédit d\'un abonnement est épuisé, le travail est mis en pause et tu es prévenu.'));
 }
 function rolesPanel(c){
-    var mode=Roles.DEFAULT, name={claude:'Claude',codex:'Codex'};
-    try{var s=localStorage.getItem(KEY); if(s&&Roles.MODES[s]) mode=s;}catch(e){}
+    var mode=Roles.DEFAULT, testeur='claude', name={claude:'Claude',codex:'Codex'};
+    var testeurKey='mondev.roles.testeur';
+    function validMode(value){return typeof value==='string'&&Object.prototype.hasOwnProperty.call(Roles.MODES,value);}
+    function validTesteur(value){return value==='claude'||value==='codex';}
+    try{
+      var s=localStorage.getItem(KEY), t=localStorage.getItem(testeurKey);
+      if(validMode(s)) mode=s;
+      if(validTesteur(t)) testeur=t;
+    }catch(e){}
     para(c,'L\'exécuteur n\'est jamais son propre auditeur.');
-    var card=el('div','card'),box=el('div'),rows=el('tbody'),msg=el('span');msg.id='msg';msg.setAttribute('role','status');
-    card.appendChild(el('div','t','Mode de collaboration'));card.lastChild.style.marginBottom='8px';card.appendChild(box);c.appendChild(card);
-    var c2=el('div','card');c2.appendChild(el('div','t','Aperçu par phase'));c2.lastChild.style.marginBottom='8px';
+    var card=el('div','card'),rows=el('tbody'),msg=el('span');msg.id='msg';msg.setAttribute('role','status');
+    var executeur=el('select'), executeurLabel=el('label','t','Exécuteur');
+    executeur.id='roles-executeur';executeurLabel.htmlFor=executeur.id;
+    [['auto','Automatique (choix du projet)'],['claude_exec','Claude'],['codex_exec','Codex']].forEach(function(choix){
+      var option=el('option',null,choix[1]);option.value=choix[0];executeur.appendChild(option);
+    });
+    card.appendChild(executeurLabel);card.appendChild(executeur);
+    para(card,'Appliqué à la construction : Claude ou Codex forcent le bâtisseur ; Automatique garde celui du projet.');
+    c.appendChild(card);
+    var auditeurCard=el('div','card'), auditeur=el('p'), alternance;
+    auditeurCard.appendChild(el('div','t','Auditeur'));
+    auditeur.setAttribute('aria-live','polite');auditeurCard.appendChild(auditeur);
+    para(auditeurCard,"Imposé par le moteur : l'exécuteur ne peut pas être son propre auditeur.");
+    c.appendChild(auditeurCard);
+    function drawExecuteur(){
+      if(mode==='alternance'&&!alternance){
+        alternance=el('option',null,'Alternance (non appliquée)');
+        alternance.value='alternance';alternance.disabled=true;executeur.appendChild(alternance);
+      }
+      if(mode!=='alternance'&&alternance){alternance.remove();alternance=null;}
+      executeur.value=mode;
+      auditeur.textContent=mode==='claude_exec'?'Codex (l\'autre fournisseur)':
+        mode==='codex_exec'?'Claude (l\'autre fournisseur)':"L'autre fournisseur que le bâtisseur du projet";
+    }
+    var testeurCard=el('div','card'), label=el('label','t','Testeur'), select=el('select');
+    label.htmlFor='roles-testeur';select.id='roles-testeur';
+    ['claude','codex'].forEach(function(k){var option=el('option',null,name[k]);option.value=k;select.appendChild(option);});
+    select.value=testeur;
+    testeurCard.appendChild(label);testeurCard.appendChild(select);
+    para(testeurCard,'Écrit les tests à partir du plan, sans voir le code. Reste le même pendant tout un projet.');
+    para(testeurCard,'Enregistré, pas encore appliqué à la construction.');
+    var avertissement=el('p','note');avertissement.setAttribute('aria-live','polite');
+    testeurCard.appendChild(avertissement);c.appendChild(testeurCard);
+    function drawTesteur(){
+      if(mode==='auto'||mode==='alternance') avertissement.textContent='Le bâtisseur varie ; le testeur reste fixe.';
+      else if(mode===testeur+'_exec') avertissement.textContent="Le testeur et le bâtisseur sont le même modèle : l'indépendance est réduite.";
+      else avertissement.textContent='';
+      avertissement.hidden=!avertissement.textContent;
+    }
+    select.addEventListener('change',function(){testeur=select.value;msg.textContent='';drawTesteur();});
+    var c2=el('div','card');c2.appendChild(el('div','t','Aperçu indicatif (non appliqué à la construction)'));c2.lastChild.style.marginBottom='8px';
     var tb=el('table'),th=el('thead'),tr0=el('tr');['Phase','Exécuteur','Auditeur'].forEach(function(h){tr0.appendChild(el('th',null,h));});th.appendChild(tr0);tb.appendChild(th);tb.appendChild(rows);c2.appendChild(tb);c.appendChild(c2);
     function draw(){rows.textContent='';Roles.PHASES.forEach(function(p,i){var a=Roles.assign(mode,i),tr=el('tr');[p.label,name[a.executor],name[a.auditor]].forEach(function(v){tr.appendChild(el('td',null,v));});rows.appendChild(tr);});}
-    Object.keys(Roles.MODES).forEach(function(k){
-      var l=el('label','mode'),r=el('input'),w=el('div');r.type='radio';r.name='mode';r.value=k;r.checked=(k===mode);
-      w.appendChild(el('div','t',Roles.MODES[k].label));w.appendChild(el('div','d',Roles.MODES[k].desc));l.appendChild(r);l.appendChild(w);box.appendChild(l);
-      r.addEventListener('change',function(){mode=k;msg.textContent='';draw();});
+    executeur.addEventListener('change',function(){
+      mode=executeur.value;msg.textContent='';drawExecuteur();draw();drawTesteur();
     });
     c.appendChild(el('p','note','Abonnements uniquement: si le crédit d\'un abonnement est épuisé, le travail est mis en pause et tu es prévenu. Aucune facturation à l\'usage.'));
     var p=el('p'),b=el('button',null,'Enregistrer');b.type='button';p.appendChild(b);p.appendChild(msg);c.appendChild(p);
-    b.addEventListener('click',function(){var m=mode;try{localStorage.setItem(KEY,m);}catch(e){}fetch('/api/settings/roles',{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:m})}).then(function(r){msg.textContent=r.ok?'Choix enregistré sur le serveur.':'Échec de l\'enregistrement serveur (copie locale gardée).';}).catch(function(){msg.textContent='Serveur injoignable (copie locale gardée).';});});
-    fetch('/api/settings/roles',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null;}).then(function(j){if(j&&Roles.MODES[j.mode]){mode=j.mode;var x=box.querySelector('input[value="'+j.mode+'"]');if(x)x.checked=true;draw();}}).catch(function(){});
-    draw();
+    b.addEventListener('click',function(){
+      var choix={mode:mode,testeur:testeur};
+      try{localStorage.setItem(KEY,choix.mode);localStorage.setItem(testeurKey,choix.testeur);}catch(e){}
+      fetch('/api/settings/roles',{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(choix)}).then(function(r){
+        msg.textContent=r.ok?'Choix enregistré sur le serveur.':'Échec de l\'enregistrement serveur (copie locale gardée).';
+      }).catch(function(){msg.textContent='Serveur injoignable (copie locale gardée).';});
+    });
+    fetch('/api/settings/roles',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null;}).then(function(j){
+      if(!j)return;
+      if(validMode(j.mode))mode=j.mode;
+      if(validTesteur(j.testeur)){testeur=j.testeur;select.value=testeur;}
+      drawExecuteur();draw();drawTesteur();
+    }).catch(function(){});
+    drawExecuteur();draw();drawTesteur();
   }
   var R={
     '/atelier':{t:'Atelier',top:'/atelier',f:function(c){window.mondevAtelier(c);}},

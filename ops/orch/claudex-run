@@ -1,0 +1,25 @@
+#!/bin/sh
+# claudex-run : garde de lancement du runner Claudex Loop.
+H=/home/orch-exec
+LOG=/srv/mondev-work/loop/commands.log
+mode=other
+case "${1:-}" in review|build|inspect|check|roles) mode=$1 ;; esac
+ARGS=$(printf '%s ' "$@" | tr '\n\r' '  ')
+note() {
+  printf '%s user=%s mode=%s status=%s argv=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(id -un)" "$mode" "$1" "$ARGS" >> "$LOG" 2>/dev/null || true
+}
+for a in "$@"; do
+  opt=${a%%=*}
+  case "$opt" in
+    --u*)
+      case "--unreviewed-spec" in
+        "$opt"*)
+            if [ "${MONDEV_ADVISORY:-}" = 1 ]; then note advisory; continue; fi
+          note refused
+          echo "claudex-run: --unreviewed-spec est interdit (build sans revue de plan APPROVED). Utilisez --approval <result.json> d'une revue APPROVED." >&2
+          exit 2 ;;
+      esac ;;
+  esac
+done
+note launched
+exec "$H/venv/bin/python" "$H/claudex-loop/skills/claudex-loop/scripts/runner.py" "$@"
