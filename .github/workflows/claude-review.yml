@@ -26,7 +26,8 @@ jobs:
     steps:
       - name: Secret absent, relecture sautée
         if: env.JETON_PRESENT != 'true'
-        run: echo "CLAUDE_CODE_OAUTH_TOKEN absent : relecture Claude sautée (voir docs/RELECTURE_CLAUDE.md)."
+        run: |
+          echo "CLAUDE_CODE_OAUTH_TOKEN absent, relecture Claude sautée (voir docs/RELECTURE_CLAUDE.md)."
 
       - uses: actions/checkout@v4
         if: env.JETON_PRESENT == 'true'

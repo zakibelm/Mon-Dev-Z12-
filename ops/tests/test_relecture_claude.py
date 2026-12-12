@@ -8,6 +8,15 @@ WORKFLOW = (RACINE / '.github' / 'workflows' / 'claude-review.yml').read_text(en
 
 
 class RelectureClaude(unittest.TestCase):
+    def test_yaml_valide(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML absent')
+        for f in (RACINE / '.github' / 'workflows').glob('*.yml'):
+            with self.subTest(f.name):
+                self.assertIsInstance(yaml.safe_load(f.read_text(encoding='utf-8')), dict)
+
     def test_action_officielle_v1(self):
         self.assertIn('uses: anthropics/claude-code-action@v1', WORKFLOW)
 
