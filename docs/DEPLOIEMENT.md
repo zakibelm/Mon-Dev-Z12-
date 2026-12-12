@@ -14,6 +14,7 @@ Etat verifie le 2026-12-12 : chaque fichier ci-dessous etait identique entre le 
 | `ops/mondev-*` | `/usr/local/sbin/` (sauf `mondev-credit-gate` : `/usr/local/bin/`) |
 | `ops/orch/claude-wrapper`, `codex-wrapper` | `/home/orch-exec/` |
 | `ops/orch/claudex-run` | `/home/orch-exec/bin/claudex-run` |
+| `ops/lib/` (dont `spec_kit.py`, `testeur-gabarit.txt`) | `/usr/local/lib/mondev/` |
 
 ## Hors de Git
 

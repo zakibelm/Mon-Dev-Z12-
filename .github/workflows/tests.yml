@@ -43,3 +43,6 @@ jobs:
             esac
             echo "ok $f"
           done
+
+      - name: Tests des scripts du serveur (format de spec)
+        run: python3 -m unittest discover -s ops/tests -v

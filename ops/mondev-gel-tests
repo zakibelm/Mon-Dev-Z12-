@@ -17,6 +17,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+sys.path.insert(0, '/usr/local/lib/mondev')
+import spec_kit  # noqa: E402
+
 PROD = Path('/var/lib/mondev-tests-figes')
 STATE = Path('/var/lib/mondev-turns/turns.json')
 PROJECTS = Path('/srv/mondev-work/projects')
@@ -180,9 +183,28 @@ def plan_hash(pid, remplacement, state, projects_root):
     try:
         data = read_regular(folder / 'PLAN.md')
         expected = plan_trace_ids(data.decode('utf-8'), accepted if reserves_ok else ())
-        return sha(data), etat, verdict, expected
     except (OSError, Refus):
         raise Refus('PLAN.md doit être un fichier régulier lisible.') from None
+    spec = spec_hash(p, folder, expected)
+    return sha(data), etat, verdict, expected, spec
+
+
+def spec_hash(p, folder, expected):
+    """En Full stack, les exigences FR-xxx et critères SC-xxx de SPEC.md doivent être tracés."""
+    if not spec_kit.applicable(p):
+        return None
+    try:
+        data = spec_kit.lire(str(folder))
+    except (OSError, ValueError, UnicodeError):
+        raise Refus('SPEC.md illisible.') from None
+    if data is None:
+        raise Refus('SPEC.md absente en Full stack.')
+    text = data.decode('utf-8')
+    if spec_kit.verifier(text):
+        raise Refus('SPEC.md non conforme au format.')
+    for identifier, kind in spec_kit.identifiants(text).items():
+        expected.setdefault(identifier, kind)
+    return sha(data)
 
 
 def plan_trace_ids(text, accepted):
@@ -419,7 +441,7 @@ def main():
     reason = args.remplacer
     if reason is not None and (not reason.strip() or not reason.isprintable()):
         raise Refus('Raison de remplacement vide ou multiligne.')
-    plan, etat, verdict, expected = (None, None, None, {}) if args.sans_verif_projet else plan_hash(
+    plan, etat, verdict, expected, spec = (None, None, None, {}, None) if args.sans_verif_projet else plan_hash(
         args.pid, reason is not None, state, projects_root)
     testeur = None
     try:
@@ -466,6 +488,8 @@ def main():
                     'taille':len(data), 'date':stamp, 'source':args.fichier.name, 'etat_au_gel':etat,
                     'verdict_au_gel':verdict,
                     'tracabilite':{'fichier':TRACE_FILE, 'sha256':sha(annex)}}
+        if spec is not None:
+            manifest['sha256_spec'] = spec
         if testeur is not None:
             manifest['testeur'] = testeur
         if reason is not None:

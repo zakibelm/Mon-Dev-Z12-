@@ -16,10 +16,14 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+sys.path.insert(0, '/usr/local/lib/mondev')
+import spec_kit  # noqa: E402
+
 DATA = Path('/var/lib/mondev-testeur')
 FROZEN = Path('/var/lib/mondev-tests-figes')
 LOG = Path('/root/mondev-testeur.log')
 TEMPLATE = Path('/usr/local/lib/mondev/testeur-gabarit.txt')
+SPEC_SEPARATEUR = '\n\n--- SPÉCIFICATION (SPEC.md, format Spec Kit) ---\n'.encode('utf-8')
 DEFAULT_STATE = '/var/lib/mondev-turns/turns.json'
 DEFAULT_PROJECTS = '/srv/mondev-work/projects'
 DEFAULT_SETTINGS = '/var/lib/mondev/settings.json'
@@ -131,11 +135,27 @@ def prompt_for(pid, root, overrides):
     plan = lire(project/'PLAN.md', 200000)
     plan.decode('utf-8', errors='strict')
     demande(plan)
+    spec = specification(p, project)
     template = lire(TEMPLATE, 200000)
     if template.count(b'{{PLAN}}') != 1:
         raise Refus('Marqueur PLAN du gabarit invalide.')
     before, after = template.split(b'{{PLAN}}', 1)
-    return before + plan + after
+    return before + plan + after + spec
+
+
+def specification(p, project):
+    """SPEC.md fait partie du contrat des projets Full stack (format Spec Kit)."""
+    if not spec_kit.applicable(p):
+        return b''
+    try:
+        data = spec_kit.lire(str(project))
+    except (OSError, ValueError, UnicodeError):
+        raise Refus('SPEC.md illisible.') from None
+    if data is None:
+        raise Refus('SPEC.md absente : étape Contrat requise en Full stack.')
+    if spec_kit.verifier(data.decode('utf-8')):
+        raise Refus('SPEC.md non conforme au format.')
+    return SPEC_SEPARATEUR + data
 
 
 def contient_outil(item):

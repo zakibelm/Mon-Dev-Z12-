@@ -38,6 +38,10 @@ done
 put "$S/ops/orch/claude-wrapper" /home/orch-exec/claude-wrapper 755
 put "$S/ops/orch/codex-wrapper"  /home/orch-exec/codex-wrapper 755
 put "$S/ops/orch/claudex-run"    /home/orch-exec/bin/claudex-run 755
+for f in $(cd "$S/ops/lib" && find . -type f ! -path "*/__pycache__/*" ! -name "*.pyc" | sort); do
+  f=${f#./}
+  put "$S/ops/lib/$f" "/usr/local/lib/mondev/$f"
+done
 
 if [ "$MODE" = --check ]; then echo "$N ecart(s)"; exit 0; fi
 if [ -n "$D" ]; then echo "$N fichier(s) installes sous $D (services non touches)"; exit 0; fi

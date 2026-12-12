@@ -9,6 +9,8 @@ from pathlib import Path
 import pwd
 import shutil
 import glob, grp, json, os, re, secrets, selectors, signal, stat, subprocess, sys, tempfile, time
+sys.path.insert(0, '/usr/local/lib/mondev')
+import spec_kit  # noqa: E402  (format de spec Spec Kit)
 
 REQ = os.environ.get('MONDEV_TURN_REQ', '/var/lib/mondev/turn-request.json')
 STATE = os.environ.get('MONDEV_TURNS', '/var/lib/mondev-turns/turns.json')
@@ -621,11 +623,10 @@ REGLE IMPERATIVE DE DIVERGENCE (verifiee automatiquement apres ton tour, echec s
 
 CONTRAT = """## Etape contrat (full stack)
 
-Tu es l'architecte du projet. Avant tout code, ecris CONTRAT.md a la racine du depot avec ces sections : ## Endpoints (pour chacun : methode, chemin, but, authentification, corps de requete JSON avec types, reponse de succes JSON avec types, erreurs possibles avec code HTTP et corps), ## Modeles de donnees, ## Regles communes (format des dates, pagination, format des erreurs, CORS), ## Ecrans (quel ecran appelle quel endpoint). Ecris aussi contrat/exemples.json : une requete et une reponse d'exemple par endpoint, en JSON valide. N'ecris aucun code applicatif a cette etape. Regle imperative pour la suite : le back-end ET l'interface respectent ce contrat a la lettre ; toute divergence modifie d'abord CONTRAT.md.
-"""
-PROOF0 = 'test -s CONTRAT.md && grep -q "## Endpoints" CONTRAT.md && grep -q "## Modeles" CONTRAT.md && python3 -m json.tool contrat/exemples.json > /dev/null'
-FRONT1 = FRONT1 + "\n\nSi CONTRAT.md existe a la racine du depot, l'interface n'appelle que les endpoints qu'il decrit (memes chemins, memes champs) ; rien d'invente.\n"
-FRONT2 = FRONT2 + "\n\nSi CONTRAT.md existe a la racine du depot, les variantes n'appellent que les endpoints qu'il decrit (memes chemins, memes champs) ; rien d'invente.\n"
+Tu es l'architecte du projet. Avant tout code, ecris d'abord SPEC.md a la racine du depot, au format de specification Spec Kit decrit plus bas, a partir de la Demande et du plan seulement. Puis ecris CONTRAT.md a la racine du depot avec ces sections : ## Endpoints (pour chacun : methode, chemin, but, authentification, corps de requete JSON avec types, reponse de succes JSON avec types, erreurs possibles avec code HTTP et corps), ## Modeles de donnees, ## Regles communes (format des dates, pagination, format des erreurs, CORS), ## Ecrans (quel ecran appelle quel endpoint). Ecris aussi contrat/exemples.json : une requete et une reponse d'exemple par endpoint, en JSON valide. N'ecris aucun code applicatif a cette etape. Dans CONTRAT.md, chaque endpoint cite les exigences FR-xxx de SPEC.md qu'il sert. Regle imperative pour la suite : le back-end ET l'interface respectent SPEC.md et ce contrat a la lettre ; toute divergence de contrat modifie d'abord CONTRAT.md. SPEC.md est la reference du testeur independant : apres cette etape, ne le modifie plus ; si le code ne peut pas la respecter, signale l'ecart au lieu de changer la specification.\n\n### Format de SPEC.md (Spec Kit)\n\nRecits utilisateur classes par priorite (P1 le plus important), chacun testable seul, avec scenarios d'acceptation Etant donne / Quand / Alors ; cas limites ; exigences fonctionnelles numerotees FR-001, FR-002... (une capacite precise et verifiable chacune) ; criteres de reussite mesurables SC-001, SC-002... ; hypotheses. Un point flou est marque [A CLARIFIER : question] dans l'exigence concernee, trois au maximum ; ne devine pas. Gabarit (bloc de code a recopier puis remplir, sans l'indentation) :\n\n""" + '\n'.join(('    ' + l) if l else '' for l in ['\x60\x60\x60markdown'] + spec_kit.GABARIT.splitlines() + ['\x60\x60\x60']) + '\n'
+PROOF0 = 'python3 /usr/local/lib/mondev/spec_kit.py check SPEC.md && test -s CONTRAT.md && grep -q "## Endpoints" CONTRAT.md && grep -q "## Modeles" CONTRAT.md && python3 -m json.tool contrat/exemples.json > /dev/null'
+FRONT1 = FRONT1 + "\n\nSi CONTRAT.md existe a la racine du depot, l'interface n'appelle que les endpoints qu'il decrit (memes chemins, memes champs) ; rien d'invente. Si SPEC.md existe, l'interface couvre ses recits utilisateur, en commencant par la priorite P1, et ses exigences FR-xxx ; elle ne modifie pas SPEC.md.\n"
+FRONT2 = FRONT2 + "\n\nSi CONTRAT.md existe a la racine du depot, les variantes n'appellent que les endpoints qu'il decrit (memes chemins, memes champs) ; rien d'invente. Si SPEC.md existe, les variantes couvrent ses recits utilisateur, en commencant par la priorite P1 ; elles ne modifient pas SPEC.md.\n"
 
 def ab_check(d):
     try:
@@ -688,7 +689,7 @@ def plan_fingerprint(pid):
     return hashlib.sha256(current_plan_bytes(pid)).hexdigest()
 
 
-def frozen_plan_fingerprint(pid, folder=None):
+def frozen_manifest(pid, folder=None):
     folder = Path(FROZEN_ROOT) / pid if folder is None else Path(folder)
     manifest = folder / 'manifeste.json'
     info = manifest.lstat()
@@ -698,10 +699,37 @@ def frozen_plan_fingerprint(pid, folder=None):
     if data is None or len(data) > 8192:
         raise ValueError('Manifeste du juge illisible.')
     record = json.loads(data)
-    old = record.get('sha256_plan') if isinstance(record, dict) and record.get('pid') == pid else None
+    if not isinstance(record, dict) or record.get('pid') != pid:
+        raise ValueError('Manifeste du juge non conforme.')
+    return record
+
+
+def frozen_plan_fingerprint(pid, folder=None):
+    old = frozen_manifest(pid, folder).get('sha256_plan')
     if not isinstance(old, str) or not re.fullmatch(r'[a-f0-9]{64}', old):
         raise ValueError('Empreinte du plan au gel absente.')
     return old
+
+
+def frozen_spec_fingerprint(pid, folder=None):
+    """Empreinte de SPEC.md au gel, ou None pour un gel sans spécification."""
+    record = frozen_manifest(pid, folder)
+    if 'sha256_spec' not in record:
+        return None
+    old = record['sha256_spec']
+    if not isinstance(old, str) or not re.fullmatch(r'[a-f0-9]{64}', old):
+        raise ValueError('Empreinte de la spécification au gel invalide.')
+    return old
+
+
+def spec_fingerprint(pid):
+    data = spec_kit.lire(os.path.join(PROJ, pid))
+    return None if data is None else spec_kit.empreinte(data)
+
+
+def spec_mismatch(pid):
+    old = frozen_spec_fingerprint(pid)
+    return old is not None and old != spec_fingerprint(pid)
 
 
 def frozen_for(pid):
@@ -709,8 +737,9 @@ def frozen_for(pid):
     if not judge or judge == 'invalide':
         return judge
     try:
-        return judge if frozen_plan_fingerprint(pid) == plan_fingerprint(pid) else 'invalide'
-    except (OSError, ValueError):
+        same = frozen_plan_fingerprint(pid) == plan_fingerprint(pid) and not spec_mismatch(pid)
+        return judge if same else 'invalide'
+    except (OSError, ValueError, UnicodeError):
         return 'invalide'
 
 
@@ -722,6 +751,35 @@ def stale_frozen_plan(pid):
         return frozen_plan_fingerprint(pid) != plan_fingerprint(pid)
     except (OSError, ValueError):
         return False
+
+
+def stale_frozen_spec(pid):
+    judge = frozen_file_for(pid)
+    if not judge or judge == 'invalide':
+        return False
+    try:
+        return spec_mismatch(pid)
+    except (OSError, ValueError, UnicodeError):
+        return False
+
+
+def spec_gate(p, pid):
+    """Un tour Full stack commence par une SPEC.md conforme, écrite à l'étape Contrat."""
+    if not spec_kit.applicable(p):
+        return None
+    judge = frozen_file_for(pid)
+    if judge and judge != 'invalide':
+        return None
+    try:
+        data = spec_kit.lire(os.path.join(PROJ, pid))
+    except (OSError, ValueError, UnicodeError):
+        return SPEC_INVALID_MESSAGE % 'fichier illisible.'
+    if data is None:
+        return SPEC_MISSING_MESSAGE
+    errors = spec_kit.verifier(data.decode('utf-8'))
+    if errors:
+        return SPEC_INVALID_MESSAGE % errors[0]
+    return None
 
 
 def sync_directory(path):
@@ -1362,6 +1420,9 @@ CORRECTION_RESERVE_SECONDS = 780
 CORRECTION_MIN_SECONDS = 180
 monotonic_now = time.monotonic
 STALE_PLAN_MESSAGE = 'Plan modifié depuis le gel : construction arrêtée. Faites relire le plan avant de relancer.'
+STALE_SPEC_MESSAGE = 'SPEC.md modifiée depuis le gel des tests : construction arrêtée. Rétablissez la spécification gelée ou refaites l’étape Contrat et la revue.'
+SPEC_MISSING_MESSAGE = 'Full stack : lance d’abord l’étape Contrat, qui écrit la spécification SPEC.md.'
+SPEC_INVALID_MESSAGE = 'Full stack : SPEC.md non conforme (%s) Refais l’étape Contrat.'
 
 
 def service_deadline():
@@ -1508,6 +1569,14 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
         return
     if stage == 2 and p.get('phase') not in ('front1_choisi', 'front2'):
         return
+    if stage is None and stale_frozen_spec(pid):
+        p.update(etat='construction_echec', statut='failed', fin=iso(), message=STALE_SPEC_MESSAGE)
+        return
+    if stage is None and feedback is None:
+        spec_error = spec_gate(p, pid)
+        if spec_error:
+            p['message'] = spec_error
+            return
     renewable_plan = None
     if stage is None and stale_frozen_plan(pid):
         if feedback is None and os.path.exists(FLAG):
@@ -1615,6 +1684,9 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
         h0 = as_orch('git', '-C', d, 'rev-parse', 'HEAD').stdout.strip()
         if stage is None and stale_frozen_plan(pid):
             p.update(etat='construction_echec', statut='failed', fin=iso(), message=STALE_PLAN_MESSAGE)
+            return
+        if stage is None and stale_frozen_spec(pid):
+            p.update(etat='construction_echec', statut='failed', fin=iso(), message=STALE_SPEC_MESSAGE)
             return
         round_seconds = default_build_timeout(p)
         if feedback is not None:
