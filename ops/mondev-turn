@@ -309,6 +309,21 @@ def do_note(j, pid, text):
     if not str(p.get('etat', '')).endswith('_en_cours'):
         p['message'] = 'Remarque ajoutee au plan du projet. Rien de payant ne tourne. Elle sera prise en compte au prochain tour.'
 
+METHODE_TITRE = '## Methode de construction (consigne pour le constructeur, hors contrat)'
+METHODE = '\n' + METHODE_TITRE + '''
+
+Cette section guide le constructeur ; ce n'est pas une exigence du produit.
+
+1. Avant d'ecrire du code, ecris TACHES.md a la racine du depot (methode Superpowers, writing-plans) : en tete, **But**, **Architecture** et **Points a surveiller** (les cas qui casseraient sans test). Puis une section par tache, `### Tache N : titre`, la plus petite unite qui a son propre test, avec :
+   - **Fichiers** : chemins exacts a creer, modifier et tester ;
+   - les etapes en cases a cocher, dans cet ordre : `- [ ] Ecrire le test qui echoue`, `- [ ] Lancer le test : il echoue`, `- [ ] Ecrire le code minimal`, `- [ ] Lancer le test : il passe`, `- [ ] Relire la tache (conforme au plan, qualite) et faire le commit` ;
+   - **Verification** : la commande exacte et le resultat qui prouve que la tache est faite.
+   Aucun « a definir » ni « gerer les cas limites » sans les nommer.
+2. Execute les taches dans l'ordre. Coche chaque etape faite dans TACHES.md. Une tache n'est finie que si sa verification passe et que sa relecture ne trouve rien de bloquant ; sinon corrige avant de passer a la suivante.
+3. A la fin, relis l'ensemble des changements contre le plan et TACHES.md, et corrige ce qui est critique ou important.
+'''
+
+
 def do_plan(j, text, mode='auto'):
     pid = 'p-%s-%s' % (time.strftime('%Y%m%d-%H%M%S', time.gmtime()), secrets.token_hex(2))
     d = os.path.join(PROJ, pid)
@@ -319,7 +334,7 @@ def do_plan(j, text, mode='auto'):
     else:
         os.makedirs(d)
     title = (text.strip().splitlines() or ['Projet'])[0][:60]
-    body = '# Plan\n\n## Demande\n\n' + text.strip() + '\n'
+    body = '# Plan\n\n## Demande\n\n' + text.strip() + '\n' + METHODE
     plan = os.path.join(d, 'PLAN.md')
     with open(plan, 'w') as f:
         f.write(body)
@@ -1023,6 +1038,53 @@ def bilan_paths_safe(project):
         return not stat.S_ISLNK((sorties / 'serveur-tests.json').lstat().st_mode)
     except FileNotFoundError:
         return True
+
+
+TACHE_TITRE = re.compile(r'^###\s+T[aâ]che\s+\d+\s*:', re.IGNORECASE)
+CASE = re.compile(r'^\s*[-*]\s+\[( |x|X)\]\s')
+
+
+def taches(texte):
+    """Taches de TACHES.md : titre, fichiers et verification presents, cases cochees ou non."""
+    liste = []
+    for ligne in texte.splitlines():
+        if TACHE_TITRE.match(ligne):
+            liste.append({'titre': ligne.split(':', 1)[1].strip(), 'fichiers': False, 'verification': False,
+                          'faites': 0, 'etapes': 0})
+        elif liste:
+            t = liste[-1]
+            plat = ligne.lower()
+            if '**fichiers**' in plat:
+                t['fichiers'] = True
+            if '**verification**' in plat or '**vérification**' in plat:
+                t['verification'] = True
+            m = CASE.match(ligne)
+            if m:
+                t['etapes'] += 1
+                t['faites'] += m[1] != ' '
+    return liste
+
+
+def taches_bilan(d):
+    """Phrase ajoutee au message de fin de construction (sans bloquer)."""
+    try:
+        path = Path(d) / 'TACHES.md'
+        if path.is_symlink() or not path.is_file():
+            return ' Plan en taches (TACHES.md) absent.'
+        data = readsafe(path, 200001)
+        if data is None or len(data) > 200000:
+            return ' Plan en taches (TACHES.md) illisible.'
+        liste = taches(data.decode('utf-8', errors='replace'))
+    except OSError:
+        return ' Plan en taches (TACHES.md) illisible.'
+    if not liste:
+        return ' Plan en taches (TACHES.md) sans tache au bon format.'
+    finies = sum(1 for t in liste if t['etapes'] and t['faites'] == t['etapes'])
+    incompletes = sum(1 for t in liste if not (t['fichiers'] and t['verification']))
+    phrase = ' Plan en taches : %d/%d terminees.' % (finies, len(liste))
+    if incompletes:
+        phrase += ' %d sans fichiers ou verification.' % incompletes
+    return phrase
 
 
 def commit_build(d, name):
@@ -1787,6 +1849,7 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
              message='Construction terminee (%d fichier(s)).' % nf if ok else 'La construction a echoue (code %s, statut %s, %d fichier(s)).' % (code, st, nf))
     if ok and stage is None:
         p['phase'] = 'complet'
+        p['message'] += taches_bilan(d)
         if feedback is not None:
             p['message'] += f' Réussi après correction au tour {tour} sur 3.'
         if p.get('mode_eff') == 'code':
