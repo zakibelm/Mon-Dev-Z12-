@@ -20,7 +20,7 @@ class ClaudeCodeUI(unittest.TestCase):
     def test_boucle_locale_seulement(self):
         v = variables(ENV)
         self.assertEqual(v['HOST'], '127.0.0.1')
-        self.assertEqual(v['SERVER_PORT'], '3001')
+        self.assertEqual(v['SERVER_PORT'], '3011')
         self.assertNotIn('0.0.0.0', ENV + UNITE + SETUP)
         self.assertNotIn('VITE_IS_PLATFORM', ENV)
 
@@ -31,7 +31,7 @@ class ClaudeCodeUI(unittest.TestCase):
         self.assertNotRegex(UNITE, r'User=(root|cl-exec|cx-exec|orch-exec)')
 
     def test_rien_d_ouvert_dans_nginx_ni_le_pare_feu(self):
-        self.assertNotIn('3001', NGINX)
+        self.assertNotIn('3011', NGINX)
         for interdit in ('ufw', 'iptables', 'nft ', 'firewall'):
             self.assertNotIn(interdit, SETUP)
 
@@ -42,7 +42,12 @@ class ClaudeCodeUI(unittest.TestCase):
     def test_service_arrete_sans_tailscale(self):
         self.assertIn('tailscale status', SETUP)
         self.assertRegex(SETUP, r'else\n\s+systemctl stop mondev-cloudcli')
-        self.assertIn('tailscale serve --bg "$PORT"', SETUP)
+        self.assertIn('tailscale serve --bg --https="$TS_PORT" "http://127.0.0.1:$PORT"', SETUP)
+
+    def test_port_deja_pris_rien_ne_demarre(self):
+        avant, apres = SETUP.split('systemctl start mondev-cloudcli', 1)
+        self.assertIn('deja pris par un autre service', avant)
+        self.assertIn('TS_PORT=8444', SETUP)
 
     def test_ecoute_verifiee_sinon_arret(self):
         self.assertIn('ss -ltnH', SETUP)

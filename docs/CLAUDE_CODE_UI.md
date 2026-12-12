@@ -5,8 +5,9 @@
 ## Sécurité
 
 - Compte dédié `ccui`, sans sudo, avec sa propre connexion Claude, séparée des comptes de l'orchestrateur.
-- Écoute sur `127.0.0.1:3001` seulement (`HOST=127.0.0.1`). Rien n'est ouvert dans nginx ni dans le pare-feu.
-- Accès depuis les appareils de Zaki par Tailscale (`tailscale serve`), visible seulement sur son réseau Tailscale. Jamais par l'adresse publique.
+- Écoute sur `127.0.0.1:3011` seulement (`HOST=127.0.0.1`). Rien n'est ouvert dans nginx ni dans le pare-feu.
+- Accès depuis les appareils de Zaki par Tailscale (`tailscale serve` sur le port 8444, sans toucher à ce qui est déjà servi), visible seulement sur son réseau Tailscale. Jamais par l'adresse publique.
+- Le port 3001 était déjà pris sur le VPS par un autre service : l'interface utilise 3011, et le script s'arrête si le port est occupé.
 - Un seul utilisateur. Il est créé par le script d'installation avec un mot de passe aléatoire, écrit dans `/etc/mondev/cloudcli-identifiants` (root seulement) et jamais affiché. Personne d'autre ne peut prendre la place.
 - Sans Tailscale connecté, le service reste arrêté.
 

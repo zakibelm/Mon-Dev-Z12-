@@ -1,6 +1,7 @@
 #!/bin/bash
 # mondev-cloudcli-setup : installe Claude Code UI (CloudCLI) pour le compte non privilegie ccui.
-# Idempotent. N'ouvre rien dans nginx ni dans le pare-feu. Le service ecoute sur 127.0.0.1:3001.
+# Idempotent. N'ouvre rien dans nginx ni dans le pare-feu. Le service ecoute sur 127.0.0.1:3011.
+# Tailscale le sert sur le port 8444 du reseau Tailscale, sans toucher aux autres services servis.
 # Sans Tailscale connecte, le service est laisse arrete.
 # Le mot de passe du seul utilisateur est ecrit dans /etc/mondev/cloudcli-identifiants (root, 600)
 # et n'est jamais affiche.
@@ -11,7 +12,8 @@ U=ccui
 H=/home/$U
 APP=$H/app
 ID=/etc/mondev/cloudcli-identifiants
-PORT=3001
+PORT=3011
+TS_PORT=8444
 
 id -u "$U" >/dev/null 2>&1 || useradd --create-home --home-dir "$H" --shell /bin/bash --user-group "$U"
 chmod 750 "$H"
@@ -26,6 +28,10 @@ fi
 echo "CLI Claude du compte $U : $(runuser -u "$U" -- "$H/.local/bin/claude" --version 2>/dev/null || echo absente)"
 
 systemctl daemon-reload
+if ! systemctl is-active -q mondev-cloudcli && [ -n "$(ss -ltnH "sport = :$PORT")" ]; then
+  echo "ECHEC : le port $PORT est deja pris par un autre service ; rien n'est demarre." >&2
+  exit 1
+fi
 systemctl start mondev-cloudcli
 for i in $(seq 1 30); do
   curl -fsS "http://127.0.0.1:$PORT/api/auth/status" >/dev/null 2>&1 && break
@@ -57,7 +63,7 @@ else
 fi
 
 if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then
-  tailscale serve --bg "$PORT" >/dev/null
+  tailscale serve --bg --https="$TS_PORT" "http://127.0.0.1:$PORT" >/dev/null
   systemctl enable mondev-cloudcli >/dev/null 2>&1
   echo "Tailscale connecte : interface servie sur le reseau Tailscale seulement."
 else

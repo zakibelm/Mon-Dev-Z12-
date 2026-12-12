@@ -1,5 +1,5 @@
 [Unit]
-Description=Claude Code UI (CloudCLI) sur 127.0.0.1:3001, compte ccui, acces par Tailscale seulement
+Description=Claude Code UI (CloudCLI) sur 127.0.0.1:3011, compte ccui, acces par Tailscale seulement
 After=network-online.target
 Wants=network-online.target
 
