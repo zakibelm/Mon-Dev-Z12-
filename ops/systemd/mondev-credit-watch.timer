@@ -1,0 +1,8 @@
+[Unit]
+Description=Mon-Dev-Z12 detection credit epuise (1 min)
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=60
+AccuracySec=5s
+[Install]
+WantedBy=timers.target

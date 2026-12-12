@@ -1,0 +1,5 @@
+[Unit]
+Description=Sauvegarde PostgreSQL z12_reception
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mondev-pg-backup

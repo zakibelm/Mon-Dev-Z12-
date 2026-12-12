@@ -1,0 +1,7 @@
+[Unit]
+Description=Watch mondev login requests (written by mondev-api)
+[Path]
+PathChanged=/var/lib/mondev/login-request.json
+Unit=mondev-subs-login.service
+[Install]
+WantedBy=multi-user.target

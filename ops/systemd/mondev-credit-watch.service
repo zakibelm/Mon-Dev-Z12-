@@ -1,0 +1,11 @@
+[Unit]
+Description=Mon-Dev-Z12 detection credit epuise
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mondev-credit-watch
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mondev /var/lib/mondev-credit
+ReadOnlyPaths=/srv/mondev-work/artifacts /etc/mondev
