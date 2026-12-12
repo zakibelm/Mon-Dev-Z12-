@@ -167,6 +167,9 @@ def append_plan(p, marker, block):
     as_orch('git', '-C', d, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Plan complete')
 
 
+FORMULAIRE = re.compile(r'formulaire|contact|inscription|connexion|login|mot de passe|compte|infolettre|newsletter', re.I)
+
+
 def add_standard(p):
     t = (p.get('titre') or '').lower()
     if not IFACE.search(t):
@@ -179,14 +182,23 @@ def add_standard(p):
         champs = 'courriel, mot de passe (8 caracteres minimum), lien Mot de passe oublie vers un ecran de reinitialisation par courriel, case Se souvenir de moi'
     elif re.search(r'inscription|compte', t):
         champs = 'nom, courriel, mot de passe (8 caracteres minimum) avec confirmation, acceptation des conditions, lien Deja inscrit vers la connexion'
-    else:
+    elif FORMULAIRE.search(t):
         champs = 'champs usuels pour cette demande'
+    else:
+        champs = None
     lines = ['', '## Valeurs standard (completees automatiquement)', '',
-        '- Livrable : un seul fichier index.html (HTML, CSS et JavaScript simples, sans dependance externe ni appel reseau).',
-        '- Champs : ' + champs + '.',
-        '- Validation : champs vides ou espaces seuls refuses, courriel au format valide, message d erreur en francais sous chaque champ.',
-        '- Soumission : formulaire intercepte (preventDefault), aucune requete reseau, message de confirmation clair ; demonstration seulement.',
-        '- Accessibilite : html lang fr, libelle lie a chaque champ, erreurs annoncees (aria-live), focus clavier visible, contraste AA.',
+        '- Livrable : un seul fichier index.html (HTML, CSS et JavaScript simples, sans dependance externe ni appel reseau).']
+    if champs is not None:
+        lines += [
+            '- Champs : ' + champs + '.',
+            '- Validation : champs vides ou espaces seuls refuses, courriel au format valide, message d erreur en francais sous chaque champ.',
+            '- Soumission : formulaire intercepte (preventDefault), aucune requete reseau, message de confirmation clair ; demonstration seulement.',
+            '- Accessibilite : html lang fr, libelle lie a chaque champ, erreurs annoncees (aria-live), focus clavier visible, contraste AA.']
+    else:
+        lines += [
+            '- Pas de formulaire : la demande n en prevoit pas ; aucune saisie ni soumission n est ajoutee.',
+            '- Accessibilite : html lang fr, titres hierarchises, liens et boutons utilisables au clavier, focus clavier visible, contraste AA.']
+    lines += [
         '- Affichage : lisible sur mobile (320 px) comme sur ordinateur.',
         '- Design : suit les precisions choisies ; l assistant front-end choisit la palette et la typographie.']
     append_plan(p, '## Valeurs standard', chr(10).join(lines) + chr(10))
