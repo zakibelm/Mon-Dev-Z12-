@@ -321,6 +321,8 @@ Cette section guide le constructeur ; ce n'est pas une exigence du produit.
    Aucun « a definir » ni « gerer les cas limites » sans les nommer.
 2. Execute les taches dans l'ordre. Coche chaque etape faite dans TACHES.md. Une tache n'est finie que si sa verification passe et que sa relecture ne trouve rien de bloquant ; sinon corrige avant de passer a la suivante.
 3. A la fin, relis l'ensemble des changements contre le plan et TACHES.md, et corrige ce qui est critique ou important.
+4. Progression (methode Autonomous Coding Agent) : apres chaque tache terminee, fais un commit Git, puis mets a jour PROGRESSION.md a la racine du depot. Sa premiere ligne est exactement `Progression : X/Y taches` ; ensuite, ce qui est fait, ce qui reste et la prochaine etape. A la fin d'une tache, aucun changement ne reste hors de Git.
+5. Au debut de chaque tour, si PROGRESSION.md existe deja : lis-le avec `git log --oneline -20` et TACHES.md, relance la verification de la derniere tache terminee, puis reprends a la premiere tache non terminee, sans refaire ce qui est fait.
 '''
 
 
@@ -1116,6 +1118,35 @@ def start_activity(p, step, number, total, round_number):
                     'attendu_secondes': expected}
 
 
+PROGRESSION_LIGNE = re.compile(r'^\s*Progression\s*:\s*(\d{1,4})\s*/\s*(\d{1,4})\b', re.IGNORECASE)
+
+
+def progression(d):
+    """(faites, total) lus en tete de PROGRESSION.md, ou None."""
+    path = Path(d) / 'PROGRESSION.md'
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+    except OSError:
+        return None
+    data = readsafe(path, 65536)
+    if not data:
+        return None
+    for ligne in data.decode('utf-8', errors='replace').splitlines()[:20]:
+        m = PROGRESSION_LIGNE.match(ligne)
+        if m:
+            faites, total = int(m[1]), int(m[2])
+            return (faites, total) if 0 <= faites <= total and total > 0 else None
+    return None
+
+
+def note_progression(d, prefixe):
+    etat = progression(d)
+    if etat is None:
+        return ''
+    return ' %s %d/%d taches (PROGRESSION.md).' % (prefixe, etat[0], etat[1])
+
+
 def clear_abandoned_activities(j):
     changed = False
     for p in j['projets']:
@@ -1123,8 +1154,13 @@ def clear_abandoned_activities(j):
             continue
         p.pop('activite')
         if p.get('etat') in ('revue_terminee', 'construction_en_cours'):
-            p.update(etat='construction_echec', statut='failed', fin=iso(),
-                     message='Travail interrompu avant la fin. Vérifiez le dernier état avant de relancer.')
+            message = 'Travail interrompu avant la fin. Vérifiez le dernier état avant de relancer.'
+            if isinstance(p.get('id'), str) and IDRE.match(p['id']):
+                note = note_progression(os.path.join(PROJ, p['id']), 'Progression gardee :')
+                if note:
+                    message = ('Travail interrompu avant la fin.' + note
+                               + ' Relancer la construction reprend a la tache suivante.')
+            p.update(etat='construction_echec', statut='failed', fin=iso(), message=message)
         changed = True
     return changed
 
@@ -1708,6 +1744,7 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
         if error:
             p.update(message=error + notice)
             return
+        notice += note_progression(d, 'Reprise depuis')
     if stage is None and feedback is None and not (p.get('mode_eff') == 'code' and accepted_reserves(p)):
         add_standard(p)
         add_advice(p)
