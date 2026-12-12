@@ -44,6 +44,20 @@ function readSubs() {
     return { claude: j.claude, chatgpt: j.chatgpt, updated: j.updated };
   } catch (e) { return none; }
 }
+function readConso() {
+  // Consommation estimée par ccusage (agrégats seulement), écrite par mondev-conso.
+  const none = { disponible: false, estimation: true };
+  try {
+    const f = process.env.MONDEV_CONSO || '/var/lib/mondev/conso.json';
+    const st = fs.statSync(f);
+    if (!st.isFile() || st.size > 65536) return none;
+    const j = JSON.parse(fs.readFileSync(f, 'utf8'));
+    if (!j || j.estimation !== true || typeof j.maj !== 'string' || !ISO.test(j.maj)) return none;
+    const outil = (o) => (o && typeof o === 'object' && o.aujourdhui && o.trente_jours) ? o : null;
+    return { disponible: true, estimation: true, source: String(j.source || ''), maj: j.maj, note: String(j.note || ''),
+      taux_usd_cad: typeof j.taux_usd_cad === 'number' ? j.taux_usd_cad : null, claude: outil(j.claude), codex: outil(j.codex) };
+  } catch (e) { return none; }
+}
 const PROVIDERS = ['chatgpt', 'claude'];
 const CODE_RE = /^[A-Za-z0-9_#-]{10,200}$/;
 const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
@@ -693,6 +707,7 @@ const tm = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/review$/.exec(req.url);
       return send(res, 202, { ok: true });
     }
     if (req.url === '/api/subscriptions') return req.method === 'GET' ? send(res, 200, readSubs()) : send(res, 405, { error: 'method' });
+    if (req.url === '/api/conso') return req.method === 'GET' ? send(res, 200, readConso()) : send(res, 405, { error: 'method' });
     if (req.url !== '/api/settings/roles') return send(res, 404, { error: 'not_found' });
     if (req.method === 'GET') return send(res, 200, read());
     if (req.method === 'PUT' && allowWrite) {

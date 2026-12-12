@@ -43,12 +43,21 @@ for f in $(cd "$S/ops/lib" && find . -type f ! -path "*/__pycache__/*" ! -name "
   put "$S/ops/lib/$f" "/usr/local/lib/mondev/$f"
 done
 
+put "$S/ops/systemd/mondev-conso.service" /etc/systemd/system/mondev-conso.service
+put "$S/ops/systemd/mondev-conso.timer" /etc/systemd/system/mondev-conso.timer
+for f in package.json package-lock.json; do put "$S/ops/conso/$f" "/opt/mondev-conso/$f"; done
+
 if [ "$MODE" = --check ]; then echo "$N ecart(s)"; exit 0; fi
 if [ -n "$D" ]; then echo "$N fichier(s) installes sous $D (services non touches)"; exit 0; fi
 nginx -t
 systemctl reload nginx
 systemctl daemon-reload
 systemctl restart mondev-api
+v=$(/opt/mondev-conso/node_modules/.bin/ccusage --version 2>/dev/null || true)
+if [ "$v" != "ccusage $(sed -n 's/.*"ccusage": "\(.*\)".*/\1/p' "$S/ops/conso/package.json")" ]; then
+  (cd /opt/mondev-conso && npm ci --ignore-scripts --no-audit --no-fund --omit=dev >/dev/null) || echo "ATTENTION : installation de ccusage impossible" >&2
+fi
+systemctl enable --now mondev-conso.timer >/dev/null 2>&1 || echo "ATTENTION : minuterie mondev-conso non activee" >&2
 sleep 2
 systemctl is-active mondev-api
 c=$(curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/mondev-api/api.sock http://localhost/api/settings/roles)

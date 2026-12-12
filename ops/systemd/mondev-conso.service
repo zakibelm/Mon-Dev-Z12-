@@ -1,0 +1,7 @@
+[Unit]
+Description=Mondev consommation Claude et Codex (ccusage, agregats seulement)
+[Service]
+Type=oneshot
+Environment=MONDEV_TAUX_USD_CAD=1.38
+ExecStart=/usr/local/sbin/mondev-conso
+TimeoutStartSec=300

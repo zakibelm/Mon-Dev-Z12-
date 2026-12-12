@@ -239,3 +239,34 @@ test('tours: revue acceptee avec un identifiant valide seulement', async () => {
   assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'review', id: PID1 });
   _fs.rmSync(TREQ, { force: true });
 });
+
+// --- /api/conso (consommation estimée par ccusage, lecture seule) ---
+const fsConso = require('fs');
+const CONSO = path.join(os.tmpdir(), 'mondev-conso-' + process.pid + '.json');
+const getConso = () => call({ host: '127.0.0.1', port, method: 'GET', path: '/api/conso' });
+test('conso: absente = non disponible, toujours une estimation', async () => {
+  process.env.MONDEV_CONSO = CONSO + '.absent';
+  assert.deepStrictEqual(JSON.parse((await getConso()).body), { disponible: false, estimation: true });
+});
+test('conso: fichier valide relu, champs inconnus ignorés', async () => {
+  const jour = { jetons: 3500, valeur_api_usd: 0.0111, valeur_api_cad_estimee: 0.02 };
+  fsConso.writeFileSync(CONSO, JSON.stringify({ source: 'ccusage 20.1.3', maj: '2026-12-12T22:00:00Z', estimation: true,
+    note: 'Estimation', taux_usd_cad: 1.38, claude: { aujourdhui: jour, trente_jours: jour, par_jour: [], fenetre_5h: null },
+    codex: null, secret: 'x' }));
+  process.env.MONDEV_CONSO = CONSO;
+  const r = JSON.parse((await getConso()).body);
+  assert.strictEqual(r.disponible, true);
+  assert.strictEqual(r.estimation, true);
+  assert.strictEqual(r.claude.aujourdhui.jetons, 3500);
+  assert.strictEqual(r.codex, null);
+  assert.strictEqual(r.secret, undefined);
+});
+test('conso: fichier sans marque estimation refusé', async () => {
+  fsConso.writeFileSync(CONSO, JSON.stringify({ maj: '2026-12-12T22:00:00Z', estimation: false }));
+  process.env.MONDEV_CONSO = CONSO;
+  assert.strictEqual(JSON.parse((await getConso()).body).disponible, false);
+  fsConso.unlinkSync(CONSO);
+});
+test('conso: écriture refusée (405)', async () => {
+  assert.strictEqual((await call({ host: '127.0.0.1', port, method: 'POST', path: '/api/conso', headers: { 'Content-Type': 'application/json' } }, '{}')).status, 405);
+});
