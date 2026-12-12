@@ -47,6 +47,9 @@ put "$S/ops/systemd/mondev-conso.service" /etc/systemd/system/mondev-conso.servi
 put "$S/ops/systemd/mondev-conso.timer" /etc/systemd/system/mondev-conso.timer
 for f in package.json package-lock.json; do put "$S/ops/conso/$f" "/opt/mondev-conso/$f"; done
 
+put "$S/ops/systemd/mondev-cloudcli.service" /etc/systemd/system/mondev-cloudcli.service
+put "$S/ops/cloudcli/cloudcli.env" /etc/mondev/cloudcli.env
+
 if [ "$MODE" = --check ]; then echo "$N ecart(s)"; exit 0; fi
 if [ -n "$D" ]; then echo "$N fichier(s) installes sous $D (services non touches)"; exit 0; fi
 nginx -t

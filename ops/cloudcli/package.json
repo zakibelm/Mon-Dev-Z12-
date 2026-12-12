@@ -1,0 +1,8 @@
+{
+  "name": "mondev-cloudcli",
+  "private": true,
+  "description": "Claude Code UI (CloudCLI), version figee, ecoute sur 127.0.0.1 seulement",
+  "dependencies": {
+    "@cloudcli-ai/cloudcli": "1.37.13"
+  }
+}

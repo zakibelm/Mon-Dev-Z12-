@@ -1,0 +1,66 @@
+#!/bin/bash
+# mondev-cloudcli-setup : installe Claude Code UI (CloudCLI) pour le compte non privilegie ccui.
+# Idempotent. N'ouvre rien dans nginx ni dans le pare-feu. Le service ecoute sur 127.0.0.1:3001.
+# Sans Tailscale connecte, le service est laisse arrete.
+# Le mot de passe du seul utilisateur est ecrit dans /etc/mondev/cloudcli-identifiants (root, 600)
+# et n'est jamais affiche.
+set -eu
+[ "$(id -u)" = 0 ] || { echo "Refus : a lancer sous root." >&2; exit 2; }
+S=${1:-/srv/mondev-work/deploy}
+U=ccui
+H=/home/$U
+APP=$H/app
+ID=/etc/mondev/cloudcli-identifiants
+PORT=3001
+
+id -u "$U" >/dev/null 2>&1 || useradd --create-home --home-dir "$H" --shell /bin/bash --user-group "$U"
+chmod 750 "$H"
+install -d -o "$U" -g "$U" -m 750 "$APP" "$H/.cloudcli"
+install -o "$U" -g "$U" -m 640 "$S/ops/cloudcli/package.json" "$S/ops/cloudcli/package-lock.json" "$APP/"
+runuser -u "$U" -- sh -c "cd '$APP' && npm ci --omit=dev --no-audit --no-fund >/dev/null"
+echo "Application installee (version figee)."
+
+if [ ! -x "$H/.local/bin/claude" ]; then
+  runuser -u "$U" -- sh -c 'curl -fsSL https://claude.ai/install.sh | bash >/dev/null'
+fi
+echo "CLI Claude du compte $U : $(runuser -u "$U" -- "$H/.local/bin/claude" --version 2>/dev/null || echo absente)"
+
+systemctl daemon-reload
+systemctl start mondev-cloudcli
+for i in $(seq 1 30); do
+  curl -fsS "http://127.0.0.1:$PORT/api/auth/status" >/dev/null 2>&1 && break
+  sleep 1
+done
+
+ecoute=$(ss -ltnH "sport = :$PORT" | awk '{print $4}' | sort -u | tr '\n' ' ')
+case "$ecoute" in
+  "127.0.0.1:$PORT ") echo "Ecoute : 127.0.0.1:$PORT seulement." ;;
+  *) systemctl stop mondev-cloudcli; echo "ECHEC : ecoute inattendue ($ecoute), service arrete." >&2; exit 1 ;;
+esac
+
+besoin=$(curl -fsS "http://127.0.0.1:$PORT/api/auth/status" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("needsSetup"))')
+if [ "$besoin" = True ]; then
+  umask 077
+  python3 - "$ID" <<'PY'
+import json, secrets, sys
+path = sys.argv[1]
+creds = {'username': 'zaki', 'password': secrets.token_urlsafe(24)}
+with open(path, 'x', encoding='utf-8') as f:
+    json.dump(creds, f)
+PY
+  code=$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))))' "$ID" \
+    | curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- \
+      "http://127.0.0.1:$PORT/api/auth/register")
+  echo "Utilisateur unique cree (code $code). Identifiants : $ID (root seulement)."
+else
+  echo "Utilisateur unique deja present."
+fi
+
+if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then
+  tailscale serve --bg "$PORT" >/dev/null
+  systemctl enable mondev-cloudcli >/dev/null 2>&1
+  echo "Tailscale connecte : interface servie sur le reseau Tailscale seulement."
+else
+  systemctl stop mondev-cloudcli
+  echo "Tailscale absent ou non connecte : service arrete en attendant (voir docs/CLAUDE_CODE_UI.md)."
+fi
