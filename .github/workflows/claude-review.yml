@@ -1,0 +1,55 @@
+# Relecture automatique des pull requests par Claude (anthropics/claude-code-action).
+# Connexion par l'abonnement Claude (Max) : secret CLAUDE_CODE_OAUTH_TOKEN, sans clé d'API.
+# Tant que le secret est absent, l'étape est sautée et la CI reste verte.
+# Mise en place : docs/RELECTURE_CLAUDE.md
+name: Relecture Claude
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+concurrency:
+  group: relecture-claude-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  relecture:
+    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    env:
+      JETON_PRESENT: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+    steps:
+      - name: Secret absent, relecture sautée
+        if: env.JETON_PRESENT != 'true'
+        run: echo "CLAUDE_CODE_OAUTH_TOKEN absent : relecture Claude sautée (voir docs/RELECTURE_CLAUDE.md)."
+
+      - uses: actions/checkout@v4
+        if: env.JETON_PRESENT == 'true'
+        with:
+          fetch-depth: 1
+          submodules: false
+
+      - uses: anthropics/claude-code-action@v1
+        if: env.JETON_PRESENT == 'true'
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            DÉPÔT : ${{ github.repository }}
+            PULL REQUEST : ${{ github.event.pull_request.number }}
+
+            Relis cette pull request de Mon Dev en français, en mode vérité.
+            Priorités : bugs, sécurité (secrets, injection, droits root, chemins, liens symboliques),
+            régressions de l'orchestrateur ops/mondev-turn, du testeur et du gel des tests,
+            tests manquants. Pour chaque problème : Problème, Action, Bénéfice.
+            Distingue ce que tu as vérifié dans le code de ce que tu supposes.
+            Ne propose pas de changement de style seul.
+            Mets un commentaire en ligne pour chaque problème précis, puis un seul commentaire
+            de synthèse avec ton verdict (à fusionner, à corriger, bloquant).
+          claude_args: |
+            --max-turns 12
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
