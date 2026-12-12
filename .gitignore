@@ -1,0 +1,10 @@
+# Sauvegardes manuelles (Git les remplace)
+*.avant-*
+# Apercus generes
+apercus/
+# Python compile
+__pycache__/
+*.pyc
+# Secrets locaux
+.env
+.env.*
