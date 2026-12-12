@@ -1,0 +1,7 @@
+[Unit]
+Description=Mon-Dev-Z12 tours (plan, revue)
+[Service]
+Type=oneshot
+TimeoutStartSec=1200
+ExecStart=/usr/local/sbin/mondev-turn
+NoNewPrivileges=no

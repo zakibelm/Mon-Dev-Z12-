@@ -1,0 +1,2 @@
+orch-exec ALL=(cl-exec) NOPASSWD: /home/cl-exec/.local/bin/claude
+orch-exec ALL=(cx-exec) NOPASSWD: /home/cx-exec/.local/bin/codex

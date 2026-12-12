@@ -1,0 +1,7 @@
+[Unit]
+Description=Mondev subscriptions login helper (validates request, no secrets logged)
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mondev-subs-login
+StandardOutput=null
+TimeoutStartSec=120

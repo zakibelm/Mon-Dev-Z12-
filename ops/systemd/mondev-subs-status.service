@@ -1,0 +1,6 @@
+[Unit]
+Description=Mondev subscriptions status (booleans only)
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mondev-subs-status
+TimeoutStartSec=60

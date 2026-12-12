@@ -1,0 +1,456 @@
+import collections
+import html.parser
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+P=Path('/proof/project')
+DBIN=Path('/usr/lib/postgresql/16/bin')
+METHODS='GET|POST|PATCH|PUT|DELETE'
+FAILURES=[]
+
+class ProofError(Exception):
+    pass
+
+def need(value, reason):
+    if not value:
+        raise ProofError(reason)
+
+def run(argv, cwd=P, timeout=10, data=None, env=None):
+    return subprocess.run(argv,cwd=cwd,timeout=timeout,input=data,env=env,
+                          stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+
+def measured(name, fn):
+    start = time.monotonic()
+    status, reason = 'pass', ''
+    try:
+        value = fn()
+        if isinstance(value, tuple):
+            status, reason = value
+        else:
+            reason = value
+    except ProofError as exc:
+        status, reason = 'fail', str(exc)
+    except subprocess.TimeoutExpired:
+        status, reason = 'fail', 'delai depasse'
+    except Exception as exc:
+        status, reason = 'error', type(exc).__name__
+    print(json.dumps({'name': name, 'status': status, 'reason': reason,
+                      'seconds': round(time.monotonic()-start, 3)}), flush=True)
+    if status in ('fail', 'error'):
+        FAILURES.append(name)
+
+class Html(html.parser.HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.tags=collections.Counter()
+        self.ends=collections.Counter()
+        self.ids=set()
+        self.refs=[]
+        self.js=[]
+        self.visible=[]
+        self.fragment=[]
+        self.active=None
+        self.script_type=''
+        self.doctypes=0
+    def handle_decl(self, decl):
+        self.doctypes+=decl.strip().lower()=='doctype html'
+    def handle_starttag(self, name, attrs):
+        self.tags[name]+=1
+        attrs=dict(attrs)
+        if attrs.get('id'):
+            self.ids.add(attrs['id'])
+        for attr in ('src','href','poster','action'):
+            if attrs.get(attr):
+                self.refs.append((name,attr,attrs[attr]))
+        if attrs.get('srcset'):
+            for item in attrs['srcset'].split(','):
+                if item.split():
+                    self.refs.append((name,'srcset',item.split()[0]))
+        if name in ('script','style'):
+            self.active=name
+            self.fragment=[]
+            self.script_type=attrs.get('type','') if name=='script' else ''
+        if attrs.get('style'):
+            self.css(attrs['style'])
+    def handle_startendtag(self, name, attrs):
+        self.handle_starttag(name,attrs)
+        self.handle_endtag(name)
+    def css(self, css):
+        for value in re.findall(r"""url\(\s*['"]?([^)'"\s]+)""",css,re.I):
+            self.refs.append(('style','url',value))
+    def handle_endtag(self, name):
+        self.ends[name]+=1
+        if name==self.active:
+            text=''.join(self.fragment)
+            if name=='script' and self.script_type in ('','module','text/javascript','application/javascript'):
+                self.js.append(text)
+            if name=='style':
+                self.css(text)
+            self.active=None
+    def handle_data(self, data):
+        if self.active:
+            self.fragment.append(data)
+        else:
+            self.visible.append(data)
+
+def html():
+    page=Html()
+    page.feed((P/'index.html').read_text(encoding='utf-8'))
+    page.close()
+    return page
+
+def html_nonempty():
+    path=P/'index.html'
+    need(path.is_file() and bool(path.read_bytes().strip()),'index.html est absent ou vide')
+    return f'{path.stat().st_size} octets'
+
+def html_structure():
+    page=html()
+    need(page.doctypes==1 and page.active is None,'doctype absent ou script/style non ferme')
+    need(all(page.tags[t]==page.ends[t]==1 for t in ('html','head','body','title')),
+         'structure html/head/body/title invalide')
+    for script in page.js:
+        p=run(['node','--input-type=module','--check','-'],data=script.encode())
+        need(p.returncode==0,'syntaxe JavaScript inline invalide')
+    return f'structure HTML verifiee; scripts inline analyses={len(page.js)}'
+
+def html_refs():
+    page=html()
+    missing=0
+    external=0
+    relevant=0
+    for tag,attr,raw in page.refs:
+        if raw.startswith(('#','data:','mailto:','tel:','javascript:')):
+            continue
+        url=urllib.parse.urlsplit(raw)
+        if url.scheme or url.netloc:
+            external+=1
+            continue
+        if not url.path:
+            continue
+        relevant+=1
+        target=(P/urllib.parse.unquote(url.path).lstrip('/')).resolve()
+        if not target.is_relative_to(P) or not target.exists():
+            missing+=1
+    need(not missing,f'references locales manquantes={missing}')
+    need(not external,f'references externes sans autorisation hors ligne={external}')
+    return f'references locales={relevant}; manquantes={missing}; externes={external}'
+
+def filler():
+    visible=' '.join(html().visible)
+    hits=len(re.findall(r'\b(?:TODO|FIXME|Lorem\s+ipsum|texte\s+de\s+remplissage)\b',visible,re.I))
+    need(hits==0,f'marqueurs dans le texte HTML={hits}')
+    return 'aucun marqueur dans le texte HTML'
+
+RULES={
+ 'cle_privee':r'-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----',
+ 'cle_fournisseur':r'\b(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{28,}|gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{40,}|AKIA[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{20,}|rcp_[0-9a-f]{48})\b',
+ 'jwt':r'\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{15,}\b',
+ 'uri_avec_identifiants':r'\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?)://[^/\s:@]+:[^/\s@]+@',
+ 'secret_litteral':r"""(?i)\b(?:password|mot[_-]?de[_-]?passe|api[_-]?key|client[_-]?secret|access[_-]?token|[A-Z0-9_]+_API_KEY)\b\s*[:=]\s*["'][^"'\n]{8,}["']""",
+}
+def scan():
+    hits=collections.Counter()
+    file_count=0
+    for root, dirs, files in os.walk(P,followlinks=False):
+        dirs[:]=[d for d in dirs if d not in ('.git','node_modules')]
+        for name in files:
+            path=Path(root)/name
+            if path.is_symlink() or not path.is_file():
+                continue
+            raw=path.read_bytes()
+            if b'\0' in raw:
+                continue
+            try:
+                text=raw.decode('utf-8')
+            except UnicodeError:
+                continue
+            file_count+=1
+            for kind, pattern in RULES.items():
+                n=len(re.findall(pattern,text))
+                if n:
+                    rel=path.relative_to(P)
+                    scope='tests' if {'test','tests','__tests__'}.intersection(rel.parts[:-1]) else 'autres'
+                    hits[(kind,scope)]+=n
+    summary='; '.join(f'{kind}/{scope}={n}' for (kind,scope),n in sorted(hits.items()))
+    need(not any(scope != 'tests' for _,scope in hits),
+         f'{file_count} fichiers texte; alertes sans valeurs: {summary}')
+    if hits:
+        return ('warning', f'{file_count} fichiers texte; alertes sans valeurs: {summary}')
+    return f'{file_count} fichiers texte; zero alerte'
+
+def node_tests():
+    p=run(['node','--test','--test-reporter=tap'],cwd=P/'serveur',timeout=40)
+    text=p.stdout.decode('utf-8','replace')
+    nums={key:int(n) for key,n in re.findall(r'^# (tests|pass|fail|skipped|cancelled) (\d+)$',text,re.M)}
+    need(p.returncode==0 and nums.get('pass',0)>0 and nums.get('fail')==0 and nums.get('cancelled')==0,
+         f'code={p.returncode}; compteurs={nums}')
+    return str(nums)
+
+FROZEN_WORDS = frozenset("""
+reçoit refuse renvoie répond retourne accepte exige avant après quand sur de du des dans le la
+les un une au aux sans avec et ou si est reste absent absente vide valide invalides incorrect
+incorrecte présent présente json http octets tâche tâches corps code identifiant identifiants
+entier tableau tableaux compteur compteurs ouverts ouvertes fermées terminées démarre
+dossier serveur route routes réassigner réassigne clôture champ champs lecture lancement
+requête réponse réponses maximum dépasse limite délai dépassement succès échec masque test
+tests idempotent valeur vérifie vérifient version minimale langue titre lien index html source
+sources script scripts connexion correcte décompte public publique santé sante authentification
+initial initiale données fermeture rejeté rédaction chaque complet complète mutation création
+liste ordre aucun aucune description temporaire analyse contient non syntaxe arrêté arrêt
+configurable en tête authorization protégées schéma autre bearer jeton longueur différente
+mal préfixé accès accordé bon taches jeton statut ok contrôle passe recherche compare crypto
+timingsafeequal porte www authenticate prévu projet textuelle get post patch delete crée
+conformes id trie applique trim caractères rejette manquants supplémentaires invalide objet
+puis renvoyé reçu compte en place enfant parent imbrication volontaire annulation bornée
+api v1 bord
+""".split())
+FROZEN_HTTP = (200, 201, 400, 401, 404, 405, 408, 413)
+FROZEN_COUNT_KEYS = ('tests','pass','fail','cancelled','skipped','todo')
+
+
+def frozen_label(event):
+    label = event.get('title')
+    if not isinstance(label, str) or len(label) > 160 or not label:
+        return {'nom': f'Test ligne {event["line"]}', 'ligne': event['line'], 'exigence': None}
+    prefix = re.match(r'^(AUTH|API|HTTP|STATE|TEST|DEMANDE)-[0-9]{2,3}(?=\s*:)', label)
+    suffix = label[prefix.end():] if prefix else label
+    # Les libellés ne sont jamais une source de valeurs, d'arguments ou de chemins locaux.
+    def safe_word(m):
+        word = m[0]
+        if (word.casefold() in FROZEN_WORDS or word in tuple(map(str, FROZEN_HTTP)) or
+                word == 'TACHES_JETON'):
+            return word
+        return '<valeur masquée>'
+    allowed_paths = ('/sante', '/api/v1/taches', '/api/v1/tableau-de-bord')
+    suffix = re.sub(r'/[^\s,;:!?()]+', lambda m:m[0] if m[0] in allowed_paths
+                   else '<valeur masquée>', suffix)
+    parts = re.split(r'(<valeur masquée>)', suffix)
+    for i in range(0, len(parts), 2):
+        parts[i] = re.sub(r'''(["'\x60])(?:(?!\1).)*\1''', '<valeur masquée>', parts[i])
+        chunks = re.split(r'(<valeur masquée>)', parts[i])
+        for j in range(0, len(chunks), 2):
+            chunks[j] = re.sub(r'[\w]+', safe_word, chunks[j])
+            chunks[j] = re.sub(r'[^-\w\s:(),.!?/_<>]', ' ', chunks[j])
+        parts[i] = ''.join(chunks)
+    safe = re.sub(r'(?:<valeur masquée>[ ,]+)+<valeur masquée>', '<valeur masquée>', ''.join(parts))
+    safe = ((prefix[0] if prefix else '') + safe).strip()
+    return {'nom': safe[:180], 'ligne': event['line'], 'exigence': prefix[0] if prefix else None}
+
+
+def frozen_events(output, timed_out=False):
+    output = output or b''
+    running, failures = {}, []
+    terminal = dict.fromkeys(FROZEN_COUNT_KEYS, 0)
+    summary = None
+    saw_test = False
+    truncated = len(output) > 524288 or bool(output and not output.endswith(b'\n'))
+    for line in output[:524288].splitlines():
+        try:
+            e = json.loads(line)
+        except (ValueError, UnicodeError):
+            continue
+        if not isinstance(e, dict):
+            continue
+        event = e.get('event')
+        if event == 'truncated':
+            truncated = True
+            continue
+        if event == 'summary':
+            c = e.get('counts')
+            if isinstance(c, dict) and all(type(c.get(k)) is int and 0 <= c[k] <= 100000 for k in FROZEN_COUNT_KEYS):
+                summary = {k:c[k] for k in FROZEN_COUNT_KEYS}
+            continue
+        if (event not in ('test:dequeue','test:pass','test:fail') or
+                type(e.get('line')) is not int or not 1 <= e['line'] <= 300000 or
+                type(e.get('column')) is not int or type(e.get('nesting')) is not int or
+                not isinstance(e.get('title'), str)):
+            continue
+        saw_test = True
+        key = (e['line'], e['column'], e['nesting'], e['title'])
+        if event == 'test:dequeue':
+            running[key] = frozen_label(e)
+            continue
+        running.pop(key, None)
+        terminal['tests'] += 1
+        status = ('skipped' if e.get('skipped') is True else 'todo' if e.get('todo') is True else
+                  'cancelled' if e.get('cancelled') is True else
+                  'pass' if event == 'test:pass' else 'fail')
+        terminal[status] += 1
+        if status in ('fail','cancelled') and len(failures) < 20:
+            item = frozen_label(e)
+            item['nature'] = ('delai_demarrage' if e.get('startup') is True else
+                'annulation' if status == 'cancelled' else 'assertion' if e.get('assertion') is True else 'execution')
+            for name in ('attendu','obtenu'):
+                value = e.get(name)
+                item[name] = (value if type(value) is bool or
+                              type(value) is int and value in FROZEN_HTTP else None)
+            if item['nature'] == 'delai_demarrage':
+                item.update(attendu='GET /sante joignable', obtenu='serveur injoignable après 10 s')
+            failures.append(item)
+    complete = summary is not None and saw_test and not timed_out and not truncated
+    counters = summary if complete else terminal
+    motif = ('delai' if timed_out else 'sortie_tronquee' if truncated else
+             'demarrage_sans_evenement' if not saw_test else 'resultats' if complete else 'sortie_incomplete')
+    details={'motif':motif,'compteurs_partiels':not complete,'compteurs':counters,
+             'echecs':[x['nom'] for x in failures],'diagnostics':failures,
+             'en_cours':list(running.values())[:3] if timed_out and not truncated else []}
+    if timed_out and truncated:
+        details['identite_incertaine'] = True
+    return details
+
+
+def frozen_tests():
+    judge = '/tmp/frozen/conformite.test.js'
+    env = dict(os.environ, PROJET=str(P))
+    try:
+        p = run(['/usr/bin/node', '--test', '--test-reporter=/proof/frozen-reporter.cjs', judge],
+                cwd=P/'serveur', timeout=140, env=env)
+    except subprocess.TimeoutExpired as error:
+        return 'fail', json.dumps(frozen_events(error.output, True), ensure_ascii=False)
+    value = frozen_events(p.stdout)
+    counts = value['compteurs']
+    ok = (p.returncode == 0 and not value['compteurs_partiels'] and counts['tests'] > 0 and
+          counts['tests'] == counts['pass'] and not any(counts[k] for k in
+              ('fail', 'cancelled', 'skipped', 'todo')))
+    return 'pass' if ok else 'fail', json.dumps(value, ensure_ascii=False)
+
+
+def contract_routes():
+    doc=(P/'CONTRAT.md').read_text()
+    block=doc.split('\n## Endpoints\n',1)[1].split('\n## ',1)[0]
+    declared=set(re.findall(r'^#### \x60('+METHODS+r') (/api/v1/[^\x60]+)\x60',block,re.M))
+    server=(P/'serveur/src/app.js').read_text()
+    prefix=re.search(r"^const PREFIXE = '([^']+)';",server,re.M).group(1)
+    implemented={(method,prefix+url) for method,url in re.findall(r"\broute\('("+METHODS+r")', '([^']+)'",server)}
+    missing=declared-implemented
+    need(declared and not missing,f'declarees={len(declared)}; absentes={len(missing)}')
+    return f'declarees={len(declared)}; presentes={len(declared&implemented)}; supplementaires={len(implemented-declared)}'
+
+def relative_api():
+    scripts='\n'.join(html().js)
+    p=run(['node','--expose-internals','/proof/api-proof.cjs'],data=scripts.encode())
+    need(p.returncode==0,p.stdout.decode().strip() or 'audit AST impossible')
+    return p.stdout.decode().strip()
+
+def smoke():
+    clock=time.monotonic
+    base=Path('/tmp/pg-proof')
+    base.mkdir()
+    data=base/'data'
+    sock=base/'socket'
+    sock.mkdir(mode=0o700)
+    pg_env=dict(os.environ,LC_ALL='C',LANG='C')
+    def pg(tool,*args):
+        return run([str(DBIN/tool),*args], cwd=base,timeout=15,env=pg_env)
+    def sql(database, query, user='proof_admin'):
+        r=pg('psql','-X','-qAt','-v','ON_ERROR_STOP=1','-h',str(sock),
+             '-U',user,'-d',database,'-c',query)
+        need(r.returncode==0,'SQL de preuve en echec')
+        return r.stdout.decode().strip()
+    counts="SELECT (SELECT count(*) FROM documents), (SELECT count(*) FROM cles_uniques), (SELECT count(*) FROM compteurs)"
+    server=None
+    postgres=False
+    try:
+        t=clock()
+        r=pg('initdb','-D',str(data),'-U','proof_admin','--auth=trust','--no-locale','-E','UTF8')
+        need(r.returncode==0,'initdb de la preuve en echec')
+        r=pg('pg_ctl','-D',str(data),'-l',str(base/'pg.log'),'-o',
+             "-c listen_addresses='' -c unix_socket_directories="+str(sock),'-w','start')
+        need(r.returncode==0,'PostgreSQL prive ne demarre pas')
+        postgres=True
+        sql('postgres','CREATE ROLE proof_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE')
+        sql('postgres','CREATE DATABASE z12_test OWNER proof_app')
+        need(sql('z12_test','SELECT current_database()','proof_app')=='z12_test','mauvaise base')
+        pg_time=clock()-t
+        pwd=secrets.token_hex(24)
+        email='proof17@example.test'
+        env=dict(os.environ,PORT='8091',HOTE='127.0.0.1',RECEPTION_MODE='demo',
+            DATABASE_URL='postgresql:///z12_test?user=proof_app&host='+urllib.parse.quote(str(sock),safe=''),
+            PROPRIETAIRE_COURRIEL=email,PROPRIETAIRE_MOT_DE_PASSE=pwd,
+            SECRET_Z12_VOICE=secrets.token_hex(24),SECRET_SIGNUDOC=secrets.token_hex(24),
+            SECRET_CAL_DIY=secrets.token_hex(24))
+        t=clock()
+        server=subprocess.Popen(['node','src/index.js'],cwd=P/'serveur',env=env,
+                            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        def http(path, payload=None):
+            req=urllib.request.Request('http://127.0.0.1:8091'+path,
+                data=json.dumps(payload).encode() if payload is not None else None,
+                headers={'Content-Type':'application/json'} if payload is not None else {})
+            try:
+                with urllib.request.urlopen(req,timeout=1) as res:
+                    return res.status,res.read()
+            except urllib.error.HTTPError as e:
+                return e.code,e.read()
+        limit=clock()+12
+        while True:
+            try:
+                health,body=http('/api/v1/sante')
+                break
+            except (OSError,urllib.error.URLError):
+                need(server.poll() is None and clock()<limit,'serveur non joignable au demarrage')
+                time.sleep(.08)
+        app_time=clock()-t
+        need(health==200 and isinstance(json.loads(body),dict),f'sante HTTP {health}')
+        root,_=http('/')
+        auth,_=http('/api/v1/moi')
+        need(root==200 and auth==401,f'page HTTP {root}; moi HTTP {auth}')
+        login,_=http('/api/v1/auth/connexion',{'courriel':email,'motDePasse':pwd})
+        need(login==200,f'connexion de preuve HTTP {login}')
+        prior=sql('z12_test',counts,'proof_app')
+        need(prior=='2|2|0','comptes inattendus apres connexion')
+        t=clock()
+        server.terminate()
+        try:
+            code=server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            raise ProofError('SIGTERM depasse 5 s')
+        need(code in (0,-15),'sortie serveur inattendue')
+        with socket.socket() as sock_test:
+            sock_test.settimeout(.3)
+            need(sock_test.connect_ex(('127.0.0.1',8091))!=0,'port toujours en ecoute')
+        stop_time=clock()-t
+        t=clock()
+        sql('z12_test',"""BEGIN;
+DELETE FROM documents WHERE collection='jetons' AND donnees->>'utilisateurId' IN
+ (SELECT id FROM documents WHERE collection='utilisateurs' AND donnees->>'courriel'='proof17@example.test');
+DELETE FROM documents WHERE collection='utilisateurs' AND donnees->>'courriel'='proof17@example.test';
+COMMIT;""",'proof_app')
+        after=sql('z12_test',counts,'proof_app')
+        need(after=='0|0|0','nettoyage SQL incomplet')
+        cleanup_time=clock()-t
+        r=pg('pg_ctl','-D',str(data),'-m','fast','-w','stop')
+        need(r.returncode==0,'PostgreSQL prive ne s arrete pas')
+        postgres=False
+        return (f'page={root}; sante={health}; sans session={auth}; connexion={login}; '
+                f'comptes docs/cles/compteurs {prior.replace("|","/")} -> {after.replace("|","/")}; '
+                f'port libere; postgres={pg_time:.3f}s; app={app_time:.3f}s; '
+                f'arret app={stop_time:.3f}s; nettoyage SQL={cleanup_time:.3f}s')
+    finally:
+        if server and server.poll() is None:
+            server.kill()
+            server.wait()
+        if postgres:
+            pg('pg_ctl','-D',str(data),'-m','immediate','-w','stop')
+
+checks={'nonempty':html_nonempty,'html':html_structure,'refs':html_refs,'filler':filler,
+        'secrets':scan,'tests':node_tests,'frozen':frozen_tests,'contract':contract_routes,'api':relative_api,'smoke':smoke}
+if __name__ == '__main__':
+    names = sys.argv[1:]
+    if not names or any(name not in checks for name in names):
+        print('Un nom de preuve valide est requis.', file=sys.stderr)
+        sys.exit(2)
+    for test in names:
+        measured(test,checks[test])
+    sys.exit(bool(FAILURES))
+
