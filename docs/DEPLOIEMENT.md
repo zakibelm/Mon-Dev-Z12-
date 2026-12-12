@@ -25,9 +25,9 @@ Etat verifie le 2026-12-12 : chaque fichier ci-dessous etait identique entre le 
 
 1. Modifier dans Git, pousser sur `main`.
 2. Sur le VPS : `git pull`, puis `sh ops/deploy.sh <checkout>`.
-3. Verifier : `systemctl is-active mondev-api` et https://mondev.z12.agency/healthz
+3. Le script verifie lui-meme : `nginx -t`, service actif, et `GET /api/settings/roles` = 200 via `/run/mondev-api/api.sock` (`/healthz` public repond 401 : le site est sous auth_basic).
 
-`ops/deploy.sh` (copie vers les emplacements ci-dessus, sauvegarde avant remplacement dans `/srv/mondev-work/backups/`, garde proprietaire et droits, suit le lien nginx) : **pas encore ajoute ni teste**.
+`ops/deploy.sh` (copie vers les emplacements ci-dessus, sauvegarde avant remplacement dans `/srv/mondev-work/backups/`, garde proprietaire et droits, suit le lien nginx) . Options : `--check` (liste les ecarts sans ecrire), `DESTDIR=/tmp/x` (installation a blanc). Teste le 2026-12-12 : 0 ecart, 23 fichiers en installation a blanc, deploiement reel OK.
 
 ## Regle
 
