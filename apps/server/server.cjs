@@ -539,8 +539,12 @@ function writeTurnReq(obj) {
   fs.renameSync(t, f);
   return true;
 }
+let Publication;
+try { Publication = require('./publication.cjs'); } catch (e) { Publication = null; }
 function handler(allowWrite) {
   return (req, res) => {
+    // Validation du prototype, export GitHub, déploiement Vercel (apps/server/publication.cjs).
+    if (Publication && Publication.routes(req, res, allowWrite, send)) return;
     const lm = /^\/api\/subscriptions\/(chatgpt|claude)\/(login|start|code)$/.exec(req.url);
     if (lm) {
       const prov = lm[1], act = lm[2];

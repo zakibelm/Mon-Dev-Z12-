@@ -1,0 +1,245 @@
+'use strict';
+// Publication de production : validation du prototype, export (sans démo, orienté vers l'API du VPS),
+// envoi GitHub et déploiement Vercel contre de faux fournisseurs (aucun appel réseau réel).
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
+const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const http = require('node:http');
+const Pub = require('../publication.cjs');
+
+const RACINE = fs.mkdtempSync(path.join(os.tmpdir(), 'pub-test-'));
+const PROJETS = path.join(RACINE, 'projets');
+const ETAT = path.join(RACINE, 'publication');
+const TURNS = path.join(RACINE, 'turns.json');
+const PID = 'p-20261213-100000-ab12';
+const PID_FRONT = 'p-20261213-100001-cd34';
+const PID_ECHEC = 'p-20261213-100002-ef56';
+const PID_SECRET = 'p-20261213-100003-aa77';
+const env = { MONDEV_PUB_DIR: ETAT, MONDEV_PROJECTS: PROJETS, MONDEV_TURNS: TURNS, MONDEV_PROD_BASE: 'https://api.z12labs.cloud' };
+test.after(() => fs.rmSync(RACINE, { recursive: true, force: true }));
+
+const INDEX = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Bibliothèque</title></head><body>
+<div class="bandeau-demo" role="note">Données de démonstration</div>
+<main><h1>Bibliothèque</h1><ul id="liste"></ul></main>
+<script>fetch('api/livres').then(r => r.json());</script>
+</body></html>`;
+
+function projetGit(pid, fichiers) {
+  const d = path.join(PROJETS, pid);
+  for (const [rel, c] of Object.entries(fichiers)) { fs.mkdirSync(path.dirname(path.join(d, rel)), { recursive: true }); fs.writeFileSync(path.join(d, rel), c); }
+  const g = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { stdio: 'pipe' });
+  g('init', '-q', '-b', 'main'); g('add', '-A'); g('commit', '-q', '-m', 'init');
+  return d;
+}
+projetGit(PID, {
+  'index.html': INDEX, 'styles.css': 'body{}',
+  'serveur/package.json': '{"scripts":{"start":"node index.js"}}', 'serveur/index.js': '// back-end SQLite\n',
+  'tests/api.test.js': '//', 'SPEC.md': 'spec', 'CONTRAT.md': 'c', 'TACHES.md': 't', 'sorties/rapport.json': '{}',
+  'bac-a-sable/ui/directions.json': '{}', 'variante-a.html': '<p>a</p>', '.env': 'X=1',
+});
+projetGit(PID_FRONT, { 'index.html': '<p>front</p>' });
+projetGit(PID_ECHEC, { 'index.html': '<p>x</p>', 'serveur/index.js': '' });
+projetGit(PID_SECRET, { 'index.html': '<p>x</p>', 'app.js': 'const k = "ghp_' + 'A'.repeat(36) + '";' });
+const bilanOk = [{ controle: 'tests', statut: 'pass', compteurs: { tests: 10, pass: 10, fail: 0 } }, { controle: 'secrets', statut: 'pass', compteurs: { alertes: 0 } }];
+fs.writeFileSync(TURNS, JSON.stringify({ projets: [
+  { id: PID, titre: 'Bibliothèque de quartier', etat: 'construit', phase: 'complet', mode_eff: 'fullstack', bilan: bilanOk },
+  { id: PID_FRONT, titre: 'Café', etat: 'construit', phase: 'complet', mode_eff: 'front', bilan: bilanOk },
+  { id: PID_ECHEC, titre: 'Salles', etat: 'construit', phase: 'complet', mode_eff: 'fullstack', bilan: [{ controle: 'api', statut: 'fail', compteurs: {} }] },
+  { id: PID_SECRET, titre: 'Secret', etat: 'construit', phase: 'complet', mode_eff: 'fullstack', bilan: bilanOk },
+] }));
+
+// Faux GitHub + faux Vercel.
+function fauxFournisseurs() {
+  const appels = [];
+  const depots = {};
+  let n = 0;
+  const rep = (status, obj) => ({ status, text: async () => JSON.stringify(obj) });
+  async function f(url, o) {
+    o = o || {};
+    const m = o.method || 'GET';
+    const auth = (o.headers || {}).Authorization;
+    appels.push({ url, m, auth, body: o.body });
+    const u = new URL(url);
+    if (u.hostname === 'api.github.com') {
+      if (auth !== 'Bearer github_pat_' + 'x'.repeat(30)) return rep(401, { message: 'Bad credentials' });
+      if (u.pathname === '/user') return rep(200, { login: 'zakibelm' });
+      if (u.pathname === '/user/repos' && m === 'POST') {
+        const b = JSON.parse(o.body);
+        if (depots['zakibelm/' + b.name]) return rep(422, { message: 'name already exists on this account' });
+        depots['zakibelm/' + b.name] = { prive: b.private, ref: 'init0', arbres: {} };
+        return rep(201, { full_name: 'zakibelm/' + b.name, default_branch: 'main', html_url: 'https://github.com/zakibelm/' + b.name });
+      }
+      const r = /^\/repos\/(zakibelm\/[^/]+)(\/git\/(ref|refs|blobs|trees|commits)(?:\/heads\/main)?)?$/.exec(u.pathname);
+      if (r && depots[r[1]]) {
+        const d = depots[r[1]];
+        if (!r[2]) return rep(200, { default_branch: 'main', html_url: 'https://github.com/' + r[1] });
+        if (r[3] === 'ref') return rep(200, { object: { sha: d.ref } });
+        if (r[3] === 'blobs') return rep(201, { sha: 'blob' + (++n) });
+        if (r[3] === 'trees') { const t = JSON.parse(o.body).tree; const sha = 'tree' + (++n); d.arbres[sha] = t; return rep(201, { sha }); }
+        if (r[3] === 'commits') { const b = JSON.parse(o.body); d.dernier = b; return rep(201, { sha: 'commit' + (++n) }); }
+        if (r[3] === 'refs' && m === 'PATCH') { d.ref = JSON.parse(o.body).sha; return rep(200, { object: { sha: d.ref } }); }
+      }
+      return rep(404, { message: 'Not Found' });
+    }
+    if (u.hostname === 'api.vercel.com') {
+      if (auth !== 'Bearer vercel_jeton_de_test_123') return rep(403, { error: { message: 'forbidden' } });
+      if (u.pathname === '/v2/user') return rep(200, { user: { username: 'zaki' } });
+      if (u.pathname === '/v2/files') {
+        const sha = crypto.createHash('sha1').update(o.body).digest('hex');
+        return sha === o.headers['x-vercel-digest'] ? rep(200, {}) : rep(400, { error: { message: 'digest' } });
+      }
+      if (u.pathname === '/v13/deployments') {
+        const b = JSON.parse(o.body);
+        return rep(200, { id: 'dpl_1', projectId: 'prj_1', url: b.name + '-abc123.vercel.app', alias: [b.name + '.vercel.app'], readyState: 'QUEUED' });
+      }
+    }
+    return rep(500, {});
+  }
+  return { f, appels, depots };
+}
+const c = () => Pub.config(env);
+
+test('validation refusée : pas Full stack, preuves en échec, introuvable', async () => {
+  await assert.rejects(Pub.valider(c(), PID_FRONT), /pas_fullstack/);
+  await assert.rejects(Pub.valider(c(), PID_ECHEC), /preuves_echec/);
+  await assert.rejects(Pub.valider(c(), 'p-20261213-999999-ffff'), /introuvable/);
+});
+
+test('validation : commit figé et liste de production écrite', async () => {
+  const v = await Pub.valider(c(), PID);
+  assert.strictEqual(v.valide, true);
+  assert.strictEqual(v.api, 'https://api.z12labs.cloud/a/' + PID + '/api/');
+  const liste = JSON.parse(fs.readFileSync(path.join(ETAT, 'production.json'), 'utf8'));
+  const tete = execFileSync('git', ['-C', path.join(PROJETS, PID), 'rev-parse', 'HEAD']).toString().trim();
+  assert.strictEqual(liste.projets[PID].tete, tete);
+});
+
+test('export par défaut : interface seulement, sans démo, orientée vers l’API du VPS', async () => {
+  const ex = await Pub.construireExport(c(), PID, {});
+  const noms = ex.fichiers.map((f) => f.chemin);
+  assert.deepStrictEqual(noms, ['README.md', '_redirects', 'config-api.js', 'index.html', 'styles.css', 'vercel.json']);
+  const index = ex.fichiers.find((f) => f.chemin === 'index.html').contenu.toString();
+  assert.ok(!/d[ée]mo/i.test(index), 'mention démo retirée');
+  assert.strictEqual(ex.demo.retraits, 1);
+  assert.match(index, /<head[^>]*>\n<script src="config-api.js"><\/script>/);
+  const conf = ex.fichiers.find((f) => f.chemin === 'config-api.js').contenu.toString();
+  assert.match(conf, new RegExp('window.MONDEV_API = "https://api.z12labs.cloud/a/' + PID + '/";'));
+  const vj = JSON.parse(ex.fichiers.find((f) => f.chemin === 'vercel.json').contenu.toString());
+  assert.deepStrictEqual(vj.rewrites, [{ source: '/api/:path*', destination: 'https://api.z12labs.cloud/a/' + PID + '/api/:path*' }]);
+  assert.match(ex.fichiers.find((f) => f.chemin === 'README.md').contenu.toString(), /SQLite propre à ce projet/);
+});
+
+test('config-api.js : les appels relatifs api/... partent vers le VPS, les autres ne bougent pas', async () => {
+  const ex = await Pub.construireExport(c(), PID, {});
+  const conf = ex.fichiers.find((f) => f.chemin === 'config-api.js').contenu.toString();
+  const vus = [];
+  const window = { fetch: (u) => { vus.push(u); return Promise.resolve(); } };
+  vm.runInNewContext(conf, { window, location: { origin: 'https://site.vercel.app' }, URL, Request: undefined });
+  window.fetch('api/livres'); window.fetch('/api/livres?x=1'); window.fetch('./api/livres'); window.fetch('https://autre.ca/api/x'); window.fetch('styles.css');
+  const b = 'https://api.z12labs.cloud/a/' + PID + '/';
+  assert.deepStrictEqual(vus, [b + 'api/livres', b + 'api/livres?x=1', b + 'api/livres', 'https://autre.ca/api/x', 'styles.css']);
+});
+
+test('export « le client prend le back-end » : serveur/ et tests inclus, toujours relié au VPS', async () => {
+  const ex = await Pub.construireExport(c(), PID, { choix: 'client' });
+  const noms = ex.fichiers.map((f) => f.chemin);
+  assert.ok(noms.includes('serveur/index.js') && noms.includes('tests/api.test.js'));
+  assert.ok(!noms.some((n) => /SPEC|CONTRAT|TACHES|sorties|bac-a-sable|variante|\.env/.test(n)));
+  assert.match(ex.fichiers.find((f) => f.chemin === 'config-api.js').contenu.toString(), /api\.z12labs\.cloud/);
+});
+
+test('export refusé si un fichier contient un secret', async () => {
+  await Pub.valider(c(), PID_SECRET);
+  await assert.rejects(Pub.construireExport(c(), PID_SECRET, {}), (e) => e.message === 'secrets' && e.fichier === 'app.js');
+});
+
+test('jetons : format vérifié, jamais renvoyés, fichier 0600', async () => {
+  assert.strictEqual(Pub.enregistrerJeton(c(), 'github', 'pas-un-jeton'), 'format');
+  assert.strictEqual(Pub.enregistrerJeton(c(), 'github', 'github_pat_' + 'x'.repeat(30)), null);
+  const st = fs.statSync(path.join(ETAT, 'jetons.json'));
+  assert.strictEqual(st.mode & 0o777, 0o600);
+  const { f } = fauxFournisseurs();
+  const e = await Pub.etatConnexions(c(), f, true);
+  assert.deepStrictEqual(e.github, { nom: 'GitHub', connecte: true, source: 'parametres', compte: 'zakibelm', erreur: null });
+  assert.strictEqual(e.vercel.connecte, false);
+  assert.ok(!JSON.stringify(e).includes('github_pat_'));
+  const envServeur = Object.assign({}, env, { VERCEL_TOKEN: 'mauvais_jeton_vercel_00' });
+  const e2 = await Pub.etatConnexions(Pub.config(envServeur), f, true);
+  assert.strictEqual(e2.vercel.source, 'serveur');
+  assert.strictEqual(e2.vercel.erreur, 'jeton_refuse');
+});
+
+test('Vercel sans GitHub : refusé ; GitHub sans jeton : 412', async () => {
+  const { f } = fauxFournisseurs();
+  await assert.rejects(Pub.deployerVercel(Pub.config(Object.assign({}, env, { VERCEL_TOKEN: 'vercel_jeton_de_test_123' })), f, PID), /github_dabord/);
+  const sansJeton = Pub.config(Object.assign({}, env, { MONDEV_PUB_DIR: path.join(RACINE, 'vide') }));
+  await assert.rejects(Pub.publierGithub(sansJeton, f, PID, { nom: 'x-y' }), (e) => e.status === 412);
+});
+
+test('GitHub : dépôt privé créé, interface poussée en un commit, puis mise à jour sans recréer', async () => {
+  const { f, appels, depots } = fauxFournisseurs();
+  await assert.rejects(Pub.publierGithub(c(), f, PID, { nom: 'Mauvais Nom!' }), /nom/);
+  const v = await Pub.publierGithub(c(), f, PID, { nom: 'bibliotheque-quartier' });
+  assert.strictEqual(v.github.depot, 'zakibelm/bibliotheque-quartier');
+  assert.strictEqual(depots['zakibelm/bibliotheque-quartier'].prive, true);
+  const d = depots['zakibelm/bibliotheque-quartier'];
+  assert.deepStrictEqual(d.dernier.parents, ['init0']);
+  const arbre = d.arbres[d.dernier.tree].map((x) => x.path);
+  assert.ok(arbre.includes('index.html') && arbre.includes('config-api.js') && !arbre.includes('serveur/index.js'));
+  assert.ok(appels.some((a) => a.m === 'PATCH' && /refs\/heads\/main$/.test(a.url)));
+  const avant = appels.filter((a) => a.url.endsWith('/user/repos')).length;
+  const v2 = await Pub.publierGithub(c(), f, PID, { choix: 'client' });
+  assert.strictEqual(appels.filter((a) => a.url.endsWith('/user/repos')).length, avant, 'pas de second dépôt');
+  assert.strictEqual(v2.choix, 'client');
+  assert.ok(d.arbres[d.dernier.tree].some((x) => x.path === 'serveur/index.js'));
+  assert.ok(appels.every((a) => !String(a.body || '').includes('github_pat_')), 'jeton jamais dans un corps');
+});
+
+test('Vercel : fichiers envoyés avec leur empreinte, déploiement de production, adresse .vercel.app', async () => {
+  const { f, appels } = fauxFournisseurs();
+  const cv = Pub.config(Object.assign({}, env, { VERCEL_TOKEN: 'vercel_jeton_de_test_123' }));
+  const v = await Pub.deployerVercel(cv, f, PID);
+  assert.strictEqual(v.vercel.url, 'https://bibliotheque-quartier.vercel.app');
+  const dep = appels.find((a) => a.url.includes('/v13/deployments'));
+  const b = JSON.parse(dep.body);
+  assert.strictEqual(b.target, 'production');
+  assert.ok(b.files.some((x) => x.file === 'vercel.json') && b.files.some((x) => x.file === 'serveur/index.js'));
+  assert.strictEqual(appels.filter((a) => a.url.includes('/v2/files')).length, b.files.length);
+});
+
+test('retrait du démo : bandeau marqué data-mondev-demo, texte long gardé et signalé', () => {
+  const r = Pub.retirerDemo('<header><span data-mondev-demo>Démo</span><h1>Titre</h1></header><p class="note-demo">' + 'x'.repeat(400) + ' démo</p>');
+  assert.strictEqual(r.retraits, 1);
+  assert.ok(!r.html.includes('data-mondev-demo'));
+  assert.strictEqual(r.restes.length, 1);
+});
+
+// Routes HTTP montées sur le vrai serveur de l'API.
+test('routes : écriture refusée sur TCP, lecture de l’état sans jeton exposé', async () => {
+  Object.assign(process.env, env);
+  const { makeServer } = require('../server.cjs');
+  const ro = makeServer(false);
+  await new Promise((r) => ro.listen(0, '127.0.0.1', r));
+  const port = ro.address().port;
+  const get = (p, m) => new Promise((resolve) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: m || 'GET', headers: { 'Content-Type': 'application/json' } }, (res) => {
+      let d = ''; res.on('data', (x) => { d += x; }); res.on('end', () => resolve({ status: res.statusCode, body: d }));
+    });
+    req.end(m && m !== 'GET' ? '{}' : undefined);
+  });
+  try {
+    assert.strictEqual((await get('/api/publication/' + PID + '/valider', 'POST')).status, 405);
+    const r = await get('/api/publication/' + PID);
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(JSON.parse(r.body).valide, true);
+    const cx = await get('/api/publication/connexions');
+    assert.ok(!cx.body.includes('github_pat_'));
+    assert.strictEqual((await get('/api/publication/' + PID + '/export?choix=vps')).status, 200);
+    assert.strictEqual((await get('/api/publication/xx')).status, 404);
+  } finally { ro.close(); }
+});

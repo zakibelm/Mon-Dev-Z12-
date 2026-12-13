@@ -305,3 +305,12 @@ a.brand:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .brand:has(.brand-logo)::before{display:none}
 .brand-logo{width:32px;height:32px;flex:none;border-radius:8px;filter:drop-shadow(0 0 10px rgba(255,179,87,.35))}
 @media (max-width:360px){.brand-logo{width:28px;height:28px}.brand .brand-texte{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
+/* Mise en production (publication.js) */
+.at-production{margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.12)}
+.at-production-titre{margin:0 0 6px;font-size:.95rem}
+.at-choix-base{border:1px solid rgba(255,255,255,.14);border-radius:var(--r-m);padding:8px 12px;margin:10px 0}
+.at-choix-base legend{padding:0 6px;color:var(--texte-2);font-size:.85rem}
+.at-choix{display:block;margin:4px 0;color:var(--texte);font-size:.9rem}
+.at-nom-depot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+.at-nom-depot input{flex:1 1 220px;min-width:0;background:rgba(0,0,0,.25);color:var(--texte);border:1px solid rgba(255,255,255,.2);border-radius:var(--r-s,8px);padding:8px 10px;font:inherit}
+.at-lien-discret{display:inline-block;margin-top:8px;color:var(--texte-2);font-size:.85rem}
