@@ -41,8 +41,19 @@ class RemarquesApresLivraison(unittest.TestCase):
         self.assertIn('Appliquer mes remarques', p['message'])
         self.assertIn('Afficher les réservations à venir', (self.d / 'PLAN.md').read_text(encoding='utf-8'))
 
+    def test_remarque_apres_revue_d_une_solution_livree(self):
+        for etat in ('revue_terminee', 'construction_echec'):
+            j = self.projet(etat=etat, phase='complet', variante='A', tours_construction=3)
+            TURN.do_note(j, PID, 'Encore une modification.')
+            self.assertEqual(j['projets'][0]['remarques_a_appliquer'], 1, etat)
+
+    def test_remarque_pendant_un_tour_non_marquee(self):
+        j = self.projet(etat='construction_en_cours', phase='complet')
+        TURN.do_note(j, PID, 'Pendant le tour.')
+        self.assertNotIn('remarques_a_appliquer', j['projets'][0])
+
     def test_remarque_avant_livraison_inchangee(self):
-        j = self.projet(etat='revue_terminee', phase='complet')
+        j = self.projet(etat='revue_terminee', phase='front2')
         TURN.do_note(j, PID, 'Une remarque.')
         p = j['projets'][0]
         self.assertNotIn('remarques_a_appliquer', p)
@@ -101,6 +112,7 @@ class RemarquesApresLivraison(unittest.TestCase):
         self.assertIn("act(box, 'Appliquer mes remarques', 'review', pr);", WEB)
         self.assertIn('pr.remarques_a_appliquer > 0', WEB)
         self.assertIn('Les données déjà enregistrées dans le prototype sont gardées', WEB)
+        self.assertIn("pr.phase === 'complet' && pr.remarques_a_appliquer > 0 && !running && (pr.etat === 'revue_terminee' || pr.etat === 'construction_echec')", WEB)
 
 
 if __name__ == '__main__':
