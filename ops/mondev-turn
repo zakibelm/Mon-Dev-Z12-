@@ -1305,6 +1305,12 @@ def ensure_frozen(p, pid, mode, j=None):
 
 MAX_BUILD_ROUNDS = 3
 RETRYABLE_PROOFS = {'tests', 'frozen'}
+# Contrôles qu'une correction automatique peut traiter, par mode. En Full stack, le banc
+# vérifie aussi la page et le contrat : le constructeur reçoit ces échecs et corrige.
+RETRYABLE_BY_MODE = {
+    'code': RETRYABLE_PROOFS,
+    'fullstack': RETRYABLE_PROOFS | {'nonempty', 'html', 'refs', 'filler', 'contract', 'api', 'smoke'},
+}
 FEEDBACK_LIMIT = 2048
 FEEDBACK_CONTROLS = frozenset(PROOF_NAMES)
 TAP_COUNTS = ('tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo')
@@ -1657,16 +1663,23 @@ def do_build(j, pid, stage=None):
             save(j)
 
 
+def relaunch_without_changes(p, stage, feedback, code, has_changes):
+    """Relance d'un projet déjà construit, terminée sans fichier modifié : on repasse le banc."""
+    return (stage is None and feedback is None and code == 0 and not has_changes
+            and p.get('tours_construction', 0) >= 1)
+
+
 def run_build_rounds(j, pid, stage=None):
     failure = build_once(j, pid, stage)
     p = find(j, pid)
-    if failure is None or not p or stage is not None or p.get('mode_eff') != 'code':
+    if failure is None or not p or stage is not None or p.get('mode_eff') not in RETRYABLE_BY_MODE:
         return
+    retryable = RETRYABLE_BY_MODE[p['mode_eff']]
     deadline = None
     while failure is not None:
         report, failed, expected_judge = failure
         # Existing checkpoints reject secrets. Retain that gate and stop honestly.
-        if 'secrets' in failed or not RETRYABLE_PROOFS.intersection(failed):
+        if 'secrets' in failed or not retryable.intersection(failed):
             return
         if p.get('tours_construction', 0) >= MAX_BUILD_ROUNDS:
             cause = p['message']
@@ -1923,7 +1936,11 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
     if feedback is not None and code == 0 and not has_changes:
         record_unchanged_correction(p, previous_state, correction_reason)
         return
-    ok = code == 0 and st == 'completed' and has_changes
+    # Une relance sans fichier modifié sur un projet déjà construit repasse le banc :
+    # le banc ou le projet ont pu être corrigés entre-temps, et ses échecs alimentent la
+    # correction automatique. Avant, la relance s'arrêtait sur « 0 fichier ».
+    relaunch_unchanged = relaunch_without_changes(p, stage, feedback, code, has_changes)
+    ok = code == 0 and st == 'completed' and (has_changes or relaunch_unchanged)
     if ok and stage is None and stale_frozen_plan(pid):
         p.update(etat='construction_echec', statut='failed', fin=iso(), message=STALE_PLAN_MESSAGE)
         return
@@ -1958,7 +1975,8 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
         as_orch('git', '-C', d, 'add', '-A')
         as_orch('git', '-C', d, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Construction par %s' % NAMES[bld])
     p.update(etat=('construit' if ok else 'construction_echec'), code=code, statut=st, fin=iso(),
-             message='Construction terminee (%d fichier(s)).' % nf if ok else 'La construction a echoue (code %s, statut %s, %d fichier(s)).' % (code, st, nf))
+             message=('Construction terminee (%d fichier(s)).' % nf if has_changes else
+                      'Relance sans changement de fichier : preuves repassees.') if ok else 'La construction a echoue (code %s, statut %s, %d fichier(s)).' % (code, st, nf))
     if ok and stage is None:
         p['phase'] = 'complet'
         p['message'] += taches_bilan(d)

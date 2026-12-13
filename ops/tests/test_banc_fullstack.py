@@ -281,3 +281,26 @@ class MarqueDansLesVariantes(unittest.TestCase):
     def test_demande_qui_parle_de_mon_dev_acceptee(self):
         d = self.variantes('<h1>Mon Dev Z12</h1>')
         self.assertEqual(TURN.brand_notice(d, {'titre': 'Page de présentation de Mon Dev Z12'}), '')
+
+
+class RelanceFullStack(unittest.TestCase):
+    def test_full_stack_corrige_les_echecs_du_banc(self):
+        retry = TURN.RETRYABLE_BY_MODE['fullstack']
+        for nom in ('refs', 'api', 'contract', 'smoke', 'tests', 'frozen'):
+            self.assertIn(nom, retry)
+        self.assertNotIn('secrets', retry)
+        self.assertEqual(TURN.RETRYABLE_BY_MODE['code'], {'tests', 'frozen'})
+        self.assertNotIn('front', TURN.RETRYABLE_BY_MODE)
+
+    def test_relance_sans_changement_repasse_le_banc(self):
+        construit = {'tours_construction': 1}
+        self.assertTrue(TURN.relaunch_without_changes(construit, None, None, 0, False))
+        self.assertFalse(TURN.relaunch_without_changes(construit, None, None, 0, True))
+        self.assertFalse(TURN.relaunch_without_changes(construit, None, None, 1, False))
+        self.assertFalse(TURN.relaunch_without_changes(construit, 2, None, 0, False))
+        self.assertFalse(TURN.relaunch_without_changes(construit, None, '/tmp/retour.json', 0, False))
+        self.assertFalse(TURN.relaunch_without_changes({}, None, None, 0, False))
+
+    def test_message_de_relance_honnete(self):
+        texte = (OPS / 'mondev-turn').read_text(encoding='utf-8')
+        self.assertIn('Relance sans changement de fichier : preuves repassees.', texte)
