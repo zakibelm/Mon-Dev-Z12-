@@ -52,6 +52,7 @@ put "$S/ops/cloudcli/cloudcli.env" /etc/mondev/cloudcli.env
 
 # Prototype vivant (prototype.z12labs.cloud) et navigateur du banc (preuve interface)
 put "$S/apps/prototype/server.cjs" /opt/mondev-prototype/server.cjs
+put "$S/apps/prototype/relais.cjs" /opt/mondev-prototype/relais.cjs
 put "$S/ops/systemd/mondev-prototype.service" /etc/systemd/system/mondev-prototype.service
 put "$S/ops/systemd/mondev-api.service.d/prototype.conf" /etc/systemd/system/mondev-api.service.d/prototype.conf
 BR=${MONDEV_BROWSER_DIR:-/opt/mondev-browser}

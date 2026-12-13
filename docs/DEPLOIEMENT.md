@@ -18,7 +18,7 @@ Etat verifie le 2026-12-12 : chaque fichier ci-dessous etait identique entre le 
 | `ops/systemd/mondev-conso.service`, `.timer` | `/etc/systemd/system/` (minuterie activée par le script) |
 | `ops/conso/package.json`, `package-lock.json` | `/opt/mondev-conso/` (ccusage installé par `npm ci`) |
 | `ops/systemd/mondev-cloudcli.service`, `ops/cloudcli/cloudcli.env` | `/etc/systemd/system/`, `/etc/mondev/` (non démarré ; voir `docs/CLAUDE_CODE_UI.md`) |
-| `apps/prototype/server.cjs` | `/opt/mondev-prototype/server.cjs` (service `mondev-prototype`, prototypes vivants) |
+| `apps/prototype/server.cjs`, `apps/prototype/relais.cjs` | `/opt/mondev-prototype/` (service `mondev-prototype`, prototypes vivants) |
 | `ops/systemd/mondev-prototype.service`, `ops/systemd/mondev-api.service.d/prototype.conf` | `/etc/systemd/system/` (activé et redémarré par le script) |
 | `ops/nginx/prototype.z12labs.cloud` | `/etc/nginx/sites-enabled/` (seulement si le certificat existe) |
 | `ops/browser/package.json`, `package-lock.json` | `/opt/mondev-browser/` (playwright-core + chromium-headless-shell, navigateur du banc) |
@@ -40,8 +40,9 @@ Etat verifie le 2026-12-12 : chaque fichier ci-dessous etait identique entre le 
 ## Prototypes vivants (prototype.z12labs.cloud)
 
 Un projet Full stack est servi en vrai (interface + back-end + base SQLite) sous `https://prototype.z12labs.cloud/p/<projet>/<jeton>/`.
+Le back-end du projet tourne dans bwrap sans aucun réseau (ni Internet, ni services locaux du VPS) : `relais.cjs`, lancé dans le bac à sable, expose son port sur un socket Unix que seul le service prototype joint.
 Le jeton (HMAC de `/etc/mondev/prototype.key`, créée par le script, jamais affichée) rend le lien secret : il se partage avec un client, sans mot de passe.
-Chaque back-end tourne dans bwrap (réseau partagé, seuls `/usr`, `/etc/ssl`, la copie du projet et son dossier `data` sont visibles) ; au plus 3 à la fois, arrêtés après 15 min d'inactivité.
+Chaque back-end tourne dans bwrap (seuls `/usr`, le relais, la copie du projet, son dossier `data` et le dossier du socket sont visibles) ; au plus 3 à la fois, arrêtés après 15 min d'inactivité.
 
 Première installation : obtenir le certificat (`certbot certonly --nginx -d prototype.z12labs.cloud`), puis relancer `sh ops/deploy.sh .` qui installe alors le site nginx.
 Le navigateur du banc (preuve « interface » du Full stack) est installé par le script dans `/opt/mondev-browser` ; tant qu'il manque, cette preuve est en erreur, jamais réussie.

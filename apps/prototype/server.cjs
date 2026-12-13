@@ -50,6 +50,8 @@ function config(env) {
     bwrapExtra: (e.MONDEV_PROTO_BWRAP_EXTRA || '').split(/\s+/).filter(Boolean),
     // Node visible dans le bac a sable (seul /usr y est monte).
     node: e.MONDEV_PROTO_NODE || (process.execPath.startsWith('/usr/') ? process.execPath : '/usr/bin/node'),
+    // Relais lance dans le bac a sable : expose le port du projet sur un socket Unix.
+    relais: e.MONDEV_PROTO_RELAIS || path.join(__dirname, 'relais.cjs'),
     reaper: entier(e.MONDEV_PROTO_REAPER_MS, 30000),
   };
 }
@@ -197,9 +199,10 @@ function portLibre(port) {
   });
 }
 
-function joignable(port) {
+function joignable(cible) {
   return new Promise((resolve) => {
-    const c = net.connect({ port, host: '127.0.0.1' });
+    // http accepte socketPath, net.connect attend path.
+    const c = net.connect(cible.socketPath ? { path: cible.socketPath } : cible);
     c.setTimeout(500);
     c.once('connect', () => { c.destroy(); resolve(true); });
     c.once('error', () => resolve(false));
@@ -260,25 +263,31 @@ function creerService(options) {
     throw new Sature('aucun port libre pour le prototype');
   }
 
-  function lancer(app, data, entree, port, journal) {
-    const envApp = { PATH: '/usr/bin:/bin', HOME: '/tmp', LANG: 'C.UTF-8', TZ: 'America/Toronto', PORT: String(port),
-      HOST: '127.0.0.1', NODE_ENV: 'production' };
+  // Port du serveur du projet a l'interieur du bac a sable (espace reseau prive).
+  const PORT_INTERNE = 8080;
+
+  function argumentsBwrap(app, data, sockDir, entree) {
+    const envApp = { PATH: '/usr/bin:/bin', HOME: '/tmp', LANG: 'C.UTF-8', TZ: 'America/Toronto',
+      PORT: String(PORT_INTERNE), HOST: '127.0.0.1', NODE_ENV: 'production', DATABASE_PATH: '/data/app.db', DATA_DIR: '/data' };
+    // Pas de --share-net : le serveur du projet n'a que sa propre boucle locale. Le service
+    // prototype le joint par le socket Unix que cree le relais dans /sock.
+    const args = ['--unshare-all', '--die-with-parent', '--new-session', '--clearenv'];
+    for (const [k, v] of Object.entries(envApp)) args.push('--setenv', k, v);
+    args.push('--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin', '--symlink', 'usr/lib', '/lib',
+      '--symlink', 'usr/lib64', '/lib64', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
+      '--ro-bind', c.relais, '/relais.cjs', '--bind', app, '/app', '--bind', data, '/data', '--bind', sockDir, '/sock',
+      ...c.bwrapExtra, '--chdir', '/app', c.node, '/relais.cjs', '/sock/app.sock', String(PORT_INTERNE), '/app/' + entree);
+    return args;
+  }
+
+  function lancer(app, data, sockDir, entree, port, journal) {
     let enfant;
     if (c.lanceur === 'direct') {
-      enfant = spawn(process.execPath, [path.join(app, entree)], {
-        cwd: app, env: Object.assign({}, envApp, { DATABASE_PATH: path.join(data, 'app.db'), DATA_DIR: data }),
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
+      const envApp = { PATH: '/usr/bin:/bin', HOME: '/tmp', LANG: 'C.UTF-8', TZ: 'America/Toronto', PORT: String(port),
+        HOST: '127.0.0.1', NODE_ENV: 'production', DATABASE_PATH: path.join(data, 'app.db'), DATA_DIR: data };
+      enfant = spawn(process.execPath, [path.join(app, entree)], { cwd: app, env: envApp, stdio: ['ignore', 'pipe', 'pipe'] });
     } else {
-      const args = ['--unshare-all', '--share-net', '--die-with-parent', '--new-session', '--clearenv'];
-      for (const [k, v] of Object.entries(Object.assign({}, envApp, { DATABASE_PATH: '/data/app.db', DATA_DIR: '/data' }))) {
-        args.push('--setenv', k, v);
-      }
-      args.push('--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin', '--symlink', 'usr/lib', '/lib',
-        '--symlink', 'usr/lib64', '/lib64', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
-        '--ro-bind', '/etc/ssl', '/etc/ssl', '--ro-bind-try', '/etc/resolv.conf', '/etc/resolv.conf',
-        '--bind', app, '/app', '--bind', data, '/data', ...c.bwrapExtra, '--chdir', '/app', c.node, '/app/' + entree);
-      enfant = spawn(c.bwrap, args, { env: {}, stdio: ['ignore', 'pipe', 'pipe'] });
+      enfant = spawn(c.bwrap, argumentsBwrap(app, data, sockDir, entree), { env: {}, stdio: ['ignore', 'pipe', 'pipe'] });
     }
     let ecrits = 0;
     const fd = fs.openSync(journal, 'w', 0o600);
@@ -328,15 +337,20 @@ function creerService(options) {
       fs.writeFileSync(journal, 'point d entree serveur introuvable (scripts.start de serveur/package.json ou serveur/index.js)\n', { mode: 0o600 });
       throw new ErreurDemarrage('point d entree serveur introuvable', dernieresLignes(journal, 40));
     }
-    const port = await allouerPort();
-    const enfant = lancer(app, data, entree, port, journal);
-    const runtime = { enfant, port, dernier: Date.now(), tete, arret: false, requetes: 0, app };
+    const sockDir = path.join(dossier, 'sock');
+    fs.mkdirSync(sockDir, { recursive: true, mode: 0o700 });
+    const direct = c.lanceur === 'direct';
+    const port = direct ? await allouerPort() : PORT_INTERNE;
+    const cible = direct ? { host: '127.0.0.1', port } : { socketPath: path.join(sockDir, 'app.sock') };
+    if (!direct) { try { fs.unlinkSync(cible.socketPath); } catch { /* pas de socket precedent */ } }
+    const enfant = lancer(app, data, sockDir, entree, port, journal);
+    const runtime = { enfant, port, cible, dernier: Date.now(), tete, arret: false, requetes: 0, app };
     actifs.set(pid, runtime);
     enfant.once('exit', () => { if (actifs.get(pid) === runtime) actifs.delete(pid); });
     const limite = Date.now() + c.demarrage * 1000;
     while (Date.now() < limite) {
       if (enfant.exitCode !== null || enfant.signalCode !== null || runtime.arret) break;
-      if (await joignable(port)) return runtime;
+      if (await joignable(cible)) return runtime;
       await new Promise((r) => setTimeout(r, 100));
     }
     arreter(pid);
@@ -436,7 +450,7 @@ function creerService(options) {
     let fini = false;
     const finir = () => { if (!fini) { fini = true; runtime.requetes -= 1; runtime.dernier = Date.now(); } };
     res.once('close', finir);
-    const amont = http.request({ host: '127.0.0.1', port: runtime.port, method: req.method, path: reste,
+    const amont = http.request({ ...runtime.cible, method: req.method, path: reste,
       headers: entetesAmont(req, runtime.port, prefixe, corps.length), timeout: 60000 }, (r) => {
       if (r.statusCode === 404 && (req.method === 'GET' || req.method === 'HEAD')) {
         const fichier = fichierStatique(runtime.app, reste.split('?')[0]);
@@ -484,7 +498,7 @@ function creerService(options) {
   const minuterie = setInterval(() => moissonner(), c.reaper);
   minuterie.unref();
   serveur.on('close', () => { clearInterval(minuterie); arreterTout(); });
-  return { serveur, actifs, moissonner, arreterTout, assurer, config: c };
+  return { serveur, actifs, moissonner, arreterTout, assurer, argumentsBwrap, config: c };
 }
 
 if (require.main === module) {

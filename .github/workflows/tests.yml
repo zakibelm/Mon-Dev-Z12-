@@ -38,6 +38,7 @@ jobs:
           node --check apps/web/bilan.js
           node --check apps/server/server.cjs
           node --check apps/prototype/server.cjs
+          node --check apps/prototype/relais.cjs
           node --check ops/lib/ui-proof.cjs
 
       - name: Syntaxe des scripts du serveur
