@@ -10,7 +10,7 @@ const RACINE = path.resolve(__dirname, '..', '..');
 const BASE = process.env.DATABASE_PATH || path.join(__dirname, '..', 'donnees', 'app.db');
 fs.mkdirSync(path.dirname(BASE), { recursive: true });
 const db = new DatabaseSync(BASE);
-db.exec('CREATE TABLE IF NOT EXISTS livres (id INTEGER PRIMARY KEY, titre TEXT NOT NULL, auteur TEXT NOT NULL)');
+db.exec('CREATE TABLE IF NOT EXISTS livres (id INTEGER PRIMARY KEY, titre TEXT NOT NULL, auteur TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)');
 if (db.prepare('SELECT count(*) AS n FROM livres').get().n === 0) {
   const ajout = db.prepare('INSERT INTO livres (titre, auteur) VALUES (?, ?)');
   ajout.run('Kamouraska', 'Anne Hébert');

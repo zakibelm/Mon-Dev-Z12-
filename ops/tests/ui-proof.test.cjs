@@ -124,3 +124,10 @@ test('parcours réel : coquille vide refusée', { skip: SAUT }, async () => {
     fs.rmSync(projet, { recursive: true, force: true });
   }
 });
+
+test('message d erreur visible quand l API ne repond pas', () => {
+  const U = require('../lib/ui-proof.cjs');
+  assert.ok(U.erreurVisible('Le serveur ne répond pas, réessayez.'));
+  assert.ok(U.erreurVisible('Erreur : le livre n a pas été enregistré'));
+  assert.ok(!U.erreurVisible('Catalogue Kamouraska Anne Hébert'));
+});
