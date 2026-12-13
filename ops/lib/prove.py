@@ -7,6 +7,7 @@ import re
 import secrets
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import time
@@ -584,6 +585,49 @@ UI_PROOF=Path(__file__).resolve().parent/'ui-proof.cjs'
 UI_PORT=8092
 BROWSER_MISSING='navigateur du banc absent (installer /opt/mondev-browser)'
 
+def _quote(name):
+    return '"'+str(name).replace('"','""')+'"'
+
+def sqlite_tables(db):
+    # Base du projet apres demarrage : SQLite, des tables, une date d'enregistrement automatique
+    # (created_at avec valeur par defaut) dans chaque table, et des donnees de demonstration.
+    need(db.is_file(),'base SQLite absente apres le demarrage : le serveur doit utiliser DATABASE_PATH')
+    with open(db,'rb') as f:
+        need(f.read(16)==b'SQLite format 3\x00','DATABASE_PATH ne contient pas une base SQLite')
+    con=sqlite3.connect('file:%s?mode=ro' % db,uri=True,timeout=5)
+    try:
+        tables=[r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+        need(tables,'base SQLite sans aucune table')
+        sans_date=[]
+        for t in tables:
+            cols={c[1]:c[4] for c in con.execute('PRAGMA table_info(%s)' % _quote(t))}
+            if 'created_at' not in cols or not cols['created_at']:
+                sans_date.append(t)
+        need(not sans_date,'date d enregistrement automatique absente (colonne created_at avec DEFAULT CURRENT_TIMESTAMP) : '+', '.join(sans_date[:5]))
+        lignes={t:con.execute('SELECT count(*) FROM %s' % _quote(t)).fetchone()[0] for t in tables}
+        need(max(lignes.values())>0,'base SQLite vide au demarrage : aucune donnee de demonstration')
+        return lignes
+    finally:
+        con.close()
+
+def sqlite_row_dated(db, marque):
+    # La ligne creee par l'interface est dans la base, avec sa date d'enregistrement remplie.
+    con=sqlite3.connect('file:%s?mode=ro' % db,uri=True,timeout=5)
+    try:
+        for (t,) in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"):
+            cols=[c[1] for c in con.execute('PRAGMA table_info(%s)' % _quote(t))]
+            texte=[c for c in cols if c!='created_at']
+            if not texte or 'created_at' not in cols:
+                continue
+            cond=' OR '.join('CAST(%s AS TEXT) LIKE ?' % _quote(c) for c in texte)
+            row=con.execute('SELECT created_at FROM %s WHERE %s LIMIT 1' % (_quote(t),cond),['%'+marque+'%']*len(texte)).fetchone()
+            if row is not None:
+                need(row[0] not in (None,''),'ligne creee par l interface sans date d enregistrement (table '+t+')')
+                return t
+    finally:
+        con.close()
+    raise ProofError('la donnee creee par l interface n est pas dans la base SQLite')
+
 def interface():
     # Interface vivante : vrai navigateur sur le front servi par le back-end du projet.
     if not (BROWSER_DIR/'node_modules'/'playwright-core'/'package.json').is_file():
@@ -608,6 +652,8 @@ def interface():
                 need(server.poll() is None and time.monotonic()<limit,'serveur non joignable au demarrage ('+entry+')')
                 time.sleep(.08)
         need(status==200,f'GET / HTTP {status} : le serveur doit servir index.html')
+        db=Path(env['DATABASE_PATH'])
+        lignes=sqlite_tables(db)
         ui_env={'PATH':os.environ.get('PATH','/usr/bin:/bin'),'HOME':'/tmp','LANG':'C.UTF-8',
                 'NODE_PATH':str(BROWSER_DIR/'node_modules'),
                 'PLAYWRIGHT_BROWSERS_PATH':os.environ.get('PLAYWRIGHT_BROWSERS_PATH',str(BROWSER_DIR/'browsers'))}
@@ -619,7 +665,10 @@ def interface():
         except (IndexError,ValueError,KeyError,TypeError):
             return 'error','sortie de la preuve d interface illisible'
         if status=='pass':
-            return reason
+            marque=str((out.get('details') or {}).get('marque') or '')
+            need(len(marque)>=8,'marque de l ecriture absente de la preuve d interface')
+            table=sqlite_row_dated(db,marque)
+            return reason+'; base SQLite : %d table(s), demo=%d ligne(s), ajout date dans %s' % (len(lignes),sum(lignes.values()),table)
         if status=='error':
             return 'error',reason
         raise ProofError(reason)

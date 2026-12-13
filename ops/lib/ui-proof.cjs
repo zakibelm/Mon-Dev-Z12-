@@ -5,7 +5,10 @@
 //  2. au moins une reponse d'un chemin relatif api/ en 2xx avec un JSON non vide ;
 //  3. une valeur texte de ces donnees apparait dans le texte visible ;
 //  4. la navigation interne mene a au moins 2 ecrans differents, sans quitter le site ;
-//  5. un formulaire cree une donnee (POST/PUT/PATCH api/ en 2xx), relue apres rechargement.
+//  5. un formulaire cree une donnee (POST/PUT/PATCH api/ en 2xx), le formulaire se vide,
+//     et la donnee est relue apres rechargement ;
+//  6. API coupee : l'interface affiche une erreur claire et ne fait pas semblant d'enregistrer
+//     (aucun faux magasin dans le navigateur : localStorage, memoire...).
 // Sortie : une seule ligne JSON {status, reason, details} sur stdout.
 const crypto = require('node:crypto');
 
@@ -120,10 +123,59 @@ function cheminApi(adresse, page) {
   }
 }
 
+// Message d'erreur attendu quand l'API ne repond pas.
+const ERREUR_VISIBLE = /erreur|impossible|indisponible|[ée]chec|r[ée]essa|hors ligne|ne r[ée]pond pas|probl[èe]me|serveur/i;
+
+function erreurVisible(texte) { return ERREUR_VISIBLE.test(String(texte || '')); }
+
 function normaliser(t) { return String(t || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
 
 function resultat(status, reason, details) {
   return JSON.stringify({ status, reason: String(reason).slice(0, 300), details: details || {} });
+}
+
+
+// Remplit le formulaire n° index de la page ; renvoie les marques saisies et le champ qui porte la marque.
+async function remplirFormulaire(page, index, marque) {
+    const champs = await page.evaluate((index) => {
+      const form = document.querySelectorAll('form')[index];
+      const visibleEl = (x) => !!(x.offsetWidth || x.offsetHeight || x.getClientRects().length);
+      const groupes = new Set();
+      return Array.from(form.querySelectorAll('input, textarea, select')).map((x, i) => {
+        x.setAttribute('data-banc-champ', String(i));
+        const type = (x.getAttribute('type') || '').toLowerCase();
+        let premier = false;
+        if (type === 'radio' && x.name && !groupes.has(x.name)) { groupes.add(x.name); premier = x.required || !!form.querySelector('input[type="radio"][name="' + CSS.escape(x.name) + '"][required]'); }
+        return {
+          i, tag: x.tagName.toLowerCase(), type, min: x.getAttribute('min') || '', max: x.getAttribute('max') || '',
+          maxlength: x.getAttribute('maxlength') || '', required: x.required, premierDuGroupe: premier,
+          utilisable: visibleEl(x) && !x.disabled && !x.readOnly,
+          options: x.tagName === 'SELECT' ? Array.from(x.options).map((o) => ({ value: o.value, disabled: o.disabled })) : [],
+        };
+      });
+    }, index);
+    const marques = [];
+    for (const champ of champs) {
+      if (!champ.utilisable) continue;
+      const choix = valeurChamp(champ, marque);
+      const loc = page.locator('[data-banc-champ="' + champ.i + '"]').first();
+      try {
+        if (choix.action === 'remplir') await loc.fill(choix.valeur, { timeout: 2000 });
+        else if (choix.action === 'choisir') await loc.selectOption(choix.valeur, { timeout: 2000 });
+        else if (choix.action === 'cocher') await loc.check({ timeout: 2000 });
+      } catch { /* champ non modifiable : le serveur dira s'il manque */ }
+      if (choix.marque && choix.marque.length >= 8) marques.push(choix.marque);
+    }
+    const premier = champs.find((c) => c.utilisable && valeurChamp(c, marque).marque && valeurChamp(c, marque).marque.length >= 8);
+    return { marques, champMarque: premier ? premier.i : null };
+}
+
+async function envoyer(page, index) {
+  await page.evaluate((i) => {
+    const form = document.querySelectorAll('form')[i];
+    const bouton = form.querySelector('button[type="submit"], input[type="submit"], button:not([type])');
+    if (bouton) bouton.click(); else if (form.requestSubmit) form.requestSubmit(); else form.submit();
+  }, index);
 }
 
 async function prouver(url, chromium) {
@@ -273,43 +325,11 @@ async function prouver(url, chromium) {
       if (n >= 0) { formulaire = { index: n, adresse }; break; }
     }
     if (!formulaire) return { status: 'fail', reason: 'aucun formulaire pour créer une donnée', details };
-    const champs = await page.evaluate((index) => {
-      const form = document.querySelectorAll('form')[index];
-      const visibleEl = (x) => !!(x.offsetWidth || x.offsetHeight || x.getClientRects().length);
-      const groupes = new Set();
-      return Array.from(form.querySelectorAll('input, textarea, select')).map((x, i) => {
-        x.setAttribute('data-banc-champ', String(i));
-        const type = (x.getAttribute('type') || '').toLowerCase();
-        let premier = false;
-        if (type === 'radio' && x.name && !groupes.has(x.name)) { groupes.add(x.name); premier = x.required || !!form.querySelector('input[type="radio"][name="' + CSS.escape(x.name) + '"][required]'); }
-        return {
-          i, tag: x.tagName.toLowerCase(), type, min: x.getAttribute('min') || '', max: x.getAttribute('max') || '',
-          maxlength: x.getAttribute('maxlength') || '', required: x.required, premierDuGroupe: premier,
-          utilisable: visibleEl(x) && !x.disabled && !x.readOnly,
-          options: x.tagName === 'SELECT' ? Array.from(x.options).map((o) => ({ value: o.value, disabled: o.disabled })) : [],
-        };
-      });
-    }, formulaire.index);
     const marque = marqueur();
-    const marques = [];
-    for (const champ of champs) {
-      if (!champ.utilisable) continue;
-      const choix = valeurChamp(champ, marque);
-      const loc = page.locator('[data-banc-champ="' + champ.i + '"]').first();
-      try {
-        if (choix.action === 'remplir') await loc.fill(choix.valeur, { timeout: 2000 });
-        else if (choix.action === 'choisir') await loc.selectOption(choix.valeur, { timeout: 2000 });
-        else if (choix.action === 'cocher') await loc.check({ timeout: 2000 });
-      } catch { /* champ non modifiable : le serveur dira s'il manque */ }
-      if (choix.marque && choix.marque.length >= 8) marques.push(choix.marque);
-    }
+    const { marques, champMarque } = await remplirFormulaire(page, formulaire.index, marque);
     if (!marques.length) return { status: 'fail', reason: 'le formulaire n a aucun champ texte pour une donnee reconnaissable', details };
     const ecriture = page.waitForResponse((r) => ['POST', 'PUT', 'PATCH'].includes(r.request().method()) && !!cheminApi(r.url(), url), { timeout: 8000 }).catch(() => null);
-    await page.evaluate((index) => {
-      const form = document.querySelectorAll('form')[index];
-      const bouton = form.querySelector('button[type="submit"], input[type="submit"], button:not([type])');
-      if (bouton) bouton.click(); else if (form.requestSubmit) form.requestSubmit(); else form.submit();
-    }, formulaire.index);
+    await envoyer(page, formulaire.index);
     const reponse = await ecriture;
     if (!reponse) return { status: 'fail', reason: 'l envoi du formulaire n appelle aucune API relative (POST/PUT/PATCH api/)', details };
     const chemin = reponse.request().method() + ' ' + cheminApi(reponse.url(), url);
@@ -319,6 +339,15 @@ async function prouver(url, chromium) {
     }
     await page.waitForTimeout(300);
     await calme();
+    details.marque = marques[0];
+    // Le formulaire se vide (ou disparait) apres un ajout reussi.
+    const resteRempli = champMarque === null ? false : await page.evaluate(([i, m]) => {
+      const x = document.querySelector('[data-banc-champ="' + i + '"]');
+      if (!x || !x.isConnected) return false;
+      const visible = !!(x.offsetWidth || x.offsetHeight || x.getClientRects().length);
+      return visible && x.value === m;
+    }, [champMarque, marques[0]]).catch(() => false);
+    if (resteRempli) return { status: 'fail', reason: 'le formulaire ne se vide pas apres l ajout (' + details.ecriture + ')', details };
     const avant = reponses.length;
     await page.reload({ waitUntil: 'load', timeout: 10000 }).catch(() => {});
     await calme();
@@ -327,9 +356,62 @@ async function prouver(url, chromium) {
       reponses.slice(avant).some((r) => r.methode === 'GET' && r.json !== undefined && marques.some((m) => JSON.stringify(r.json).includes(m)));
     if (!relue) return { status: 'fail', reason: 'la donnee creee (' + details.ecriture + ') n est pas relue apres rechargement', details };
     if (erreurs.length) return { status: 'fail', reason: 'erreur JavaScript : ' + erreurs[0], details };
+
+    // 6. API coupee : message d'erreur clair, et aucun faux enregistrement dans le navigateur.
+    const contexte = await navigateur.newContext();
+    try {
+      const coupee = await contexte.newPage();
+      coupee.setDefaultTimeout(5000);
+      coupee.on('dialog', (d) => d.accept().catch(() => {}));
+      await coupee.route('**/*', (route) => {
+        const cible = route.request().url();
+        let o = null;
+        try { o = new URL(cible).origin; } catch { o = null; }
+        if (cheminApi(cible, url)) return route.abort('connectionrefused');
+        return o === origine ? route.continue() : route.abort();
+      });
+      await coupee.goto(formulaire.adresse, { waitUntil: 'load', timeout: 10000 }).catch(() => {});
+      await coupee.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
+      await coupee.waitForTimeout(500);
+      const texteCoupe = async () => coupee.evaluate(() => (document.body ? document.body.innerText : '')).catch(() => '');
+      const index = await coupee.evaluate((types) => {
+        const visibleEl = (x) => !!(x.offsetWidth || x.offsetHeight || x.getClientRects().length);
+        const forms = Array.from(document.querySelectorAll('form'));
+        for (let i = 0; i < forms.length; i++) {
+          if (Array.from(forms[i].querySelectorAll('input, textarea')).some((x) =>
+            visibleEl(x) && (x.tagName === 'TEXTAREA' || types.includes((x.getAttribute('type') || '').toLowerCase())))) return i;
+        }
+        return -1;
+      }, [...TYPES_TEXTE]);
+      let faux = false;
+      if (index >= 0) {
+        const marque2 = marqueur();
+        const r2 = await remplirFormulaire(coupee, index, marque2);
+        await envoyer(coupee, index);
+        await coupee.waitForTimeout(1200);
+        // Un champ encore rempli n'est pas un faux enregistrement : on cherche la marque hors des champs.
+        faux = await coupee.evaluate((ms) => {
+          const champs = Array.from(document.querySelectorAll('input, textarea')).map((x) => x.value).join(' ');
+          const texte = (document.body ? document.body.innerText : '');
+          return ms.some((m) => texte.includes(m) && !champs.includes(m));
+        }, r2.marques).catch(() => false);
+        await coupee.goto(url, { waitUntil: 'load', timeout: 10000 }).catch(() => {});
+        await coupee.waitForTimeout(800);
+        const t3 = await texteCoupe();
+        if (r2.marques.some((m) => t3.includes(m))) faux = true;
+      }
+      if (faux) {
+        return { status: 'fail', reason: 'API coupee : l interface fait semblant d enregistrer (faux magasin dans le navigateur)', details };
+      }
+      if (!erreurVisible(await texteCoupe())) {
+        return { status: 'fail', reason: 'API coupee : aucun message d erreur clair a l ecran', details };
+      }
+    } finally {
+      await contexte.close().catch(() => {});
+    }
     return {
       status: 'pass',
-      reason: 'donnees api=' + details.donnees + '; ecrans=' + details.ecrans + '; ecriture ' + details.ecriture + ' relue apres rechargement',
+      reason: 'donnees api=' + details.donnees + '; ecrans=' + details.ecrans + '; ecriture ' + details.ecriture + ' relue apres rechargement; formulaire vide; API coupee : erreur affichee',
       details,
     };
   } finally {
@@ -368,4 +450,4 @@ if (require.main === module) {
   principal(process.argv).then(() => process.exit(0), () => process.exit(0));
 }
 
-module.exports = { marqueur, valeurChamp, dateFuture, chainesDonnees, jsonNonVide, cheminApi, normaliser };
+module.exports = { erreurVisible, marqueur, valeurChamp, dateFuture, chainesDonnees, jsonNonVide, cheminApi, normaliser };

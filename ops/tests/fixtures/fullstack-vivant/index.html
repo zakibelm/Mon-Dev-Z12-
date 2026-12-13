@@ -6,8 +6,19 @@
 <main id="vue"></main>
 <script>
 const vue = document.getElementById('vue');
+function erreur(texte) {
+  const p = document.createElement('p'); p.setAttribute('role', 'alert'); p.textContent = texte; vue.appendChild(p);
+}
 async function catalogue() {
-  const livres = await (await fetch('api/v1/livres')).json();
+  let livres;
+  try {
+    const r = await fetch('api/v1/livres');
+    if (!r.ok) throw new Error(String(r.status));
+    livres = await r.json();
+  } catch {
+    vue.innerHTML = '<h1>Catalogue</h1>';
+    return erreur('Le serveur ne répond pas, réessayez.');
+  }
   vue.innerHTML = '<h1>Catalogue</h1><ul id="liste"></ul>';
   for (const l of livres) {
     const li = document.createElement('li');
@@ -21,9 +32,11 @@ function ajout() {
   document.getElementById('f').addEventListener('submit', async (e) => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
-    const r = await fetch('api/v1/livres', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) });
-    document.getElementById('etat').textContent = r.ok ? 'Livre ajouté.' : 'Erreur.';
-    if (r.ok) location.hash = '#/catalogue';
+    let r = null;
+    try { r = await fetch('api/v1/livres', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) }); } catch { r = null; }
+    if (!r || !r.ok) { document.getElementById('etat').setAttribute('role', 'alert'); document.getElementById('etat').textContent = 'Erreur : le livre n a pas été enregistré, le serveur ne répond pas.'; return; }
+    e.target.reset();
+    location.hash = '#/catalogue';
   });
 }
 function route() { (location.hash === '#/ajout' ? ajout : catalogue)(); }
