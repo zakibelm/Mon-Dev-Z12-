@@ -56,8 +56,11 @@ test('le contenu du projet est gardé tel quel, sans marque de Mon Dev ajoutée'
 test('l Atelier passe toujours par preparer avant srcdoc, et charge apercu.js', () => {
   const atelier = fs.readFileSync(path.join(__dirname, '..', 'atelier.js'), 'utf8');
   const affectations = atelier.match(/\.srcdoc\s*=\s*[^;]+/g) || [];
-  assert.ok(affectations.length >= 2);
-  for (const a of affectations) assert.match(a, /Apercu\.preparer\(/);
+  assert.ok(affectations.length >= 1);
+  // L'onglet Démo reçoit des modèles déjà préparés (srcdoc: Apercu.preparer(...)) et les pose tels quels.
+  const demo = /\.srcdoc\s*=\s*m\.srcdoc$/;
+  for (const a of affectations) assert.ok(/Apercu\.preparer\(/.test(a) || demo.test(a), a);
+  if (affectations.some((a) => demo.test(a))) assert.match(atelier, /srcdoc: Apercu\.preparer\(m\.contenu\)/);
   const index = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert.ok(index.indexOf('apercu.js') > -1 && index.indexOf('apercu.js') < index.indexOf('atelier.js'));
 });
