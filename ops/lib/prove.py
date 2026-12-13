@@ -326,16 +326,49 @@ def frozen_tests():
     return 'pass' if ok else 'fail', json.dumps(value, ensure_ascii=False)
 
 
+ENDPOINT=re.compile(r'^#{3,4}[ \t]+(?:\d+[.)][ \t]*)?\x60('+METHODS+r')[ \t]+(/[^\x60\s?]*)[^\x60]*\x60',re.M)
+SERVER_SUFFIXES=('.js','.cjs','.mjs')
+TEST_DIRS=('test','tests','__tests__')
+
+def server_sources():
+    root=P/'serveur'
+    need(root.is_dir(),'dossier serveur/ absent')
+    texts=[]
+    for path in sorted(root.rglob('*')):
+        parts=path.relative_to(root).parts
+        if 'node_modules' in parts or any(part in TEST_DIRS for part in parts[:-1]):
+            continue
+        if (path.suffix in SERVER_SUFFIXES and path.is_file() and not path.is_symlink()
+                and not re.search(r'\.(?:test|spec)\.[cm]?js$',path.name)):
+            texts.append(path.read_text(encoding='utf-8',errors='replace'))
+    need(texts,'aucun fichier JavaScript serveur hors tests dans serveur/')
+    return '\n'.join(texts)
+
+def declared_endpoints():
+    path=P/'CONTRAT.md'
+    need(path.is_file(),'CONTRAT.md absent')
+    doc=path.read_text(encoding='utf-8',errors='replace')
+    parts=re.split(r'^## Endpoints[ \t]*$',doc,maxsplit=1,flags=re.M)
+    need(len(parts)==2,'section ## Endpoints absente de CONTRAT.md')
+    block=re.split(r'^## ',parts[1],maxsplit=1,flags=re.M)[0]
+    return {(method,url.rstrip('/') or '/') for method,url in ENDPOINT.findall(block)}
+
+def route_present(method,url,src):
+    static=re.split(r'/[:{]',url,maxsplit=1)[0].rstrip('/') or '/'
+    if not re.search('[\'"\x60]'+method+'[\'"\x60]|\\.'+method.lower()+r'\s*\(',src):
+        return False
+    if static in src:
+        return True
+    cuts=[i for i,c in enumerate(static) if c=='/' and i>0]
+    return any(static[:i] in src and static[i:] in src for i in cuts)
+
 def contract_routes():
-    doc=(P/'CONTRAT.md').read_text()
-    block=doc.split('\n## Endpoints\n',1)[1].split('\n## ',1)[0]
-    declared=set(re.findall(r'^#### \x60('+METHODS+r') (/api/v1/[^\x60]+)\x60',block,re.M))
-    server=(P/'serveur/src/app.js').read_text()
-    prefix=re.search(r"^const PREFIXE = '([^']+)';",server,re.M).group(1)
-    implemented={(method,prefix+url) for method,url in re.findall(r"\broute\('("+METHODS+r")', '([^']+)'",server)}
-    missing=declared-implemented
-    need(declared and not missing,f'declarees={len(declared)}; absentes={len(missing)}')
-    return f'declarees={len(declared)}; presentes={len(declared&implemented)}; supplementaires={len(implemented-declared)}'
+    declared=declared_endpoints()
+    need(declared,'aucun endpoint au format ### \x60METHODE /chemin\x60 dans ## Endpoints de CONTRAT.md')
+    src=server_sources()
+    missing=sorted(f'{m} {u}' for m,u in declared if not route_present(m,u,src))
+    need(not missing,f'declarees={len(declared)}; absentes={len(missing)} : '+', '.join(missing[:5]))
+    return f'declarees={len(declared)}; presentes={len(declared)}'
 
 def relative_api():
     scripts='\n'.join(html().js)
@@ -343,7 +376,7 @@ def relative_api():
     need(p.returncode==0,p.stdout.decode().strip() or 'audit AST impossible')
     return p.stdout.decode().strip()
 
-def smoke():
+def smoke_reception():
     clock=time.monotonic
     base=Path('/tmp/pg-proof')
     base.mkdir()
@@ -442,6 +475,86 @@ COMMIT;""",'proof_app')
             server.wait()
         if postgres:
             pg('pg_ctl','-D',str(data),'-m','immediate','-w','stop')
+
+RECEPTION_ENTRY='src/index.js'
+ENTRY_CANDIDATES=('index.js','server.js','serveur.js','src/index.js','src/server.js','app.js')
+
+def reception_layout():
+    entry=P/'serveur'/RECEPTION_ENTRY
+    app=P/'serveur/src/app.js'
+    if not (entry.is_file() and app.is_file()):
+        return False
+    text=entry.read_text(encoding='utf-8',errors='replace')+app.read_text(encoding='utf-8',errors='replace')
+    return 'DATABASE_URL' in text
+
+def server_entry():
+    root=P/'serveur'
+    package=root/'package.json'
+    if package.is_file():
+        try:
+            start=json.loads(package.read_text(encoding='utf-8')).get('scripts',{}).get('start','')
+        except (ValueError,AttributeError):
+            start=''
+        found=re.fullmatch(r'\s*node\s+([\w./-]+\.[cm]?js)\s*',start if isinstance(start,str) else '')
+        if found and '..' not in found.group(1) and (root/found.group(1)).is_file():
+            return found.group(1)
+    for name in ENTRY_CANDIDATES:
+        if (root/name).is_file():
+            return name
+    raise ProofError('point d entree serveur introuvable (scripts.start ou index.js)')
+
+def health_path():
+    try:
+        declared=declared_endpoints()
+    except ProofError:
+        declared=set()
+    for method,url in sorted(declared):
+        if method=='GET' and ':' not in url and '{' not in url and re.search(r'sante|health',url):
+            return url,True
+    return '/',False
+
+def smoke_generic():
+    clock=time.monotonic
+    entry=server_entry()
+    path,strict=health_path()
+    env={'PATH':os.environ.get('PATH','/usr/bin:/bin'),'HOME':'/tmp','LANG':'C.UTF-8','PORT':'8091',
+         'HOTE':'127.0.0.1','HOST':'127.0.0.1','NODE_ENV':'test'}
+    t=clock()
+    server=subprocess.Popen(['node',entry],cwd=P/'serveur',env=env,
+                            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        limit=clock()+12
+        while True:
+            try:
+                with urllib.request.urlopen('http://127.0.0.1:8091'+path,timeout=1) as res:
+                    status=res.status
+                break
+            except urllib.error.HTTPError as e:
+                status=e.code
+                break
+            except (OSError,urllib.error.URLError):
+                need(server.poll() is None and clock()<limit,'serveur non joignable au demarrage ('+entry+')')
+                time.sleep(.08)
+        app_time=clock()-t
+        need(status==200 if strict else status<500,f'{path} HTTP {status}')
+        t=clock()
+        server.terminate()
+        try:
+            code=server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            raise ProofError('SIGTERM depasse 5 s')
+        need(code in (0,-15,143),'sortie serveur inattendue')
+        with socket.socket() as probe:
+            probe.settimeout(.3)
+            need(probe.connect_ex(('127.0.0.1',8091))!=0,'port toujours en ecoute')
+        return f'entree={entry}; {path} HTTP {status}; app={app_time:.3f}s; arret={clock()-t:.3f}s; port libere'
+    finally:
+        if server.poll() is None:
+            server.kill()
+            server.wait()
+
+def smoke():
+    return smoke_reception() if reception_layout() else smoke_generic()
 
 checks={'nonempty':html_nonempty,'html':html_structure,'refs':html_refs,'filler':filler,
         'secrets':scan,'tests':node_tests,'frozen':frozen_tests,'contract':contract_routes,'api':relative_api,'smoke':smoke}

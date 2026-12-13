@@ -127,8 +127,13 @@ def reserve_ids(p):
     return sorted(r['id'] for r in remarks)
 
 
+REVIEW_DONE_STATES = ('revue_terminee', 'construit', 'construction_echec')
+TESTEUR_SKIPPED = (' Tests indépendants non lancés : le plan n’est ni approuvé ni accepté'
+                   ' avec réserves, la construction est vérifiée sans juge figé.')
+
+
 def accepted_reserves(p):
-    if p.get('etat') not in ('revue_terminee', 'construction_echec') or verdict_up(p) != 'REVISE':
+    if p.get('etat') not in REVIEW_DONE_STATES or verdict_up(p) != 'REVISE':
         return False
     ids = reserve_ids(p)
     accepted = p.get('reserves_acceptees')
@@ -652,9 +657,13 @@ REGLE IMPERATIVE DE DIVERGENCE (verifiee automatiquement apres ton tour, echec s
 
 CONTRAT = """## Etape contrat (full stack)
 
-Tu es l'architecte du projet. Avant tout code, ecris d'abord SPEC.md a la racine du depot, au format de specification Spec Kit decrit plus bas, a partir de la Demande et du plan seulement. Puis ecris CONTRAT.md a la racine du depot avec ces sections : ## Endpoints (pour chacun : methode, chemin, but, authentification, corps de requete JSON avec types, reponse de succes JSON avec types, erreurs possibles avec code HTTP et corps), ## Modeles de donnees, ## Regles communes (format des dates, pagination, format des erreurs, CORS), ## Ecrans (quel ecran appelle quel endpoint). Ecris aussi contrat/exemples.json : une requete et une reponse d'exemple par endpoint, en JSON valide. N'ecris aucun code applicatif a cette etape. Dans CONTRAT.md, chaque endpoint cite les exigences FR-xxx de SPEC.md qu'il sert. Regle imperative pour la suite : le back-end ET l'interface respectent SPEC.md et ce contrat a la lettre ; toute divergence de contrat modifie d'abord CONTRAT.md. SPEC.md est la reference du testeur independant : apres cette etape, ne le modifie plus ; si le code ne peut pas la respecter, signale l'ecart au lieu de changer la specification.\n\n### Format de SPEC.md (Spec Kit)\n\nRecits utilisateur classes par priorite (P1 le plus important), chacun testable seul, avec scenarios d'acceptation Etant donne / Quand / Alors ; cas limites ; exigences fonctionnelles numerotees FR-001, FR-002... (une capacite precise et verifiable chacune) ; criteres de reussite mesurables SC-001, SC-002... ; hypotheses. Un point flou est marque [A CLARIFIER : question] dans l'exigence concernee, trois au maximum ; ne devine pas. Gabarit (bloc de code a recopier puis remplir, sans l'indentation) :\n\n""" + '\n'.join(('    ' + l) if l else '' for l in ['\x60\x60\x60markdown'] + spec_kit.GABARIT.splitlines() + ['\x60\x60\x60']) + '\n'
+Tu es l'architecte du projet. Avant tout code, ecris d'abord SPEC.md a la racine du depot, au format de specification Spec Kit decrit plus bas, a partir de la Demande et du plan seulement. Puis ecris CONTRAT.md a la racine du depot avec ces sections : ## Endpoints (pour chacun : methode, chemin, but, authentification, corps de requete JSON avec types, reponse de succes JSON avec types, erreurs possibles avec code HTTP et corps), ## Modeles de donnees, ## Regles communes (format des dates, pagination, format des erreurs, CORS), ## Ecrans (quel ecran appelle quel endpoint). Dans ## Endpoints, chaque endpoint a un titre de niveau 3 au format exact ### \x60METHODE /chemin\x60 (exemple : ### \x60POST /api/v1/reservations\x60), relu par le banc de preuves ; les parametres de requete vont dans le texte, pas dans le titre. Ecris aussi contrat/exemples.json : une requete et une reponse d'exemple par endpoint, en JSON valide. N'ecris aucun code applicatif a cette etape. Dans CONTRAT.md, chaque endpoint cite les exigences FR-xxx de SPEC.md qu'il sert. Regle imperative pour la suite : le back-end ET l'interface respectent SPEC.md et ce contrat a la lettre ; toute divergence de contrat modifie d'abord CONTRAT.md. SPEC.md est la reference du testeur independant : apres cette etape, ne le modifie plus ; si le code ne peut pas la respecter, signale l'ecart au lieu de changer la specification.\n\n### Format de SPEC.md (Spec Kit)\n\nRecits utilisateur classes par priorite (P1 le plus important), chacun testable seul, avec scenarios d'acceptation Etant donne / Quand / Alors ; cas limites ; exigences fonctionnelles numerotees FR-001, FR-002... (une capacite precise et verifiable chacune) ; criteres de reussite mesurables SC-001, SC-002... ; hypotheses. Un point flou est marque [A CLARIFIER : question] dans l'exigence concernee, trois au maximum ; ne devine pas. Gabarit (bloc de code a recopier puis remplir, sans l'indentation) :\n\n""" + '\n'.join(('    ' + l) if l else '' for l in ['\x60\x60\x60markdown'] + spec_kit.GABARIT.splitlines() + ['\x60\x60\x60']) + '\n'
 PROOF0 = 'python3 /usr/local/lib/mondev/spec_kit.py check SPEC.md && test -s CONTRAT.md && grep -q "## Endpoints" CONTRAT.md && grep -q "## Modeles" CONTRAT.md && python3 -m json.tool contrat/exemples.json > /dev/null'
 FRONT1 = FRONT1 + "\n\nSi CONTRAT.md existe a la racine du depot, l'interface n'appelle que les endpoints qu'il decrit (memes chemins, memes champs) ; rien d'invente. Si SPEC.md existe, l'interface couvre ses recits utilisateur, en commencant par la priorite P1, et ses exigences FR-xxx ; elle ne modifie pas SPEC.md.\n"
+FRONT2 = FRONT2 + """
+
+REGLE IMPERATIVE HORS LIGNE (verifiee par le banc de preuves, echec sinon) : variante-a.html, variante-b.html et index.html ne chargent aucune ressource externe. Pas de Google Fonts ni de fonts.gstatic.com, pas de CDN (gsap, lenis, jsdelivr, cdnjs, unpkg), pas d'image ni de script distant : aucun attribut href ou src en http:// ou https://. Utilise des piles de polices systeme proches de la direction (ex. Georgia, "Iowan Old Style", Palatino pour un empattement ; system-ui, "Segoe UI", Roboto pour un baton) et du CSS et JavaScript en ligne.
+"""
 FRONT2 = FRONT2 + "\n\nSi CONTRAT.md existe a la racine du depot, les variantes n'appellent que les endpoints qu'il decrit (memes chemins, memes champs) ; rien d'invente. Si SPEC.md existe, les variantes couvrent ses recits utilisateur, en commencant par la priorite P1 ; elles ne modifient pas SPEC.md.\n"
 
 def ab_check(d):
@@ -663,6 +672,33 @@ def ab_check(d):
         return [k for k in ('fond', 'accent', 'titres') if g('variante-a.html', k) == g('variante-b.html', k)]
     except Exception:
         return ['illisible']
+
+EXTERNAL_REF = re.compile(r'''\b(?:href|src)\s*=\s*["']?\s*(?:https?:)?//''', re.I)
+
+
+def external_refs(d):
+    found = {}
+    for name in ('variante-a.html', 'variante-b.html', 'index.html'):
+        path = os.path.join(d, name)
+        try:
+            if os.path.islink(path):
+                continue
+            with open(path, encoding='utf-8', errors='replace') as f:
+                count = len(EXTERNAL_REF.findall(f.read(2_000_000)))
+        except OSError:
+            continue
+        if count:
+            found[name] = count
+    return found
+
+
+def external_refs_notice(d):
+    found = external_refs(d)
+    if not found:
+        return ''
+    detail = ', '.join('%s (%d)' % item for item in sorted(found.items()))
+    return (' Attention : ressources externes dans ' + detail +
+            ' ; le banc de preuves hors ligne les refusera. Refais les 2 variantes ou corrige avant la construction.')
 
 PROOF2 = 'test -s variante-a.html && test -s variante-b.html && test -s index.html && test -s sorties/ui/POINT2.md'
 
@@ -1194,6 +1230,7 @@ def record_blocked_renewals(j, blocked):
 
 
 def ensure_frozen(p, pid, mode, j=None):
+    p.pop('notice_testeur', None)
     if not os.path.exists(TESTEUR_FLAG) or mode not in TESTEUR_MODES:
         return None
     fz = frozen_for(pid)
@@ -1202,13 +1239,14 @@ def ensure_frozen(p, pid, mode, j=None):
     if fz:
         return None
     if not (
-        p.get('etat') == 'revue_terminee'
+        p.get('etat') in REVIEW_DONE_STATES
         and (
             (verdict_up(p) == 'APPROVED' and p.get('approval'))
             or (isinstance(p.get('remarques'), list) and len(p['remarques']) > 0
                 and accepted_reserves(p))
         )
     ):
+        p['notice_testeur'] = TESTEUR_SKIPPED
         return None
     attempts = p.get('tentatives_testeur', 0)
     if attempts >= TESTEUR_MAX:
@@ -1876,7 +1914,8 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
         if status != 'passed':
             diagnostic, message, usable = proof_failure_message(pid, status, report, failed)
             p.update(etat='construction_echec', code=code, statut='failed', fin=iso(),
-                     diagnostic_echec=diagnostic, message=message + notice)
+                     diagnostic_echec=diagnostic,
+                     message=message + p.pop('notice_testeur', '') + notice)
             if status == 'failed' and usable:
                 try:
                     judge_at_failure = frozen_snapshot(pid)
@@ -1899,6 +1938,7 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
     if ok and stage is None:
         p['phase'] = 'complet'
         p['message'] += taches_bilan(d)
+        p['message'] += p.pop('notice_testeur', '')
         if feedback is not None:
             p['message'] += f' Réussi après correction au tour {tour} sur 3.'
         if p.get('mode_eff') == 'code':
@@ -1937,7 +1977,7 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
         if len(bad) >= 2:
             p.update(phase='front1_choisi', message='Variantes trop semblables (identiques sur : %s). Clique Refaire les 2 variantes.' % ', '.join(bad))
         else:
-            p.update(phase='front2', message='Variantes A et B pretes. Regarde l\'apercu.')
+            p.update(phase='front2', message='Variantes A et B pretes. Regarde l\'apercu.' + external_refs_notice(d))
 
     if notice:
         p['message'] += notice
