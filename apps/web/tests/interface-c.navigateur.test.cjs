@@ -62,7 +62,8 @@ test('interface C : chargement, projet, prototype vivant, Appliquer mes remarque
     const erreurs = [];
     page.on('pageerror', (e) => erreurs.push(e.message));
     await page.route('https://prototype.z12labs.cloud/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>Prototype</h1>' }));
-    page.on('requestfailed', (q) => erreurs.push('échec ' + q.url()));
+    // Une requête annulée parce qu'on quitte la page (cadre du prototype) n'est pas une erreur.
+    page.on('requestfailed', (q) => { if (!/ERR_ABORTED/.test((q.failure() || {}).errorText || '')) erreurs.push('échec ' + q.url()); });
     await page.goto(base + '/#/atelier');
     await page.getByText('Réservation de salles').first().waitFor({ timeout: 10000 });
     await page.getByText('Appliquer mes remarques').first().waitFor({ timeout: 10000 });
