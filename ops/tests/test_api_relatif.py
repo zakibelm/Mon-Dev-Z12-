@@ -51,3 +51,42 @@ class ApiRelatif(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@unittest.skipUnless(shutil.which('node'), 'node absent')
+class ScriptsLocaux(unittest.TestCase):
+    """L'interface peut charger son code depuis un fichier .js local (<script src="app.js">)."""
+
+    def test_plusieurs_scripts_dont_un_module(self):
+        code, sortie = verdict("console.log('inline');\0import { x } from './y.js'; fetch('api/livres');")
+        self.assertEqual(code, 0, sortie)
+        self.assertIn('fetch identifies=1', sortie)
+
+    def test_absolu_dans_fichier_local_refuse(self):
+        self.assertEqual(verdict("const a = 1;\0fetch('/api/livres');")[0], 1)
+
+    def test_fichiers_locaux_lus_sans_sortir_du_projet(self):
+        import importlib.machinery
+        import importlib.util
+        import tempfile
+        loader = importlib.machinery.SourceFileLoader('prove_api', str(OPS / 'lib' / 'prove.py'))
+        spec = importlib.util.spec_from_loader('prove_api', loader)
+        prove = importlib.util.module_from_spec(spec)
+        loader.exec_module(prove)
+        with tempfile.TemporaryDirectory() as d:
+            racine = Path(d) / 'projet'
+            racine.mkdir()
+            (racine / 'app.js').write_text("fetch('api/livres');", encoding='utf-8')
+            (Path(d) / 'dehors.js').write_text("fetch('/secret');", encoding='utf-8')
+            (racine / 'index.html').write_text(
+                '<!doctype html><html><head><title>t</title></head><body>'
+                '<script src="app.js"></script><script src="../dehors.js"></script>'
+                '<script src="https://cdn.exemple/x.js"></script><script src="/abs.js"></script>'
+                '<script>console.log(1)</script></body></html>', encoding='utf-8')
+            ancien = prove.P
+            prove.P = racine
+            try:
+                page = prove.html()
+                self.assertEqual(prove.local_scripts(page), ["fetch('api/livres');"])
+            finally:
+                prove.P = ancien
