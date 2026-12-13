@@ -1,35 +1,55 @@
 const fs = require('node:fs');
 const acorn = require('internal/deps/acorn/acorn/dist/acorn');
 const src = fs.readFileSync(0, 'utf8');
+// L'apercu de l'Atelier sert le projet sous un sous-chemin : l'interface doit appeler son API
+// avec des chemins relatifs (api/v1/..., sante), jamais /api/... ni une adresse http(s).
+const ABSOLU = /^(?:https?:)?\/\//i;
+const RACINE_API = /^\/(?:api\/|api$|sante\b|health\b)/i;
+const NAMESPACE = /^https?:\/\/www\.w3\.org\//i;
+function debut(arg) {
+  if (!arg) return null;
+  if (arg.type === 'Literal' && typeof arg.value === 'string') return arg.value;
+  if (arg.type === 'TemplateLiteral') return arg.quasis[0].value.cooked;
+  return null;
+}
 try {
-  const ast = acorn.parse(src,{ecmaVersion:'latest'});
-  const calls=[];
-  function walk(n) {
-    if (!n || typeof n!=='object') return;
-    if (n.type==='CallExpression') {
-      const callee=n.callee;
-      const name=callee.type==='Identifier'?callee.name:callee.property?.name;
-      if (name==='api'||name==='fetch') calls.push([name,n.arguments]);
+  const ast = acorn.parse(src, {ecmaVersion: 'latest'});
+  const fetches = [];
+  const apis = [];
+  const textes = [];
+  (function walk(n) {
+    if (!n || typeof n !== 'object') return;
+    if (n.type === 'CallExpression') {
+      const callee = n.callee;
+      const name = callee.type === 'Identifier' ? callee.name : callee.property?.name;
+      if (name === 'fetch') fetches.push(n.arguments);
+      if (name === 'api') apis.push(n.arguments);
     }
+    if (n.type === 'Literal' && typeof n.value === 'string') textes.push(n.value);
+    if (n.type === 'TemplateLiteral') n.quasis.forEach(q => textes.push(q.value.cooked || ''));
     for (const child of Object.values(n)) {
       if (Array.isArray(child)) child.forEach(walk);
-      else if (child && typeof child==='object') walk(child);
+      else if (child && typeof child === 'object') walk(child);
     }
+  })(ast);
+  const absolus = [];
+  for (const args of fetches) {
+    const d = debut(args[0]);
+    if (d !== null && (ABSOLU.test(d) || d.startsWith('/'))) absolus.push(d.slice(0, 40));
   }
-  walk(ast);
-  const fetches=calls.filter(([name])=>name==='fetch');
-  const api=calls.filter(([name])=>name==='api');
-  const hasAdapter=/\bconst relatif = chemin\.replace\(/m.test(src);
-  const good=api.length>0 && api.every(([,args])=>{
-    const p=args[1];
-    const start=p?.type==='Literal'?p.value:p?.type==='TemplateLiteral'?p.quasis[0].value.cooked:null;
-    return typeof start==='string' && start.startsWith('api/v1/');
-  });
-  if (!good || !hasAdapter || fetches.length!==1 || fetches[0][1][0]?.name!=='relatif') {
-    console.log('point fetch ou appel api absolu, inconnu ou non analyse');
+  for (const t of textes) {
+    if ((ABSOLU.test(t) && !NAMESPACE.test(t)) || RACINE_API.test(t)) absolus.push(t.slice(0, 40));
+  }
+  if (!fetches.length) {
+    console.log('aucun appel fetch identifie dans les scripts de index.html');
     process.exit(1);
   }
-  console.log('fetch identifies='+fetches.length+'; appels api a prefixe relatif='+api.length);
+  if (absolus.length) {
+    console.log('chemins absolus vers l API (' + absolus.length + ', ex. ' + JSON.stringify(absolus[0]) +
+                ') : utiliser des chemins relatifs sans barre initiale, comme api/v1/... ou sante');
+    process.exit(1);
+  }
+  console.log('fetch identifies=' + fetches.length + '; appels api=' + apis.length + '; chemins absolus=0');
 } catch {
   console.log('analyse AST impossible');
   process.exit(1);
