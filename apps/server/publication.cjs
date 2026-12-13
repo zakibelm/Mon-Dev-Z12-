@@ -134,7 +134,7 @@ async function teteGit(root) {
 // Jamais exporté : fichiers internes de Mon Dev, secrets, dépendances.
 const EXCLUS_PARTOUT = new Set(['.git', '.claude', '.codex', '.github', 'node_modules', '__pycache__', '.env',
   '.npmrc', '.netrc', 'auth.json', 'id_rsa', 'id_ed25519', '.htpasswd', 'coverage']);
-const EXCLUS_RACINE = new Set(['outils-front', 'bac-a-sable', 'sorties', 'artifacts', 'contrat', 'plan.md',
+const EXCLUS_RACINE = new Set(['outils-front', 'bac-a-sable', 'sorties', 'artifacts', 'contrat', 'entrees', 'references', 'plan.md',
   'agents.md', 'claude.md', 'spec.md', 'contrat.md', 'taches.md', 'progression.md', 'methode.md',
   'conformite.test.js', 'conformite.test.js.sha256', 'tracabilite.json', 'manifeste.json', 'report.json',
   'result.json', 'prompt.txt', 'reply.txt', 'variante-a.html', 'variante-b.html']);
@@ -210,8 +210,11 @@ function configApi(api) {
 }
 
 function slug(t) {
-  const s = String(t || 'projet').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  // Partie avant un tiret long ou deux-points (« Bibliothèque de quartier — une petite app » -> bibliotheque-de-quartier).
+  const court = String(t || 'projet').split(/\s[—–:|]\s|\s-\s/)[0];
+  let s = court.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (s.length > 40) s = s.slice(0, 40).replace(/-[^-]*$/, '');
   return s || 'projet';
 }
 function nomValide(n) { return typeof n === 'string' && /^[a-z0-9][a-z0-9._-]{0,98}[a-z0-9]$/.test(n) && !/\.\./.test(n); }
