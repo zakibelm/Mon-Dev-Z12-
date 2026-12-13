@@ -1,0 +1,551 @@
+'use strict';
+// Publication de production d'un projet Full stack validé (Mon Dev Z12).
+//
+// Flux : prototype construit -> « Valider le prototype » (fige le commit validé) ->
+//   1. le back-end de production du projet tourne sur le VPS (service mondev-production,
+//      SQLite propre au projet, jamais effacé par le prototype) ;
+//   2. « Envoyer sur GitHub » crée un dépôt privé sur le compte du titulaire du jeton et y pousse
+//      l'interface de production (sans mention de démo), reliée par défaut à l'API du VPS ;
+//   3. « Déployer sur Vercel » publie la même interface, durable, sur Vercel.
+//
+// Les fournisseurs sont interchangeables : un dépôt (DEPOTS) et un hébergeur (HEBERGEURS)
+// exposent la même petite interface. Ajouter GitLab ou Netlify = ajouter une entrée.
+// Les jetons ne sont jamais renvoyés au navigateur ni écrits dans un journal.
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+
+const execFileP = promisify(execFile);
+const PID = /^p-\d{8}-\d{6}-[0-9a-f]{4}$/;
+const ISO = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+const mib = 1024 * 1024;
+
+function config(env) {
+  const e = env || process.env;
+  return {
+    etat: e.MONDEV_PUB_DIR || '/var/lib/mondev-publication',
+    projets: e.MONDEV_PROJECTS || '/srv/mondev-work/projects',
+    turns: e.MONDEV_TURNS || '/var/lib/mondev-turns/turns.json',
+    prodBase: (e.MONDEV_PROD_BASE || 'https://api.z12labs.cloud').replace(/\/+$/, ''),
+    jetons: {
+      github: e.GITHUB_TOKEN || e.MONDEV_GITHUB_TOKEN || '',
+      vercel: e.VERCEL_TOKEN || e.MONDEV_VERCEL_TOKEN || '',
+    },
+    vercelEquipe: e.VERCEL_TEAM_ID || '',
+  };
+}
+
+// ---------------------------------------------------------------- état sur disque
+function lireJson(f, defaut) {
+  try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return defaut; }
+}
+function ecrireJson(f, obj, mode) {
+  const t = f + '.' + process.pid + '.tmp';
+  fs.writeFileSync(t, JSON.stringify(obj, null, 2), { mode: mode || 0o640 });
+  fs.chmodSync(t, mode || 0o640);
+  fs.renameSync(t, f);
+}
+
+// Jetons : variable d'environnement (EnvironmentFile=/etc/mondev/publication.env) d'abord,
+// sinon fichier 0600 écrit depuis Paramètres > Connexions.
+const FORMAT_JETON = {
+  github: /^(?:github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{30,255})$/,
+  vercel: /^[A-Za-z0-9_.-]{16,200}$/,
+};
+function fichierJetons(c) { return path.join(c.etat, 'jetons.json'); }
+function jeton(c, f) {
+  if (c.jetons[f]) return { valeur: c.jetons[f], source: 'serveur' };
+  const j = lireJson(fichierJetons(c), {});
+  const v = j && typeof j[f] === 'string' ? j[f] : '';
+  return v ? { valeur: v, source: 'parametres' } : { valeur: '', source: null };
+}
+function enregistrerJeton(c, f, valeur) {
+  if (!Object.hasOwn(FORMAT_JETON, f)) return 'fournisseur';
+  if (typeof valeur !== 'string' || !FORMAT_JETON[f].test(valeur.trim())) return 'format';
+  fs.mkdirSync(c.etat, { recursive: true, mode: 0o750 });
+  const j = lireJson(fichierJetons(c), {}) || {};
+  j[f] = valeur.trim();
+  ecrireJson(fichierJetons(c), j, 0o600);
+  return null;
+}
+function retirerJeton(c, f) {
+  const j = lireJson(fichierJetons(c), {}) || {};
+  delete j[f];
+  fs.mkdirSync(c.etat, { recursive: true, mode: 0o750 });
+  ecrireJson(fichierJetons(c), j, 0o600);
+}
+
+function fichierEtat(c) { return path.join(c.etat, 'publication.json'); }
+function lireEtat(c) {
+  const j = lireJson(fichierEtat(c), null);
+  return j && typeof j === 'object' && j.projets && typeof j.projets === 'object' ? j : { projets: {} };
+}
+function majProjet(c, pid, maj) {
+  fs.mkdirSync(c.etat, { recursive: true, mode: 0o750 });
+  const e = lireEtat(c);
+  e.projets[pid] = maj(e.projets[pid] || {});
+  if (e.projets[pid] === null) delete e.projets[pid];
+  ecrireJson(fichierEtat(c), e);
+  ecrireListeProduction(c, e);
+  return e.projets[pid];
+}
+// Liste lue par le service mondev-production : seulement les projets validés et leur commit.
+function ecrireListeProduction(c, e) {
+  const liste = {};
+  for (const [pid, p] of Object.entries(e.projets)) {
+    if (PID.test(pid) && p && p.valide && /^[0-9a-f]{40,64}$/.test(p.tete || '')) liste[pid] = { tete: p.tete, valide_le: p.valide_le };
+  }
+  ecrireJson(path.join(c.etat, 'production.json'), { projets: liste }, 0o640);
+}
+
+// ---------------------------------------------------------------- projets et git
+function projetBrut(c, pid) {
+  const j = lireJson(c.turns, null);
+  const l = j && Array.isArray(j.projets) ? j.projets.filter((p) => p && p.id === pid) : [];
+  return l.length === 1 ? l[0] : null;
+}
+// Un prototype peut être validé quand il est Full stack, livré, sans tour en cours et sans preuve en échec.
+function motifNonValidable(p) {
+  if (!p) return 'introuvable';
+  if (p.mode_eff !== 'fullstack') return 'pas_fullstack';
+  if (p.etat !== 'construit' || p.phase !== 'complet') return 'pas_livre';
+  if (p.activite != null) return 'en_cours';
+  const bilan = Array.isArray(p.bilan) ? p.bilan : [];
+  if (bilan.some((b) => b && ['fail', 'error'].includes(b.statut))) return 'preuves_echec';
+  if (bilan.some((b) => b && b.controle === 'secrets' && (b.statut !== 'pass' || (b.compteurs && b.compteurs.alertes > 0)))) return 'secrets';
+  return null;
+}
+const gitEnv = { PATH: '/usr/bin:/bin', LANG: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
+function git(root, args, enc) {
+  return execFileP('git', ['--no-pager', '-c', 'safe.directory=' + root, '-c', 'core.hooksPath=/dev/null',
+    '-c', 'protocol.allow=never', '-C', root, ...args],
+  { env: gitEnv, encoding: enc || 'utf8', maxBuffer: 64 * mib, timeout: 30000 }).then((r) => r.stdout);
+}
+async function teteGit(root) {
+  const t = String(await git(root, ['rev-parse', '--verify', 'HEAD^{commit}'])).trim();
+  if (!/^[0-9a-f]{40,64}$/.test(t)) throw new Error('tete');
+  return t;
+}
+
+// ---------------------------------------------------------------- contenu exporté
+// Jamais exporté : fichiers internes de Mon Dev, secrets, dépendances.
+const EXCLUS_PARTOUT = new Set(['.git', '.claude', '.codex', '.github', 'node_modules', '__pycache__', '.env',
+  '.npmrc', '.netrc', 'auth.json', 'id_rsa', 'id_ed25519', '.htpasswd', 'coverage']);
+const EXCLUS_RACINE = new Set(['outils-front', 'bac-a-sable', 'sorties', 'artifacts', 'contrat', 'plan.md',
+  'agents.md', 'claude.md', 'spec.md', 'contrat.md', 'taches.md', 'progression.md', 'methode.md',
+  'conformite.test.js', 'conformite.test.js.sha256', 'tracabilite.json', 'manifeste.json', 'report.json',
+  'result.json', 'prompt.txt', 'reply.txt', 'variante-a.html', 'variante-b.html']);
+// Le back-end reste sur le VPS de Zaki : il ne part dans le dépôt que si le client le prend.
+const BACKEND_RACINE = new Set(['serveur', 'tests', 'donnees', 'data']);
+const SECRETS = [
+  /-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----/,
+  /\b(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{28,}|gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{40,}|AKIA[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{20,})\b/,
+  /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?):\/\/[^/\s:@]+:[^/\s@]+@/,
+];
+function exclu(parts, choix) {
+  const bas = parts.map((p) => p.toLowerCase());
+  if (bas.some((p) => EXCLUS_PARTOUT.has(p) || p.startsWith('.env.') || /\.(?:pem|key|p12|pfx|log|db|sqlite3?|db-wal|db-shm)$/.test(p))) return true;
+  if (EXCLUS_RACINE.has(bas[0])) return true;
+  if (choix !== 'client' && BACKEND_RACINE.has(bas[0])) return true;
+  return false;
+}
+
+// Retire la mention « démo » de la version de production :
+// 1. tout élément marqué data-mondev-demo (règle des nouvelles constructions) ;
+// 2. un bandeau court dont la classe ou l'id contient « demo » (anciens projets).
+// Ce qu'on ne sait pas retirer sans risque est signalé, pas deviné.
+function retirerDemo(html) {
+  let retraits = 0;
+  const balises = 'div|p|aside|section|header|footer|span|strong|small|em|b|mark';
+  const marque = new RegExp('<(' + balises + ')\\b[^>]*\\bdata-mondev-demo\\b[^>]*>[\\s\\S]*?</\\1>', 'gi');
+  let out = html.replace(marque, () => { retraits += 1; return ''; });
+  const bandeau = new RegExp('<(' + balises + ')\\b[^>]*\\b(?:class|id)\\s*=\\s*"[^"]*\\bd[eé]mo(?:nstration)?\\b[^"]*"[^>]*>([\\s\\S]*?)</\\1>', 'gi');
+  out = out.replace(bandeau, (tout, tag, interieur) => {
+    const texte = interieur.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (texte.length > 300 || new RegExp('<' + tag + '\\b', 'i').test(interieur)) return tout;
+    retraits += 1;
+    return '';
+  });
+  // Texte visible restant (hors scripts et styles) qui parle encore de démo.
+  const visible = out.replace(/<script\b[\s\S]*?<\/script>/gi, ' ').replace(/<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]*>/g, ' ');
+  const restes = (visible.match(/[^.!?\n]{0,60}\bd[ée]mo(?:nstration)?s?\b[^.!?\n]{0,60}/gi) || []).map((s) => s.replace(/\s+/g, ' ').trim()).slice(0, 5);
+  return { html: out, retraits, restes };
+}
+
+// Oriente l'interface vers le back-end durable : config-api.js est chargé avant tout autre script
+// et redirige les appels relatifs « api/... » vers l'adresse de production (un seul fichier à modifier
+// si le client prend son propre back-end).
+const BALISE_CONFIG = '<script src="config-api.js"></script>';
+function orienterApi(html) {
+  if (html.includes(BALISE_CONFIG)) return html;
+  if (/<head\b[^>]*>/i.test(html)) return html.replace(/<head\b[^>]*>/i, (h) => h + '\n' + BALISE_CONFIG);
+  return BALISE_CONFIG + '\n' + html;
+}
+function configApi(api) {
+  return [
+    '// Adresse de l’API de production de ce projet. Par défaut : back-end SQLite hébergé par Z12.',
+    '// Pour utiliser un autre back-end, remplacer cette adresse (garder la barre finale).',
+    'window.MONDEV_API = ' + JSON.stringify(api + '/') + ';',
+    '(function () {',
+    '  var base = window.MONDEV_API, origine = window.fetch.bind(window);',
+    '  function cible(chemin) {',
+    '    var s = String(chemin).replace(/^\\.?\\//, \'\');',
+    '    return /^api(?:\\/|\\?|$)/.test(s) ? base + s : null;',
+    '  }',
+    '  window.fetch = function (entree, options) {',
+    '    if (typeof entree === \'string\' && !/^[a-z][a-z0-9+.-]*:/i.test(entree) && !/^\\/\\//.test(entree)) {',
+    '      var t = cible(entree); if (t) { entree = t; }',
+    '    } else if (typeof Request !== \'undefined\' && entree instanceof Request) {',
+    '      var u = new URL(entree.url);',
+    '      if (u.origin === location.origin) { var t2 = cible(u.pathname + u.search); if (t2) { entree = new Request(t2, entree); } }',
+    '    }',
+    '    return origine(entree, options);',
+    '  };',
+    '})();',
+    '',
+  ].join('\n');
+}
+
+function slug(t) {
+  const s = String(t || 'projet').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  return s || 'projet';
+}
+function nomValide(n) { return typeof n === 'string' && /^[a-z0-9][a-z0-9._-]{0,98}[a-z0-9]$/.test(n) && !/\.\./.test(n); }
+
+function urlApiProduction(c, pid) { return c.prodBase + '/a/' + pid; }
+
+function readmeProduction(titre, apiUrl, choix) {
+  const l = [
+    '# ' + titre,
+    '',
+    'Interface web de production, générée par Mon Dev Z12.',
+    '',
+    '## Données',
+    '',
+    'Par défaut, cette interface est reliée au back-end de production hébergé et maintenu par Z12 :',
+    'une base SQLite propre à ce projet, sur le serveur de Z12. Aucune configuration n’est nécessaire.',
+    '',
+    '- Adresse de l’API : `' + apiUrl + '/api/`',
+    '- Les appels de l’interface vers `api/...` sont relayés vers cette adresse par `vercel.json`',
+    '  (Vercel) ou `_redirects` (Netlify). L’API accepte aussi les appels directs (CORS ouvert).',
+    '',
+    '## Déployer l’interface',
+    '',
+    '- Vercel : importer ce dépôt (aucun réglage de build : site statique).',
+    '- Netlify : importer ce dépôt, dossier publié = racine.',
+    '- Autre hébergeur statique : publier les fichiers et relayer `/api/*` vers l’adresse ci-dessus.',
+    '',
+  ];
+  if (choix === 'client') {
+    l.push('## Prendre le back-end chez soi (option)', '',
+      'Le dossier `serveur/` contient le back-end (Node 22+, module intégré `node:sqlite`, aucune dépendance).',
+      '',
+      '- Lancer : `cd serveur && npm start` (ou `node index.js`), avec `PORT`, `HOST` et `DATABASE_PATH`',
+      '  (chemin du fichier SQLite ; par défaut `serveur/donnees/app.db`).',
+      '- `MONDEV_SANS_DEMO=1` : démarrer sans insérer les données d’exemple (projets récents).',
+      '- Puis remplacer l’adresse de destination dans `vercel.json` / `_redirects` par celle de votre API.',
+      '- Une autre base de données que SQLite demande d’adapter la couche de données de `serveur/`.',
+      '');
+  } else {
+    l.push('Le back-end reste hébergé par Z12. Sur demande, Z12 peut fournir son code pour une autre installation.', '');
+  }
+  return l.join('\n');
+}
+
+// Construit la liste des fichiers de production depuis le commit validé.
+async function construireExport(c, pid, opts) {
+  const p = lireEtat(c).projets[pid];
+  if (!p || !p.valide || !p.tete) { const e = new Error('non_valide'); e.status = 409; throw e; }
+  const brut = projetBrut(c, pid);
+  const titre = (opts && opts.titre) || (brut && typeof brut.titre === 'string' ? brut.titre.slice(0, 60) : 'Projet');
+  const choix = opts && opts.choix === 'client' ? 'client' : 'vps';
+  const root = path.join(c.projets, pid);
+  const lignes = String(await git(root, ['ls-tree', '-r', '-z', '-l', p.tete, '--'])).split('\0').filter(Boolean);
+  const fichiers = [];
+  let total = 0;
+  const demo = { retraits: 0, restes: [] };
+  for (const row of lignes) {
+    const m = /^(100644|100755) blob ([0-9a-f]{40,64}) +(\d+)\t([\s\S]+)$/.exec(row);
+    if (!m) continue;
+    const [, mode, oid, taille, nom] = m;
+    const parts = nom.split('/');
+    if (parts.some((x) => !x || x === '.' || x === '..') || exclu(parts, choix)) continue;
+    if (Number(taille) > 16 * mib) { const e = new Error('limite'); e.status = 413; throw e; }
+    let contenu = await git(root, ['cat-file', 'blob', oid], 'buffer');
+    if (SECRETS.some((r) => r.test(contenu.toString('latin1')))) { const e = new Error('secrets'); e.status = 409; e.fichier = nom; throw e; }
+    if (/\.html?$/i.test(nom) && parts.length === 1) {
+      const r = retirerDemo(orienterApi(contenu.toString('utf8')));
+      demo.retraits += r.retraits;
+      r.restes.forEach((s) => { if (demo.restes.length < 5) demo.restes.push(nom + ' : ' + s); });
+      contenu = Buffer.from(r.html, 'utf8');
+    }
+    total += contenu.length;
+    if (fichiers.length >= 500 || total > 50 * mib) { const e = new Error('limite'); e.status = 413; throw e; }
+    fichiers.push({ chemin: nom, mode, contenu });
+  }
+  if (!fichiers.some((f) => f.chemin === 'index.html')) { const e = new Error('sans_index'); e.status = 409; throw e; }
+  const api = urlApiProduction(c, pid);
+  const ajouter = (chemin, texte) => {
+    const i = fichiers.findIndex((f) => f.chemin === chemin);
+    const f = { chemin, mode: '100644', contenu: Buffer.from(texte, 'utf8') };
+    if (i >= 0) fichiers[i] = f; else fichiers.push(f);
+  };
+  ajouter('config-api.js', configApi(api));
+  ajouter('vercel.json', JSON.stringify({ rewrites: [{ source: '/api/:path*', destination: api + '/api/:path*' }] }, null, 2) + '\n');
+  ajouter('_redirects', '/api/*  ' + api + '/api/:splat  200\n');
+  ajouter('README.md', readmeProduction(titre, api, choix));
+  fichiers.sort((a, b) => (a.chemin < b.chemin ? -1 : a.chemin > b.chemin ? 1 : 0));
+  return { pid, titre, choix, tete: p.tete, api, fichiers, demo };
+}
+
+// ---------------------------------------------------------------- fournisseurs
+async function appel(fetchFn, url, opts, attendu) {
+  const r = await fetchFn(url, opts);
+  let corps = null;
+  const texte = await r.text();
+  try { corps = texte ? JSON.parse(texte) : null; } catch (e) { corps = null; }
+  if (!(attendu || [200, 201]).includes(r.status)) {
+    const err = new Error('fournisseur');
+    err.status = r.status;
+    err.detail = corps && typeof corps.message === 'string' ? corps.message.slice(0, 200)
+      : corps && corps.error && typeof corps.error.message === 'string' ? corps.error.message.slice(0, 200) : '';
+    throw err;
+  }
+  return corps;
+}
+
+const DEPOTS = {
+  github: {
+    nom: 'GitHub',
+    async compte(j, f) {
+      const u = await appel(f, 'https://api.github.com/user', { headers: gh(j) });
+      return { login: String(u.login || '') };
+    },
+    // Crée le dépôt s'il n'existe pas (privé), puis pousse un commit qui remplace tout le contenu.
+    async publier(j, f, { nom, depot, description, fichiers, message }) {
+      const h = gh(j);
+      let complet = depot;
+      let branche = 'main';
+      let url;
+      if (!complet) {
+        const cree = await appel(f, 'https://api.github.com/user/repos', { method: 'POST', headers: h,
+          body: JSON.stringify({ name: nom, private: true, auto_init: true, description: String(description || '').slice(0, 300) }) }, [201]);
+        complet = cree.full_name;
+        branche = cree.default_branch || 'main';
+        url = cree.html_url;
+      } else {
+        const d = await appel(f, 'https://api.github.com/repos/' + complet, { headers: h });
+        branche = d.default_branch || 'main';
+        url = d.html_url;
+      }
+      const base = 'https://api.github.com/repos/' + complet + '/git';
+      let parent = null;
+      for (let essai = 0; essai < 5 && !parent; essai++) {
+        try {
+          const ref = await appel(f, base + '/ref/heads/' + encodeURIComponent(branche), { headers: h });
+          parent = ref.object && ref.object.sha;
+        } catch (e) {
+          if (e.status !== 404 && e.status !== 409) throw e;
+          await new Promise((r) => setTimeout(r, 400 * (essai + 1)));
+        }
+      }
+      if (!parent) { const e = new Error('depot_vide'); e.status = 502; throw e; }
+      const arbre = [];
+      for (const fi of fichiers) {
+        const b = await appel(f, base + '/blobs', { method: 'POST', headers: h,
+          body: JSON.stringify({ content: fi.contenu.toString('base64'), encoding: 'base64' }) }, [201]);
+        arbre.push({ path: fi.chemin, mode: fi.mode === '100755' ? '100755' : '100644', type: 'blob', sha: b.sha });
+      }
+      const t = await appel(f, base + '/trees', { method: 'POST', headers: h, body: JSON.stringify({ tree: arbre }) }, [201]);
+      const co = await appel(f, base + '/commits', { method: 'POST', headers: h,
+        body: JSON.stringify({ message, tree: t.sha, parents: [parent] }) }, [201]);
+      await appel(f, base + '/refs/heads/' + encodeURIComponent(branche), { method: 'PATCH', headers: h,
+        body: JSON.stringify({ sha: co.sha, force: false }) });
+      return { depot: complet, url: url || 'https://github.com/' + complet, commit: co.sha, branche };
+    },
+  },
+};
+function gh(j) {
+  return { Authorization: 'Bearer ' + j, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',
+    'User-Agent': 'mon-dev-z12', 'Content-Type': 'application/json' };
+}
+
+const HEBERGEURS = {
+  vercel: {
+    nom: 'Vercel',
+    async compte(j, f, c) {
+      const u = await appel(f, 'https://api.vercel.com/v2/user' + equipe(c, '?'), { headers: vc(j) });
+      return { login: String((u && u.user && (u.user.username || u.user.email)) || '') };
+    },
+    // Envoie les fichiers (empreinte SHA-1), puis crée un déploiement de production.
+    async deployer(j, f, c, { nom, fichiers, depot }) {
+      const liste = [];
+      for (const fi of fichiers) {
+        const sha = crypto.createHash('sha1').update(fi.contenu).digest('hex');
+        await appel(f, 'https://api.vercel.com/v2/files' + equipe(c, '?'), { method: 'POST',
+          headers: Object.assign(vc(j), { 'Content-Type': 'application/octet-stream', 'x-vercel-digest': sha }),
+          body: fi.contenu }, [200, 201]);
+        liste.push({ file: fi.chemin, sha, size: fi.contenu.length });
+      }
+      const d = await appel(f, 'https://api.vercel.com/v13/deployments?skipAutoDetectionConfirmation=1' + equipe(c, '&'), {
+        method: 'POST', headers: Object.assign(vc(j), { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ name: nom, files: liste, target: 'production',
+          projectSettings: { framework: null, buildCommand: null, installCommand: null, outputDirectory: null },
+          meta: depot ? { mondevDepot: depot } : {} }) }, [200, 201]);
+      const alias = Array.isArray(d.alias) && d.alias.find((a) => typeof a === 'string' && a.endsWith('.vercel.app'));
+      const hote = alias || (typeof d.url === 'string' ? d.url : '');
+      return { id: String(d.id || ''), projet: String(d.projectId || nom), url: hote ? 'https://' + hote : '', etat: String(d.readyState || '') };
+    },
+  },
+};
+function vc(j) { return { Authorization: 'Bearer ' + j }; }
+function equipe(c, sep) { return c.vercelEquipe ? sep + 'teamId=' + encodeURIComponent(c.vercelEquipe) : ''; }
+
+// ---------------------------------------------------------------- opérations
+function vueProjet(c, pid) {
+  const p = lireEtat(c).projets[pid] || {};
+  const v = { valide: !!p.valide, valide_le: p.valide_le || null, choix: p.choix === 'client' ? 'client' : 'vps',
+    api: p.valide ? urlApiProduction(c, pid) + '/api/' : null, github: null, vercel: null };
+  if (p.github) v.github = { depot: p.github.depot, url: p.github.url, commit: p.github.commit, le: p.github.le, tete: p.github.tete };
+  if (p.vercel) v.vercel = { projet: p.vercel.projet, url: p.vercel.url, le: p.vercel.le, etat: p.vercel.etat, tete: p.vercel.tete };
+  v.nom_propose = p.github && p.github.depot ? p.github.depot.split('/')[1] : slug((projetBrut(c, pid) || {}).titre);
+  return v;
+}
+
+async function valider(c, pid) {
+  const brut = projetBrut(c, pid);
+  const motif = motifNonValidable(brut);
+  if (motif) { const e = new Error(motif); e.status = motif === 'introuvable' ? 404 : 409; throw e; }
+  const tete = await teteGit(path.join(c.projets, pid));
+  majProjet(c, pid, (p) => Object.assign(p, { valide: true, valide_le: ISO(), tete }));
+  return vueProjet(c, pid);
+}
+function retirerValidation(c, pid) {
+  majProjet(c, pid, (p) => Object.assign(p, { valide: false }));
+  return vueProjet(c, pid);
+}
+
+async function etatConnexions(c, fetchFn, verifier) {
+  const out = { prod_base: c.prodBase };
+  for (const [cle, prov] of [['github', DEPOTS.github], ['vercel', HEBERGEURS.vercel]]) {
+    const j = jeton(c, cle);
+    const o = { nom: prov.nom, connecte: !!j.valeur, source: j.source, compte: null, erreur: null };
+    if (j.valeur && verifier) {
+      try { o.compte = (await prov.compte(j.valeur, fetchFn, c)).login || null; } catch (e) { o.erreur = e.status === 401 || e.status === 403 ? 'jeton_refuse' : 'injoignable'; }
+    }
+    out[cle] = o;
+  }
+  return out;
+}
+
+async function publierGithub(c, fetchFn, pid, { nom, choix }) {
+  const j = jeton(c, 'github');
+  if (!j.valeur) { const e = new Error('github_non_connecte'); e.status = 412; throw e; }
+  const p = lireEtat(c).projets[pid] || {};
+  const depot = p.github && p.github.depot ? p.github.depot : null;
+  if (!depot && !nomValide(nom)) { const e = new Error('nom'); e.status = 422; throw e; }
+  const ex = await construireExport(c, pid, { choix });
+  const r = await DEPOTS.github.publier(j.valeur, fetchFn, {
+    nom, depot, description: ex.titre + ' (Mon Dev Z12)', fichiers: ex.fichiers,
+    message: 'Production : ' + ex.titre + ' (commit validé ' + ex.tete.slice(0, 12) + ')',
+  });
+  majProjet(c, pid, (q) => Object.assign(q, { choix: ex.choix, github: Object.assign(r, { le: ISO(), tete: ex.tete }) }));
+  return Object.assign(vueProjet(c, pid), { demo: ex.demo, fichiers: ex.fichiers.length });
+}
+
+async function deployerVercel(c, fetchFn, pid) {
+  const j = jeton(c, 'vercel');
+  if (!j.valeur) { const e = new Error('vercel_non_connecte'); e.status = 412; throw e; }
+  const p = lireEtat(c).projets[pid] || {};
+  if (!p.github || !p.github.depot) { const e = new Error('github_dabord'); e.status = 409; throw e; }
+  const ex = await construireExport(c, pid, { choix: p.choix });
+  const nom = slug(p.github.depot.split('/')[1]).slice(0, 52);
+  const r = await HEBERGEURS.vercel.deployer(j.valeur, fetchFn, c, { nom, fichiers: ex.fichiers, depot: p.github.depot });
+  majProjet(c, pid, (q) => Object.assign(q, { vercel: Object.assign(r, { le: ISO(), tete: ex.tete }) }));
+  return Object.assign(vueProjet(c, pid), { demo: ex.demo });
+}
+
+async function apercuExport(c, pid, choix) {
+  const ex = await construireExport(c, pid, { choix });
+  return { choix: ex.choix, api: ex.api + '/api/', tete: ex.tete, demo: ex.demo,
+    fichiers: ex.fichiers.map((f) => ({ chemin: f.chemin, octets: f.contenu.length })) };
+}
+
+// ---------------------------------------------------------------- routes HTTP
+const ERREURS = {
+  introuvable: 'Projet introuvable.', pas_fullstack: 'Seuls les projets Full stack ont une version de production.',
+  pas_livre: 'Le prototype doit être livré (construction terminée) avant d’être validé.', en_cours: 'Un tour est en cours sur ce projet.',
+  preuves_echec: 'Des preuves sont en échec : corrige le prototype avant de le valider.', secrets: 'Le contrôle des secrets n’est pas vert.',
+  non_valide: 'Valide d’abord le prototype.', github_non_connecte: 'GitHub n’est pas connecté (Paramètres > Connexions).',
+  vercel_non_connecte: 'Vercel n’est pas connecté (Paramètres > Connexions).', github_dabord: 'Envoie d’abord le projet sur GitHub.',
+  nom: 'Nom de dépôt invalide (lettres minuscules, chiffres, tirets).', sans_index: 'Le projet n’a pas de page index.html.',
+  limite: 'Le projet dépasse la taille autorisée.', secrets_export: 'Un fichier contient ce qui ressemble à un secret : envoi refusé.',
+  fournisseur: 'Le fournisseur a refusé la demande.', depot_vide: 'Le dépôt créé n’est pas encore prêt. Réessaie.',
+};
+function lireCorps(req, max) {
+  return new Promise((resolve) => {
+    let b = '';
+    let trop = false;
+    req.on('data', (d) => { if (trop) return; b += d; if (b.length > max) { trop = true; } });
+    req.on('end', () => { if (trop) return resolve(undefined); try { resolve(b ? JSON.parse(b) : {}); } catch (e) { resolve(undefined); } });
+    req.on('error', () => resolve(undefined));
+  });
+}
+
+// Renvoie true si la route a été traitée.
+function routes(req, res, allowWrite, send, opts) {
+  const u = req.url || '';
+  if (!u.startsWith('/api/publication')) return false;
+  const c = config((opts && opts.env) || process.env);
+  const fetchFn = (opts && opts.fetch) || globalThis.fetch;
+  const ecrire = req.method !== 'GET';
+  if (ecrire && !allowWrite) { send(res, 405, { error: 'method' }); return true; }
+  if (ecrire && req.method !== 'DELETE' && !(req.headers['content-type'] || '').startsWith('application/json')) {
+    send(res, 415, { error: 'json_required' }); return true;
+  }
+  const echec = (e) => {
+    const code = e.message === 'secrets' ? 'secrets_export' : e.message;
+    const status = Number.isInteger(e.status) && e.status >= 400 && e.status < 600 ? (code === 'fournisseur' ? 502 : e.status) : 500;
+    send(res, status, { error: code, message: ERREURS[code] || 'Erreur inattendue.', detail: e.detail || undefined, fichier: e.fichier || undefined,
+      statut_fournisseur: code === 'fournisseur' ? e.status : undefined });
+  };
+  (async () => {
+    if (u === '/api/publication/connexions' || u === '/api/publication/connexions?verifier=1') {
+      if (req.method !== 'GET') return send(res, 405, { error: 'method' });
+      return send(res, 200, await etatConnexions(c, fetchFn, u.endsWith('verifier=1')));
+    }
+    const mj = /^\/api\/publication\/jetons\/(github|vercel)$/.exec(u);
+    if (mj) {
+      if (req.method === 'DELETE') { retirerJeton(c, mj[1]); return send(res, 200, { ok: true }); }
+      if (req.method !== 'PUT') return send(res, 405, { error: 'method' });
+      const j = await lireCorps(req, 1024);
+      if (!j) return send(res, 400, { error: 'bad_json' });
+      const err = enregistrerJeton(c, mj[1], j.jeton);
+      if (err) return send(res, 422, { error: 'jeton_format', message: 'Ce jeton n’a pas le format attendu.' });
+      return send(res, 200, await etatConnexions(c, fetchFn, true));
+    }
+    const m = /^\/api\/publication\/(p-\d{8}-\d{6}-[0-9a-f]{4})(?:\/(valider|github|vercel|export))?(\?choix=(?:vps|client))?$/.exec(u);
+    if (!m) return send(res, 404, { error: 'not_found' });
+    const [, pid, action, q] = m;
+    if (!action) return req.method === 'GET' ? send(res, 200, vueProjet(c, pid)) : send(res, 405, { error: 'method' });
+    if (action === 'export') return req.method === 'GET' ? send(res, 200, await apercuExport(c, pid, q && q.endsWith('client') ? 'client' : 'vps')) : send(res, 405, { error: 'method' });
+    if (action === 'valider') {
+      if (req.method === 'DELETE') return send(res, 200, retirerValidation(c, pid));
+      if (req.method !== 'POST') return send(res, 405, { error: 'method' });
+      return send(res, 200, await valider(c, pid));
+    }
+    if (req.method !== 'POST') return send(res, 405, { error: 'method' });
+    const corps = await lireCorps(req, 2048);
+    if (!corps) return send(res, 400, { error: 'bad_json' });
+    if (action === 'github') return send(res, 200, await publierGithub(c, fetchFn, pid, { nom: corps.nom, choix: corps.choix }));
+    return send(res, 200, await deployerVercel(c, fetchFn, pid));
+  })().catch(echec);
+  return true;
+}
+
+module.exports = { routes, config, retirerDemo, orienterApi, configApi, construireExport, motifNonValidable, slug, DEPOTS, HEBERGEURS,
+  enregistrerJeton, jeton, valider, publierGithub, deployerVercel, etatConnexions };

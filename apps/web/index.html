@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="polices/IBMPlexSans-Regular-Latin1.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="polices/IBMPlexMono-SemiBold-Latin1.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="etabli.css?v=3">
+<link rel="stylesheet" href="etabli.css?v=4">
 <link rel="stylesheet" href="disposition-c.css?v=2">
 </head>
 <body>
@@ -27,7 +27,8 @@
 <script src="apercu.js?v=1"></script>
 <script src="vie.js"></script>
 <script src="bilan.js?v=1"></script>
-<script src="atelier.js?v=43"></script>
+<script src="publication.js?v=1"></script>
+<script src="atelier.js?v=44"></script>
 <script>
 (function(){
   var KEY='mondev.roles.mode', app=document.getElementById('app'), nav=document.getElementById('nav');
@@ -38,6 +39,7 @@
     para(c,'Régler le fonctionnement de la plateforme.');
     c.appendChild(item('#/parametres/roles','Rôles','Choisir qui construit et qui audite.'));
     c.appendChild(item('#/parametres/abonnements','Abonnements','Claude et ChatGPT utilisés par la plateforme.'));
+    c.appendChild(item('#/parametres/connexions','Connexions','GitHub et Vercel pour la mise en production.'));
     c.appendChild(item(null,'Général','Bientôt.'));
   }
   function abonnements(c){
@@ -211,7 +213,8 @@ function rolesPanel(c){
     '/projets':{t:'Projets',top:'/projets',f:projets},
     '/parametres':{t:'Paramètres',top:'/parametres',f:settingsHome},
     '/parametres/roles':{t:'Rôles',top:'/parametres',up:true,f:rolesPanel},
-    '/parametres/abonnements':{t:'Abonnements',top:'/parametres',up:true,f:abonnements}
+    '/parametres/abonnements':{t:'Abonnements',top:'/parametres',up:true,f:abonnements},
+    '/parametres/connexions':{t:'Connexions',top:'/parametres',up:true,f:function(c){window.mondevPublication.parametres(c);}}
   };
   function render(){
     var h=location.hash.slice(1)||'/parametres', r=R[h]||R['/parametres'];

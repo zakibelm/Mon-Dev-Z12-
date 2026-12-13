@@ -24,7 +24,7 @@ put() { # put <source> <cible> [droits si nouveau fichier]
   echo "maj   : $t"
 }
 
-for f in server.cjs roles.js roles-cli.cjs; do put "$S/apps/server/$f" "/opt/mondev-api/$f"; done
+for f in server.cjs roles.js roles-cli.cjs publication.cjs; do put "$S/apps/server/$f" "/opt/mondev-api/$f"; done
 put "$S/apps/server/mondev-api.service" /etc/systemd/system/mondev-api.service
 for f in "$S"/apps/web/*; do
   if [ -f "$f" ]; then put "$f" "/var/www/mondev-site/$(basename "$f")"; fi
@@ -61,12 +61,21 @@ put "$S/apps/prototype/server.cjs" /opt/mondev-prototype/server.cjs
 put "$S/apps/prototype/relais.cjs" /opt/mondev-prototype/relais.cjs
 put "$S/ops/systemd/mondev-prototype.service" /etc/systemd/system/mondev-prototype.service
 put "$S/ops/systemd/mondev-api.service.d/prototype.conf" /etc/systemd/system/mondev-api.service.d/prototype.conf
+put "$S/ops/systemd/mondev-api.service.d/publication.conf" /etc/systemd/system/mondev-api.service.d/publication.conf
+# Back-ends de production (api.z12labs.cloud) : meme programme que le prototype, mode production.
+put "$S/ops/systemd/mondev-production.service" /etc/systemd/system/mondev-production.service
 BR=${MONDEV_BROWSER_DIR:-/opt/mondev-browser}
 for f in package.json package-lock.json; do put "$S/ops/browser/$f" "$BR/$f"; done
 if [ -f /etc/letsencrypt/live/prototype.z12labs.cloud/fullchain.pem ]; then
   put "$S/ops/nginx/prototype.z12labs.cloud" /etc/nginx/sites-enabled/prototype.z12labs.cloud
 else
   echo "ATTENTION : certificat prototype absent, site non installe" >&2
+fi
+
+if [ -f /etc/letsencrypt/live/api.z12labs.cloud/fullchain.pem ]; then
+  put "$S/ops/nginx/api.z12labs.cloud" /etc/nginx/sites-enabled/api.z12labs.cloud
+else
+  echo "ATTENTION : certificat api.z12labs.cloud absent, site de production non installe (DNS puis certbot)" >&2
 fi
 
 if [ "$MODE" = --check ]; then echo "$N ecart(s)"; exit 0; fi
@@ -82,6 +91,8 @@ if [ ! -s /etc/mondev/prototype.key ]; then
   mv /etc/mondev/prototype.key.tmp /etc/mondev/prototype.key
   echo "Cle des prototypes creee : /etc/mondev/prototype.key"
 fi
+# Etat de publication partage : l'API ecrit, le service de production lit production.json.
+install -d -o mondev-api -g mondev-proto -m 2750 /var/lib/mondev-publication
 nginx -t
 systemctl reload nginx
 systemctl daemon-reload
@@ -104,6 +115,7 @@ if [ "$pv" != "$pw" ] || [ ! -d "$BR/browsers" ]; then
   fi
 fi
 systemctl enable mondev-prototype >/dev/null 2>&1 && systemctl restart mondev-prototype || echo "ATTENTION : service mondev-prototype non demarre" >&2
+systemctl enable mondev-production >/dev/null 2>&1 && systemctl restart mondev-production || echo "ATTENTION : service mondev-production non demarre" >&2
 sleep 2
 systemctl is-active mondev-api
 c=$(curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/mondev-api/api.sock http://localhost/api/settings/roles)

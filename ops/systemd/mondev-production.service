@@ -1,0 +1,35 @@
+[Unit]
+Description=Mon-Dev-Z12 back-ends de production (SQLite durable par projet validé) pour api.z12labs.cloud
+After=network.target
+
+[Service]
+User=mondev-proto
+Group=www-data
+SupplementaryGroups=mondev-proto
+UMask=0077
+RuntimeDirectory=mondev-production
+RuntimeDirectoryMode=0750
+# Données de production : /var/lib/mondev-production/<projet>/data/app.db, jamais effacées,
+# séparées du prototype (/var/lib/mondev-prototype).
+StateDirectory=mondev-production
+StateDirectoryMode=0700
+Environment=MONDEV_PROTO_MODE=production
+Environment=MONDEV_PROTO_SOCKET=/run/mondev-production/prod.sock
+Environment=MONDEV_PROJECTS=/var/lib/mondev-projects
+Environment=MONDEV_PROTO_ROOT=/var/lib/mondev-production
+Environment=MONDEV_PROD_LIST=/var/lib/mondev-publication/production.json
+Environment=MONDEV_PROTO_MAX=12
+Environment=MONDEV_PROTO_IDLE=1800
+BindReadOnlyPaths=/srv/mondev-work/projects:/var/lib/mondev-projects
+ExecStart=/usr/bin/env node /opt/mondev-prototype/server.cjs
+Restart=on-failure
+RestartSec=2
+MemoryMax=2G
+TasksMax=1024
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mondev-production
+
+[Install]
+WantedBy=multi-user.target

@@ -13,6 +13,9 @@ const { spawn } = require('node:child_process');
 
 const PID = /^p-\d{8}-\d{6}-[0-9a-f]{4}$/;
 const ROUTE = /^\/p\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/([0-9a-f]{32})(\/.*)?$/;
+// Mode production (service mondev-production, api.z12labs.cloud) : /a/<projet>/..., sans jeton,
+// seulement pour les projets validés (liste écrite par l'API), à partir du commit validé.
+const ROUTE_PROD = /^\/a\/(p-\d{8}-\d{6}-[0-9a-f]{4})(\/.*)?$/;
 const EXCLUS_PARTOUT = new Set(['.git', 'node_modules']);
 const EXCLUS_RACINE = new Set(['sorties', 'artifacts', 'bac-a-sable']);
 const ENTREES = ['index.js', 'server.js', 'serveur.js', 'src/index.js', 'src/server.js', 'app.js'];
@@ -28,6 +31,8 @@ const TYPES = {
   '.pdf': 'application/pdf', '.xml': 'application/xml; charset=utf-8',
 };
 const LIMITE_CORPS = 1024 * 1024;
+// L'interface de production est servie par un autre domaine (Vercel ou autre) : API ouverte en CORS, sans cookie.
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Vary': 'Origin' };
 const LIMITE_JOURNAL = 256 * 1024;
 const LIMITE_COPIE = { fichiers: 20000, octets: 300 * 1024 * 1024 };
 
@@ -53,6 +58,8 @@ function config(env) {
     // Relais lance dans le bac a sable : expose le port du projet sur un socket Unix.
     relais: e.MONDEV_PROTO_RELAIS || path.join(__dirname, 'relais.cjs'),
     reaper: entier(e.MONDEV_PROTO_REAPER_MS, 30000),
+    production: e.MONDEV_PROTO_MODE === 'production',
+    listeProduction: e.MONDEV_PROD_LIST || '/var/lib/mondev-publication/production.json',
   };
 }
 
@@ -222,6 +229,7 @@ class ErreurDemarrage extends Error {
 }
 class Introuvable extends Error {}
 class Sature extends Error {}
+class VersionIndisponible extends Error {}
 
 function creerService(options) {
   const c = Object.assign(config(), options || {});
@@ -236,6 +244,16 @@ function creerService(options) {
       secret = t || null;
     } catch { secret = null; }
     return secret;
+  }
+
+  function teteValidee(pid) {
+    try {
+      const st = fs.statSync(c.listeProduction);
+      if (!st.isFile() || st.size > 1024 * 1024) return null;
+      const j = JSON.parse(fs.readFileSync(c.listeProduction, 'utf8'));
+      const p = j && j.projets && Object.prototype.hasOwnProperty.call(j.projets, pid) ? j.projets[pid] : null;
+      return p && typeof p.tete === 'string' && /^[0-9a-f]{40,64}$/.test(p.tete) ? p.tete : null;
+    } catch { return null; }
   }
 
   function arreter(pid) {
@@ -309,7 +327,13 @@ function creerService(options) {
     let st;
     try { st = fs.lstatSync(src); } catch { throw new Introuvable('projet introuvable'); }
     if (!st.isDirectory() || st.isSymbolicLink()) throw new Introuvable('projet introuvable');
-    const tete = teteProjet(src);
+    let tete = teteProjet(src);
+    let valide = null;
+    if (c.production) {
+      valide = teteValidee(pid);
+      if (!valide) throw new Introuvable('projet non valide');
+      tete = 'git:' + valide;
+    }
     const existant = actifs.get(pid);
     if (existant && existant.tete === tete && existant.enfant.exitCode === null && !existant.arret) return existant;
     if (existant) arreter(pid);
@@ -327,6 +351,8 @@ function creerService(options) {
     let copie = null;
     try { copie = JSON.parse(fs.readFileSync(meta, 'utf8')).tete; } catch { copie = null; }
     if (copie !== tete || !fs.existsSync(app)) {
+      // Production : on ne copie que le commit validé ; la base (data/) n'est jamais effacée.
+      if (c.production && teteProjet(src) !== tete) throw new VersionIndisponible('version validee indisponible');
       fs.rmSync(app, { recursive: true, force: true });
       copierProjet(src, app);
       fs.writeFileSync(meta, JSON.stringify({ tete, copie: new Date().toISOString() }), { mode: 0o600 });
@@ -433,14 +459,16 @@ function creerService(options) {
   async function relayer(req, res, pid, prefixe, reste) {
     let corps;
     try { corps = await lireCorps(req); } catch (e) {
-      if (e.code === 413) return page(res, 413, 'Requete trop volumineuse', '<p>Le corps de la requete depasse 1 Mo.</p>', { Connection: 'close' });
+      if (e.code === 413) return page(res, 413, 'Requete trop volumineuse', '<p>Le corps de la requete depasse 1 Mo.</p>', Object.assign({ Connection: 'close' }, c.production ? CORS : {}));
       throw e;
     }
     let runtime;
     try { runtime = await assurer(pid); } catch (e) {
-      if (e instanceof Introuvable) return page(res, 404, 'Prototype introuvable', '<p>Ce lien ne correspond a aucun prototype.</p>');
+      if (e instanceof Introuvable) return page(res, 404, 'Prototype introuvable', '<p>Ce lien ne correspond a aucun prototype.</p>', c.production ? CORS : undefined);
       if (e instanceof Sature) return page(res, 503, 'Prototypes occupes', '<p>Trop de prototypes tournent en ce moment. Reessayez dans une minute.</p>');
+      if (e instanceof VersionIndisponible) return page(res, 409, 'Version validée indisponible', '<p>Le projet a changé depuis sa validation. Validez de nouveau le prototype dans Mon Dev.</p>', CORS);
       const journal = e instanceof ErreurDemarrage ? e.journal : '';
+      if (c.production) return page(res, 502, 'Service momentanément indisponible', '<p>Le back-end de ce projet n’a pas pu démarrer.</p>', CORS);
       return page(res, 502, 'Le prototype n’a pas pu démarrer',
         '<p>' + echapper(e.message || 'erreur de demarrage') + '. Dernieres lignes du journal du serveur :</p><pre>' +
         echapper(journal || '(journal vide)') + '</pre>');
@@ -452,16 +480,18 @@ function creerService(options) {
     res.once('close', finir);
     const amont = http.request({ ...runtime.cible, method: req.method, path: reste,
       headers: entetesAmont(req, runtime.port, prefixe, corps.length), timeout: 60000 }, (r) => {
-      if (r.statusCode === 404 && (req.method === 'GET' || req.method === 'HEAD')) {
+      if (!c.production && r.statusCode === 404 && (req.method === 'GET' || req.method === 'HEAD')) {
         const fichier = fichierStatique(runtime.app, reste.split('?')[0]);
         if (fichier) { r.resume(); return servirFichier(req, res, fichier); }
       }
-      res.writeHead(r.statusCode || 502, entetesAval(r.headers, prefixe, runtime.port));
+      res.writeHead(r.statusCode || 502, Object.assign(entetesAval(r.headers, prefixe, runtime.port), c.production ? CORS : {}));
       r.pipe(res);
     });
     amont.on('timeout', () => amont.destroy(new Error('delai')));
     amont.on('error', () => {
-      if (!res.headersSent) {
+      if (!res.headersSent && c.production) {
+        page(res, 502, 'Service momentanément indisponible', '<p>Le back-end de ce projet ne répond pas.</p>', CORS);
+      } else if (!res.headersSent) {
         page(res, 502, 'Le prototype ne répond pas', '<p>Le serveur du projet ne repond pas. Rechargez la page.</p><pre>' +
           echapper(dernieresLignes(path.join(c.racine, pid, 'app.log'), 40) || '(journal vide)') + '</pre>');
       } else res.destroy();
@@ -469,11 +499,28 @@ function creerService(options) {
     amont.end(corps);
   }
 
+  function gererProduction(req, res, chemin, requete) {
+    if (chemin === '/') return page(res, 200, 'API Mon Dev Z12', '<p>Back-ends de production des projets Mon Dev Z12.</p>');
+    const m = ROUTE_PROD.exec(chemin);
+    if (!m || !teteValidee(m[1])) return page(res, 404, 'Projet introuvable', '<p>Aucun projet de production a cette adresse.</p>', CORS);
+    const prefixe = '/a/' + m[1];
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, Object.assign({ 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Accept', 'Access-Control-Max-Age': '600', 'Cache-Control': 'no-store' }, CORS));
+      return res.end();
+    }
+    relayer(req, res, m[1], prefixe, (m[2] || '/') + requete).catch(() => {
+      if (!res.headersSent) page(res, 500, 'Erreur du service', '<p>Erreur inattendue du service.</p>', CORS);
+      else res.destroy();
+    });
+  }
+
   function gerer(req, res) {
     const brut = req.url || '/';
     const i = brut.indexOf('?');
     const chemin = i >= 0 ? brut.slice(0, i) : brut;
     const requete = i >= 0 ? brut.slice(i) : '';
+    if (c.production) return gererProduction(req, res, chemin, requete);
     if (chemin === '/') {
       return page(res, 200, 'Prototypes Mon Dev', '<p>Service de prototypes de Mon Dev Z12. Ouvrez le lien de votre prototype.</p>');
     }

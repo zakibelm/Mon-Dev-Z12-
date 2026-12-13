@@ -1,0 +1,35 @@
+# Back-ends de production des projets Mon Dev Z12 validés : /a/<projet>/api/...
+# Appelés par les interfaces déployées ailleurs (Vercel ou autre) : CORS géré par le service.
+server {
+  server_name api.z12labs.cloud;
+  access_log /var/log/nginx/api-z12labs.access.log;
+  error_log /var/log/nginx/api-z12labs.error.log;
+  limit_req zone=mondev_rl burst=120 nodelay;
+  limit_req_status 429;
+  add_header X-Robots-Tag "noindex, nofollow" always;
+  client_max_body_size 1m;
+  location / {
+    proxy_pass http://unix:/run/mondev-production/prod.sock;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header Connection "";
+    proxy_read_timeout 90s;
+  }
+
+  listen [::]:443 ssl;
+  listen 443 ssl;
+  ssl_certificate /etc/letsencrypt/live/api.z12labs.cloud/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/api.z12labs.cloud/privkey.pem;
+  include /etc/letsencrypt/options-ssl-nginx.conf;
+  ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+}
+server {
+  listen 80;
+  listen [::]:80;
+  server_name api.z12labs.cloud;
+  access_log /var/log/nginx/api-z12labs.access.log;
+  location /.well-known/acme-challenge/ { root /var/www/html; }
+  location / { return 301 https://$host$request_uri; }
+}

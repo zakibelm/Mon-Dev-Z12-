@@ -615,6 +615,9 @@
           box.appendChild(fin);
         }
       }
+      if (pr.modeEff === 'fullstack' && pr.phase === 'complet' && pr.etat === 'construit' && !running && window.mondevPublication) {
+        window.mondevPublication.carte(box, pr);
+      }
       if (pr.mode) {
         var mw = el('div', 'at-mode-projet'); var ms2 = document.createElement('select'); ms2.id = 'at-mode-' + pr.id; ms2.setAttribute('aria-label', 'Mode du projet ' + pr.titre);
         [['auto', 'Auto'], ['code', 'Code'], ['front', 'Front-end'], ['fullstack', 'Full stack']].forEach(function (o) { var o2 = document.createElement('option'); o2.value = o[0]; o2.textContent = o[1]; ms2.appendChild(o2); });
