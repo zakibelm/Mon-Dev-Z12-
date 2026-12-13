@@ -53,3 +53,13 @@ test('retouches : page Projets sur la même liste, menu dans l en-tête partout,
   assert.match(dispo, /\.at-etat > \.at-etat-etape\{order:1;margin:0;font-size:22px/);
   assert.match(dispo, /\.at-carte-tete\{flex-direction:column/);
 });
+
+test('logo Mon Dev Z12 : en-tête, favicon et icône d écran d accueil', () => {
+  assert.match(index, /<img class="brand-logo" src="logo-mondev-96\.png" alt="" width="32" height="32">/);
+  assert.match(index, /rel="icon" type="image\/png" sizes="32x32" href="favicon-32\.png"/);
+  assert.match(index, /rel="apple-touch-icon" href="apple-touch-icon\.png"/);
+  for (const f of ['logo-mondev-96.png', 'favicon-32.png', 'favicon-192.png', 'apple-touch-icon.png']) {
+    const b = fs.readFileSync(path.join(WEB, f));
+    assert.equal(b.subarray(1, 4).toString(), 'PNG', f);
+  }
+});
