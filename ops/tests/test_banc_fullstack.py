@@ -239,3 +239,26 @@ class ConsignesEtTesteur(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MarqueDansLesVariantes(unittest.TestCase):
+    def variantes(self, a, b='<h1>Catalogue</h1>'):
+        d = tempfile.mkdtemp(prefix='marque-')
+        self.addCleanup(shutil.rmtree, d, True)
+        Path(d, 'variante-a.html').write_text(a, encoding='utf-8')
+        Path(d, 'variante-b.html').write_text(b, encoding='utf-8')
+        return d
+
+    def test_sujet_de_la_demande_sans_avertissement(self):
+        d = self.variantes('<h1>Bibliothèque de quartier</h1>')
+        self.assertEqual(TURN.brand_notice(d, {'titre': 'Bibliothèque de quartier'}), '')
+
+    def test_marque_de_l_atelier_signalee(self):
+        d = self.variantes('<header>Mon-Dev-Z12</header><h1>Paramètres</h1>')
+        avis = TURN.brand_notice(d, {'titre': 'Bibliothèque de quartier'})
+        self.assertIn('variante-a.html', avis)
+        self.assertIn('Refais les 2 variantes', avis)
+
+    def test_demande_qui_parle_de_mon_dev_acceptee(self):
+        d = self.variantes('<h1>Mon Dev Z12</h1>')
+        self.assertEqual(TURN.brand_notice(d, {'titre': 'Page de présentation de Mon Dev Z12'}), '')
