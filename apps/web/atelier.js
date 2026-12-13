@@ -327,6 +327,10 @@ act(box, 'Garder B' + (pr.variante === 'B' ? ' ✓' : ''), 'choix', pr, { varian
 if (pr.variante) { act(box, 'Construire la solution complète', 'build', pr); }
 act(box, 'Refaire les 2 variantes', 'front2', pr);
 }
+if (pr.phase === 'complet' && pr.remarques_a_appliquer > 0 && !running && (pr.etat === 'revue_terminee' || pr.etat === 'construction_echec')) {
+box.appendChild(el('div', 'at-empty', 'Remarques ajoutées depuis la livraison : la modification repart avec une nouvelle revue et des compteurs neufs. Les données du prototype sont gardées.'));
+act(box, 'Appliquer mes remarques', 'review', pr);
+}
 if (!running && (pr.etat === 'construction_echec' || (pr.etat === 'construit' && pr.phase === 'complet'))) {
 appendProofSummary(box, pr);
 }

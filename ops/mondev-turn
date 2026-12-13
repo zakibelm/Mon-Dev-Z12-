@@ -351,8 +351,9 @@ def do_note(j, pid, text):
             as_orch('git', '-C', os.path.join(PROJ, pid), '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Remarque de Zaki')
         except Exception:
             pass
-    if p.get('etat') == 'construit' and p.get('phase') == 'complet':
-        # Solution deja livree : la remarque demande une modification. Le bouton
+    if p.get('phase') == 'complet' and p.get('etat') in ('construit', 'revue_terminee', 'construction_echec'):
+        # Solution deja livree (phase complet = une construction complete a reussi), meme si
+        # une revue ou une construction a suivi : la remarque demande une modification. Le bouton
         # « Appliquer mes remarques » relance alors la revue du plan, puis la construction.
         p['remarques_a_appliquer'] = int(p.get('remarques_a_appliquer') or 0) + 1
         p['message'] = ('Remarque ajoutee au plan du projet. Rien de payant ne tourne. '
