@@ -1,0 +1,120 @@
+/* Variante C « Le tableau d'état » : l'objet principal est l'état du projet ouvert, écrit en très grand
+   (l'étape, « Étape n sur 7 », la barre des sept segments). Projets et navigation du site vivent dans un
+   tiroir latéral ; Écrire et Aperçu s'ouvrent depuis la barre du haut. La saisie reste à un geste. */
+body:has(.at) header.entete{display:none}
+main:has(.at) > .sub{display:none}
+.at-haut,.at-voile,.at-feuille-h{display:none}
+@media (min-width:901px){.at .at-fermer{display:none!important}}
+.at-tiroir-marque{display:flex;flex-direction:column;gap:10px;padding:14px 14px 10px;border-bottom:1px solid var(--trait)}
+.at-tiroir-marque .brand{font-size:15px}
+.at-nav-copie{display:flex;flex-wrap:wrap;gap:4px}
+.at-nav-copie a{min-height:44px;display:inline-flex;align-items:center;padding:0 12px;border-radius:10px;color:var(--texte-2);text-decoration:none;font-weight:500;touch-action:manipulation}
+.at-nav-copie a:hover{color:var(--texte);background:var(--verre-clair)}
+.at-nav-copie a[aria-current="page"]{color:var(--texte);background:rgba(255,255,255,.07);box-shadow:inset 0 -2px 0 var(--accent)}
+.at-nav-copie a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* L'état, en grand */
+.at-etat{position:relative;padding:22px 22px 18px;border-bottom:1px solid var(--trait);overflow:hidden}
+.at-etat-projet{margin:0;font:500 14px/1.3 "IBM Plex Sans",system-ui,sans-serif;color:var(--texte-2)}
+.at-etat-etape{margin:2px 0 6px;font:600 clamp(40px,5vw,64px)/1.02 var(--mono);letter-spacing:-.02em;color:var(--texte)}
+.at-etat[data-ton="travail"] .at-etat-etape,.at-etat[data-ton="attente"] .at-etat-etape{color:var(--accent)}
+.at-etat-ligne{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-bottom:14px;font:500 13px/1.3 var(--mono)}
+.at-etat-compte{margin:0;color:var(--texte)}
+.at-etat-ton{margin:0;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--trait-fort);color:var(--texte-2)}
+.at-etat-ton:empty{display:none}
+.at-etat .at-frise-box{padding:0;border:0}
+.at-etat .at-repere{display:none}
+/* Les sept étapes en rail vertical : on voit d'un coup le chemin fait et à faire */
+.at-etat .at-frise{grid-template-columns:1fr;gap:0;margin-top:4px}
+.at-etat .at-etape{flex-direction:row;align-items:center;gap:14px;min-height:30px;text-align:left;font-size:13px}
+.at-etat .at-etape::before{display:block;content:"";position:absolute;left:6px;top:-50%;bottom:50%;right:auto;width:2px;height:auto;background:rgba(255,255,255,.12)}
+.at-etat .at-etape:first-child::before{display:none}
+.at-etat .at-etape[data-etat="fait"]::before,.at-etat .at-etape[data-etat="courant"]::before{background:var(--texte-2)}
+.at-etat .at-point{width:14px;height:14px;flex:none;border-radius:50%;border:2px solid rgba(255,255,255,.18);background:var(--fond)}
+.at-etat .at-etape[data-etat="fait"] .at-point{background:var(--texte-2);border-color:var(--texte-2)}
+.at-etat .at-etape[data-etat="courant"] .at-point{background:var(--accent);border-color:var(--accent)}
+.at-etat .at-etape .at-etape-nom{position:static;width:auto;height:auto;clip:auto;clip-path:none;color:var(--texte-2)}
+.at-etat .at-etape[data-etat="a-venir"] .at-etape-nom{color:var(--texte-3)}
+.at-etat .at-etape[data-etat="courant"] .at-etape-nom{font-weight:600;color:var(--accent)}
+.at-statut:empty{display:none}
+.at-statut{padding:10px 14px 0}
+.at-statut .at-alerte{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 12px;margin:0;border-radius:12px}
+.at-statut .at-alerte .d{flex-basis:100%;order:3;font-size:12.5px}
+.at-statut .at-alerte .at-actions{margin:0 0 0 auto}
+
+@media (min-width:901px){
+  main:has(.at){height:100dvh;max-width:none;padding:12px}
+  main:has(.at){padding-left:34px}
+  main:has(.at) > h1{position:fixed;z-index:4;left:-20px;top:46vh;margin:0;transform:rotate(-90deg);font:600 12px/1 var(--mono);letter-spacing:.24em;text-transform:uppercase;color:var(--texte-2);pointer-events:none}
+  .at{grid-template-columns:300px minmax(0,1.1fr) minmax(0,.9fr);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"projets etat etat" "projets fil tiroir" "projets compo tiroir"}
+  .at > .at-etat{grid-area:etat;display:grid;grid-template-columns:minmax(0,1fr) 260px;grid-template-rows:1fr auto auto auto 1fr;column-gap:48px;padding:14px 12px 18px;border:0}
+  .at-etat > .at-etat-projet{grid-column:1;grid-row:2}
+  .at-etat > .at-etat-etape{grid-column:1;grid-row:3;font-size:clamp(56px,5.6vw,88px)}
+  .at-etat > .at-etat-ligne{grid-column:1;grid-row:4;margin:0}
+  .at-etat > .at-frise-box{grid-column:2;grid-row:1 / span 5;align-self:center}
+  .at > .at-projets{background:none;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+  .at > .at-projets::before,.at > .at-projets::after{display:none}
+  .at-projets .at-h{border-bottom:0}
+  .at > .at-projets{grid-area:projets}
+  .at > .at-fil{grid-area:fil}
+  .at > .at-compo{grid-area:compo;border-radius:var(--r-l);background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.015) 40%),var(--verre);-webkit-backdrop-filter:var(--flou);backdrop-filter:var(--flou);border:1px solid rgba(255,255,255,.11)}
+  .at > .at-tiroir{grid-area:tiroir}
+  .at.nl{grid-template-columns:64px minmax(0,1.1fr) minmax(0,.9fr)}
+  .at-fil .at-msgs{padding-top:12px}
+  .at.nr{grid-template-columns:300px minmax(0,1fr) 64px}
+  .at.nl.nr{grid-template-columns:64px minmax(0,1fr) 64px}
+  .at.nl > .at-projets .at-b,.at.nl > .at-projets .at-titre,.at.nl > .at-projets .at-tiroir-marque{display:none}
+  .at.nl > .at-projets .at-h{justify-content:center;padding:8px}
+  .at.nr > .at-tiroir .at-b,.at.nr > .at-tiroir .at-tablist,.at.nr > .at-tiroir .at-outils{display:none}
+  .at.nr > .at-tiroir .at-h{justify-content:center;padding:8px}
+}
+
+@media (max-width:900px){
+  :root{--barre-mobile:0px}
+  main{padding:0 0 32px}
+  main:has(.at){height:auto;display:block}
+  /* Le titre de page devient l'étiquette verticale de l'établi, sur le bord gauche */
+  main:has(.at) > h1{position:fixed;z-index:4;left:-22px;top:46vh;margin:0;transform:rotate(-90deg);font:600 12px/1 var(--mono);letter-spacing:.24em;text-transform:uppercase;color:var(--texte-2);pointer-events:none}
+  .at{display:flex;flex-direction:column;gap:12px;padding:0 10px 0 22px}
+  .at > .at-col{display:flex;flex:none}
+  .at-haut{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:6px;margin:0 -10px 0 -22px;padding:8px 10px calc(8px) 10px;border-radius:0 0 18px 18px;
+    background:rgba(29,31,35,.7);-webkit-backdrop-filter:var(--flou);backdrop-filter:var(--flou);border:1px solid rgba(255,255,255,.12);border-top:0;box-shadow:inset 0 -1px 0 rgba(255,179,87,.18),0 16px 40px -20px rgba(0,0,0,.8)}
+  .at-haut .at-vue{position:relative;z-index:1;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);color:var(--texte);font:600 13px/1 var(--mono);touch-action:manipulation}
+  .at-haut .at-vue:active{scale:.94}
+  .at-haut .at-vue-ecrire{margin-left:auto}
+  .at-haut .at-vue-ic{font-size:16px;color:var(--accent)}
+  .at-haut .at-vue[aria-expanded="true"]{border-color:rgba(255,179,87,.6)}
+  .at-haut-marque{display:none}
+  .at-haut .at-vue-ecrire .at-vue-l,.at-haut .at-vue-apercu .at-vue-l{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .at-haut .at-vue-ecrire,.at-haut .at-vue-apercu{width:48px;justify-content:center;padding:0}
+  .at-haut .at-vue-ic{font-size:18px}
+  .at-haut .at-vue-indic{display:none}
+  .at-pastille-statut{min-height:44px;padding:0 10px;white-space:nowrap;border-radius:999px;border:1px solid rgba(233,196,106,.5);background:rgba(233,196,106,.12);color:#f3d58c;font:600 12px/1 var(--mono);display:inline-flex;align-items:center;gap:6px}
+  .at-pastille-statut::before{content:"";width:7px;height:7px;border-radius:50%;background:#e9c46a}
+  .at-pastille-statut[hidden]{display:none}
+  .at > .at-fil{overflow:visible;background:none;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+  .at > .at-fil::before,.at > .at-fil::after{display:none}
+  .at > .at-etat{border:0;padding-left:4px;padding-right:4px}
+  .at-statut{padding:0}
+  .at-fil > .at-h{display:none}
+  .at-fil > .at-msgs{overflow:visible;flex:none}
+  .at-etat{padding:26px 18px 20px}
+  .at-etat-etape{font-size:clamp(32px,10vw,56px)}
+  /* Tiroir latéral (projets + navigation), feuilles Écrire et Aperçu */
+  .at > .at-projets{position:fixed;z-index:9;left:0;top:0;bottom:0;width:min(86vw,340px);border-radius:0 22px 22px 0;visibility:hidden;transform:translateX(-104%);background:rgba(24,25,28,.96)}
+  .at[data-vue="projets"] > .at-projets{visibility:visible;transform:none}
+  .at > .at-tiroir{position:fixed;z-index:9;top:0;bottom:0;right:0;width:100%;border-radius:0;visibility:hidden;transform:translateX(104%);background:rgba(24,25,28,.97)}
+  .at[data-vue="apercu"] > .at-tiroir{visibility:visible;transform:none}
+  .at > .at-compo{position:fixed;z-index:9;left:0;right:0;bottom:0;border-radius:22px 22px 0 0;visibility:hidden;transform:translateY(105%);background:rgba(24,25,28,.97);border-top:1px solid rgba(255,255,255,.14);box-shadow:0 -20px 50px rgba(0,0,0,.5);padding-bottom:env(safe-area-inset-bottom)}
+  .at[data-vue="ecrire"] > .at-compo{visibility:visible;transform:none}
+  .at-feuille-h{display:flex;align-items:center;gap:8px;padding:10px 12px 0}
+  .at-feuille-h .at-titre{flex:1}
+  .at-fermer{display:inline-flex;margin-left:auto}
+  .at-projets .at-h .at-tg{display:none}
+  .at-voile{position:fixed;inset:0;z-index:8;background:rgba(8,8,10,.55)}
+  .at:not([data-vue="fil"]) > .at-voile{display:block}
+}
+/* Lumière de C : la lampe éclaire l'état depuis la droite ; le bas gauche reste dans l'ombre */
+.fond .l1{left:auto;right:-30vmax;top:-30vmax}
+.fond .l2{right:auto;left:20%;bottom:-48vmax}
+.fond .l3{left:-12%;top:30%}

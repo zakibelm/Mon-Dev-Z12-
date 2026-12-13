@@ -29,6 +29,12 @@ put "$S/apps/server/mondev-api.service" /etc/systemd/system/mondev-api.service
 for f in "$S"/apps/web/*; do
   if [ -f "$f" ]; then put "$f" "/var/www/mondev-site/$(basename "$f")"; fi
 done
+# Interface C : bibliotheques de mouvement (GSAP) et polices locales (IBM Plex).
+for sd in vendor polices; do
+  for f in "$S"/apps/web/$sd/*; do
+    if [ -f "$f" ]; then put "$f" "/var/www/mondev-site/$sd/$(basename "$f")"; fi
+  done
+done
 put "$S/ops/nginx/mondev.z12.agency" /etc/nginx/sites-enabled/mondev.z12.agency
 for f in "$S"/ops/mondev-*; do
   n=$(basename "$f")
