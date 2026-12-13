@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Bibliothèque de quartier</title></head>
+<body>
+<nav><a href="#/catalogue">Catalogue</a> <a href="#/ajout">Ajouter un livre</a></nav>
+<main id="vue"></main>
+<script>
+const vue = document.getElementById('vue');
+async function catalogue() {
+  const livres = await (await fetch('api/v1/livres')).json();
+  vue.innerHTML = '<h1>Catalogue</h1><ul id="liste"></ul>';
+  for (const l of livres) {
+    const li = document.createElement('li');
+    li.textContent = l.titre + ' — ' + l.auteur;
+    document.getElementById('liste').appendChild(li);
+  }
+}
+function ajout() {
+  vue.innerHTML = '<h1>Ajouter un livre</h1><form id="f"><label>Titre <input name="titre" required></label>' +
+    '<label>Auteur <input name="auteur" required></label><button type="submit">Ajouter</button></form><p id="etat"></p>';
+  document.getElementById('f').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    const r = await fetch('api/v1/livres', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) });
+    document.getElementById('etat').textContent = r.ok ? 'Livre ajouté.' : 'Erreur.';
+    if (r.ok) location.hash = '#/catalogue';
+  });
+}
+function route() { (location.hash === '#/ajout' ? ajout : catalogue)(); }
+window.addEventListener('hashchange', route);
+route();
+</script>
+</body>
+</html>

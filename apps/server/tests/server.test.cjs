@@ -270,3 +270,67 @@ test('conso: fichier sans marque estimation refusé', async () => {
 test('conso: écriture refusée (405)', async () => {
   assert.strictEqual((await call({ host: '127.0.0.1', port, method: 'POST', path: '/api/conso', headers: { 'Content-Type': 'application/json' } }, '{}')).status, 405);
 });
+
+// --- prototype vivant, bilan Full stack, relance en double ---
+const KEY = path.join(os.tmpdir(), 'mondev-proto-key-' + process.pid);
+process.env.MONDEV_PROTO_SECRET_FILE = KEY;
+process.env.MONDEV_PROTO_BASE = 'https://prototype.z12labs.cloud';
+const PIDF = 'p-20261213-013822-ab12';
+const PIDC = 'p-20261213-013823-cd34';
+const getU = (p) => call({ socketPath: sock, method: 'GET', path: p });
+test.after(() => { try { _fs.unlinkSync(KEY); } catch (e) {} });
+test('prototype: lien secret pour un projet Full stack, sur le socket seulement', async () => {
+  _fs.writeFileSync(TST, JSON.stringify({ projets: [
+    { id: PIDF, titre: 'Bibliothèque', etat: 'construit', mode_eff: 'fullstack' },
+    { id: PIDC, titre: 'Script', etat: 'construit', mode_eff: 'code' }] }));
+  _fs.rmSync(KEY, { force: true });
+  assert.strictEqual((await getU('/api/projects/' + PIDF + '/prototype')).status, 404);
+  _fs.writeFileSync(KEY, 'b'.repeat(64) + '\n');
+  const r = await getU('/api/projects/' + PIDF + '/prototype');
+  assert.strictEqual(r.status, 200);
+  const jeton = require('node:crypto').createHmac('sha256', 'b'.repeat(64)).update(PIDF).digest('hex').slice(0, 32);
+  assert.deepStrictEqual(JSON.parse(r.body), { url: 'https://prototype.z12labs.cloud/p/' + PIDF + '/' + jeton + '/' });
+  assert.strictEqual((await getU('/api/projects/' + PIDC + '/prototype')).status, 404);
+  assert.strictEqual((await getU('/api/projects/p-20261213-000000-ffff/prototype')).status, 404);
+  assert.strictEqual((await call({ host: '127.0.0.1', port, method: 'GET', path: '/api/projects/' + PIDF + '/prototype' })).status, 404);
+  assert.strictEqual((await postU('/api/projects/' + PIDF + '/prototype')).status, 405);
+});
+test('construction: seconde demande refusée (409) pendant une construction du même projet', async () => {
+  _fs.rmSync(TREQ, { force: true });
+  _fs.writeFileSync(TST, JSON.stringify({ projets: [
+    { id: PIDF, titre: 'Bibliothèque', etat: 'construction_en_cours', mode_eff: 'fullstack' },
+    { id: PIDC, titre: 'Script', etat: 'construction_echec', mode_eff: 'code', activite: { etape: 'verification' } }] }));
+  for (const [pid, action] of [[PIDF, 'build'], [PIDF, 'accept-build'], [PIDC, 'build'], [PIDC, 'accept-build']]) {
+    const r = await postU('/api/turns/' + pid + '/' + action);
+    assert.strictEqual(r.status, 409, pid + ' ' + action);
+    assert.deepStrictEqual(JSON.parse(r.body), { error: 'en_cours' });
+  }
+  assert.strictEqual(_fs.existsSync(TREQ), false);
+  _fs.writeFileSync(TST, JSON.stringify({ projets: [{ id: PIDF, titre: 'Bibliothèque', etat: 'construction_echec', mode_eff: 'fullstack' }] }));
+  assert.strictEqual((await postU('/api/turns/' + PIDF + '/build')).status, 202);
+  assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'build', id: PIDF });
+  _fs.rmSync(TREQ, { force: true });
+});
+test('bilan Full stack: contrôles du banc et motif court, zip inchangé', async () => {
+  const bilan = [
+    { controle: 'secrets', statut: 'pass', compteurs: { fichiers: 4, alertes: 0 } },
+    { controle: 'tests', statut: 'pass', compteurs: { tests: 3, pass: 3 } },
+    { controle: 'refs', statut: 'pass', compteurs: {} },
+    { controle: 'interface', statut: 'fail', compteurs: {}, motif: 'aucun formulaire\npour créer une donnée' + 'x'.repeat(300) },
+    { controle: 'smoke', statut: 'pass', compteurs: {}, motif: 'ignoré si réussi' },
+    { controle: 'inconnu', statut: 'pass', compteurs: {} }];
+  _fs.writeFileSync(TST, JSON.stringify({ projets: [
+    { id: PIDF, titre: 'Bibliothèque', etat: 'construction_echec', mode_eff: 'fullstack', bilan, preuves: '/x/report.json', message: 'm'.repeat(450) },
+    { id: PIDC, titre: 'Script', etat: 'construit', phase: 'complet', mode_eff: 'code', preuves: '/x/report.json',
+      bilan: [bilan[0], bilan[1], { controle: 'refs', statut: 'pass', compteurs: {} }] }] }));
+  const j = await getTurns();
+  const p = j.projets.find((x) => x.id === PIDF);
+  assert.deepStrictEqual(p.bilan.map((b) => b.controle), ['secrets', 'tests', 'refs', 'interface', 'smoke']);
+  const i = p.bilan.find((b) => b.controle === 'interface');
+  assert.ok(i.motif.startsWith('aucun formulaire pour créer une donnée'));
+  assert.ok(i.motif.length <= 160);
+  assert.strictEqual(p.bilan.find((b) => b.controle === 'smoke').motif, undefined);
+  assert.strictEqual(p.message.length, 400);
+  // Mode Code : un contrôle hors tests/frozen/secrets rend le zip indisponible, comme avant.
+  assert.strictEqual(j.projets.find((x) => x.id === PIDC).zip_disponible, false);
+});

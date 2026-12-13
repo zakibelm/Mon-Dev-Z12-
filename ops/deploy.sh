@@ -50,8 +50,32 @@ for f in package.json package-lock.json; do put "$S/ops/conso/$f" "/opt/mondev-c
 put "$S/ops/systemd/mondev-cloudcli.service" /etc/systemd/system/mondev-cloudcli.service
 put "$S/ops/cloudcli/cloudcli.env" /etc/mondev/cloudcli.env
 
+# Prototype vivant (prototype.z12labs.cloud) et navigateur du banc (preuve interface)
+put "$S/apps/prototype/server.cjs" /opt/mondev-prototype/server.cjs
+put "$S/apps/prototype/relais.cjs" /opt/mondev-prototype/relais.cjs
+put "$S/ops/systemd/mondev-prototype.service" /etc/systemd/system/mondev-prototype.service
+put "$S/ops/systemd/mondev-api.service.d/prototype.conf" /etc/systemd/system/mondev-api.service.d/prototype.conf
+BR=${MONDEV_BROWSER_DIR:-/opt/mondev-browser}
+for f in package.json package-lock.json; do put "$S/ops/browser/$f" "$BR/$f"; done
+if [ -f /etc/letsencrypt/live/prototype.z12labs.cloud/fullchain.pem ]; then
+  put "$S/ops/nginx/prototype.z12labs.cloud" /etc/nginx/sites-enabled/prototype.z12labs.cloud
+else
+  echo "ATTENTION : certificat prototype absent, site non installe" >&2
+fi
+
 if [ "$MODE" = --check ]; then echo "$N ecart(s)"; exit 0; fi
 if [ -n "$D" ]; then echo "$N fichier(s) installes sous $D (services non touches)"; exit 0; fi
+# Compte systeme du prototype et cle des liens secrets (jamais affichee).
+getent group mondev-proto >/dev/null || groupadd --system mondev-proto
+id -u mondev-proto >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin -g mondev-proto mondev-proto
+if [ ! -s /etc/mondev/prototype.key ]; then
+  install -d -m 755 /etc/mondev
+  (umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > /etc/mondev/prototype.key.tmp)
+  chown root:mondev-proto /etc/mondev/prototype.key.tmp
+  chmod 0640 /etc/mondev/prototype.key.tmp
+  mv /etc/mondev/prototype.key.tmp /etc/mondev/prototype.key
+  echo "Cle des prototypes creee : /etc/mondev/prototype.key"
+fi
 nginx -t
 systemctl reload nginx
 systemctl daemon-reload
@@ -61,6 +85,19 @@ if [ "$v" != "ccusage $(sed -n 's/.*"ccusage": "\(.*\)".*/\1/p' "$S/ops/conso/pa
   (cd /opt/mondev-conso && npm ci --ignore-scripts --no-audit --no-fund --omit=dev >/dev/null) || echo "ATTENTION : installation de ccusage impossible" >&2
 fi
 systemctl enable --now mondev-conso.timer >/dev/null 2>&1 || echo "ATTENTION : minuterie mondev-conso non activee" >&2
+# Navigateur du banc : playwright-core a la version figee + chromium-headless-shell.
+pw=$(sed -n 's/.*"playwright-core": "\(.*\)".*/\1/p' "$S/ops/browser/package.json")
+pv=$(sed -n 's/^  "version": "\(.*\)".*/\1/p' "$BR/node_modules/playwright-core/package.json" 2>/dev/null || true)
+if [ "$pv" != "$pw" ] || [ ! -d "$BR/browsers" ]; then
+  if (cd "$BR" && npm ci --ignore-scripts --no-audit --no-fund >/dev/null) &&
+     PLAYWRIGHT_BROWSERS_PATH="$BR/browsers" "$BR/node_modules/.bin/playwright-core" install --with-deps chromium-headless-shell >/dev/null; then
+    chmod -R a+rX "$BR"
+    echo "Navigateur du banc installe (playwright-core $pw)"
+  else
+    echo "ATTENTION : navigateur du banc non installe : la preuve interface restera en erreur" >&2
+  fi
+fi
+systemctl enable mondev-prototype >/dev/null 2>&1 && systemctl restart mondev-prototype || echo "ATTENTION : service mondev-prototype non demarre" >&2
 sleep 2
 systemctl is-active mondev-api
 c=$(curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/mondev-api/api.sock http://localhost/api/settings/roles)

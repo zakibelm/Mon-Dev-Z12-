@@ -24,7 +24,8 @@ TESTEUR_FLAG = '/etc/mondev/testeur-enabled'
 TESTEUR_MODES = ('code', 'fullstack')
 TESTEUR_MAX = 2
 TESTEUR_DELAI = 1000
-PROOF_NAMES = {'nonempty', 'html', 'refs', 'filler', 'secrets', 'tests', 'contract', 'api', 'smoke', 'frozen'}
+PROOF_NAMES = {'nonempty', 'html', 'refs', 'filler', 'secrets', 'tests', 'contract', 'api', 'smoke', 'frozen',
+               'interface'}
 FROZEN_ROOT = '/var/lib/mondev-tests-figes'
 GATE = os.environ.get('MONDEV_GATE', '/usr/local/bin/mondev-credit-gate')
 RUN = os.environ.get('MONDEV_CLAUDEX_RUN', '/home/orch-exec/bin/claudex-run')
@@ -191,9 +192,21 @@ def add_standard(p):
         champs = 'champs usuels pour cette demande'
     else:
         champs = None
-    lines = ['', '## Valeurs standard (completees automatiquement)', '',
-        '- Livrable : un seul fichier index.html (HTML, CSS et JavaScript simples, sans dependance externe ni appel reseau).']
-    if champs is not None:
+    full = p.get('mode_eff') == 'fullstack'
+    if full:
+        # Full stack : l'interface parle au vrai back-end ; pas de formulaire de demonstration.
+        lines = ['', '## Valeurs standard (completees automatiquement)', '',
+            '- Livrable : index.html (interface, sans dependance externe) servi par le serveur de serveur/, qui lit et ecrit les donnees par l API du contrat (chemins relatifs api/...), base SQLite.']
+    else:
+        lines = ['', '## Valeurs standard (completees automatiquement)', '',
+            '- Livrable : un seul fichier index.html (HTML, CSS et JavaScript simples, sans dependance externe ni appel reseau).']
+    if full:
+        lines += [
+            '- Champs : ' + (champs or 'ceux du contrat pour creer la donnee principale') + '.',
+            '- Validation : champs vides ou espaces seuls refuses, courriel au format valide, message d erreur en francais sous chaque champ ; le serveur valide aussi.',
+            '- Soumission : le formulaire envoie la donnee a l API du contrat (POST, PUT ou PATCH relatif api/...), affiche une confirmation claire ; la donnee est enregistree en base et reste visible apres rechargement.',
+            '- Accessibilite : html lang fr, libelle lie a chaque champ, erreurs annoncees (aria-live), focus clavier visible, contraste AA.']
+    elif champs is not None:
         lines += [
             '- Champs : ' + champs + '.',
             '- Validation : champs vides ou espaces seuls refuses, courriel au format valide, message d erreur en francais sous chaque champ.',
@@ -207,6 +220,21 @@ def add_standard(p):
         '- Affichage : lisible sur mobile (320 px) comme sur ordinateur.',
         '- Design : suit les precisions choisies ; l assistant front-end choisit la palette et la typographie.']
     append_plan(p, '## Valeurs standard', chr(10).join(lines) + chr(10))
+
+
+def add_fullstack(p, *, gel_permis=True):
+    """Full stack : ajoute au plan les regles de construction (SQLite, serveur, interface vivante)."""
+    if p.get('mode_eff') != 'fullstack' or not isinstance(p.get('id'), str) or not IDRE.match(p['id']):
+        return
+    if not gel_permis and frozen_file_for(p['id']) is not None:
+        return  # plan deja gele : ne pas le modifier
+    try:
+        cur = (Path(PROJ) / p['id'] / 'PLAN.md').read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return
+    if 'Regles de construction full stack' in cur:
+        return
+    append_plan(p, '## Regles full stack', '\n## Regles full stack (completees automatiquement)\n' + FULLSTACK_REGLES)
 
 
 def add_advice(p):
@@ -340,7 +368,10 @@ Cette section guide le constructeur ; ce n'est pas une exigence du produit.
 3. A la fin, relis l'ensemble des changements contre le plan et TACHES.md, et corrige ce qui est critique ou important.
 4. Progression (methode Autonomous Coding Agent) : apres chaque tache terminee, fais un commit Git, puis mets a jour PROGRESSION.md a la racine du depot. Sa premiere ligne est exactement `Progression : X/Y taches` ; ensuite, ce qui est fait, ce qui reste et la prochaine etape. A la fin d'une tache, aucun changement ne reste hors de Git.
 5. Au debut de chaque tour, si PROGRESSION.md existe deja : lis-le avec `git log --oneline -20` et TACHES.md, relance la verification de la derniere tache terminee, puis reprends a la premiere tache non terminee, sans refaire ce qui est fait.
+6. Avant de terminer le tour : coche dans TACHES.md chaque etape faite et mets PROGRESSION.md a jour (`Progression : X/Y taches`, X = taches terminees). L'Atelier signale un suivi non tenu dans le message de fin.
 '''
+SUIVI_TACHES = ("Avant de terminer : coche dans TACHES.md chaque etape faite et mets a jour PROGRESSION.md "
+                "(premiere ligne `Progression : X/Y taches`, X = taches terminees) ; un suivi non tenu est signale.")
 
 
 def do_plan(j, text, mode='auto'):
@@ -658,6 +689,15 @@ REGLE IMPERATIVE DE DIVERGENCE (verifiee automatiquement apres ton tour, echec s
 CONTRAT = """## Etape contrat (full stack)
 
 Tu es l'architecte du projet. Avant tout code, ecris d'abord SPEC.md a la racine du depot, au format de specification Spec Kit decrit plus bas, a partir de la Demande et du plan seulement. Puis ecris CONTRAT.md a la racine du depot avec ces sections : ## Endpoints (pour chacun : methode, chemin, but, authentification, corps de requete JSON avec types, reponse de succes JSON avec types, erreurs possibles avec code HTTP et corps), ## Modeles de donnees, ## Regles communes (format des dates, pagination, format des erreurs, CORS), ## Ecrans (quel ecran appelle quel endpoint). Dans ## Endpoints, chaque endpoint a un titre de niveau 3 au format exact ### \x60METHODE /chemin\x60 (exemple : ### \x60POST /api/v1/reservations\x60), relu par le banc de preuves ; les parametres de requete vont dans le texte, pas dans le titre. Dans ## Ecrans, precise que l'interface appelle ces endpoints avec des chemins relatifs sans barre initiale (api/v1/..., sante), car l'apercu est servi sous un sous-chemin. Ecris aussi contrat/exemples.json : une requete et une reponse d'exemple par endpoint, en JSON valide. N'ecris aucun code applicatif a cette etape. Dans CONTRAT.md, chaque endpoint cite les exigences FR-xxx de SPEC.md qu'il sert. Regle imperative pour la suite : le back-end ET l'interface respectent SPEC.md et ce contrat a la lettre ; toute divergence de contrat modifie d'abord CONTRAT.md. SPEC.md est la reference du testeur independant : apres cette etape, ne le modifie plus ; si le code ne peut pas la respecter, signale l'ecart au lieu de changer la specification.\n\n### Format de SPEC.md (Spec Kit)\n\nRecits utilisateur classes par priorite (P1 le plus important), chacun testable seul, avec scenarios d'acceptation Etant donne / Quand / Alors ; cas limites ; exigences fonctionnelles numerotees FR-001, FR-002... (une capacite precise et verifiable chacune) ; criteres de reussite mesurables SC-001, SC-002... ; hypotheses. Un point flou est marque [A CLARIFIER : question] dans l'exigence concernee, trois au maximum ; ne devine pas. Gabarit (bloc de code a recopier puis remplir, sans l'indentation) :\n\n""" + '\n'.join(('    ' + l) if l else '' for l in ['\x60\x60\x60markdown'] + spec_kit.GABARIT.splitlines() + ['\x60\x60\x60']) + '\n'
+# Regles imperatives de la construction Full stack : vraie base, vrai serveur, vraie interface.
+FULLSTACK_REGLES = """
+### Regles de construction full stack (pour l'etape de construction ; verifiees par le banc de preuves)
+
+- Donnees : persistance en SQLite avec le module integre de Node `node:sqlite` (`const { DatabaseSync } = require('node:sqlite')`), sans aucune dependance npm et sans stockage dans des fichiers JSON. Chemin de la base : `process.env.DATABASE_PATH`, sinon `serveur/donnees/app.db` (cree le dossier au demarrage). Au demarrage, cree les tables si elles n'existent pas (`CREATE TABLE IF NOT EXISTS`) puis, seulement si elles sont vides, insere des donnees de demonstration realistes (noms, valeurs et dates plausibles, en francais, jamais de texte de remplissage).
+- Serveur : le back-end est dans `serveur/` ; `serveur/package.json` a un script `start` de la forme `node <fichier>.js`. Le serveur ecoute sur `process.env.PORT` et `process.env.HOST` (par defaut 127.0.0.1) et sert aussi l'interface : `GET /` renvoie `index.html` de la racine du depot, et les fichiers de l'interface (CSS, JavaScript, images) sont servis par leur chemin, sans jamais sortir du depot.
+- Interface : `index.html` affiche au chargement les vraies donnees lues dans l'API (aucune donnee codee en dur a la place de l'API), propose une navigation entre au moins deux ecrans (routage par ancre `#/...`) et au moins un formulaire qui cree une donnee par l'API (POST, PUT ou PATCH sur un chemin relatif `api/...`) ; apres rechargement de la page, la donnee creee est toujours visible. Le banc ouvre l'interface dans un vrai navigateur et refuse une coquille vide.
+"""
+CONTRAT = CONTRAT + FULLSTACK_REGLES
 PROOF0 = 'python3 /usr/local/lib/mondev/spec_kit.py check SPEC.md && test -s CONTRAT.md && grep -q "## Endpoints" CONTRAT.md && grep -q "## Modeles" CONTRAT.md && python3 -m json.tool contrat/exemples.json > /dev/null'
 FRONT1 = FRONT1 + "\n\nSi CONTRAT.md existe a la racine du depot, l'interface n'appelle que les endpoints qu'il decrit (memes chemins, memes champs) ; rien d'invente. Si SPEC.md existe, l'interface couvre ses recits utilisateur, en commencant par la priorite P1, et ses exigences FR-xxx ; elle ne modifie pas SPEC.md.\n"
 FRONT2 = FRONT2 + """
@@ -974,7 +1014,7 @@ def atelier_proofs(project, pid, mode):
         extra = ['--frozen', frozen] if frozen else []
         run = as_orch('/usr/bin/python3', '-B', PROOF_BANK, project,
                       os.path.join(ART, pid + '-proofs'), mode, *extra,
-                      timeout=330 if frozen else 180)
+                      timeout=440 if frozen else 290)
         if run.returncode:
             return 'unavailable', None, []
         result = json.loads(run.stdout)
@@ -1161,6 +1201,34 @@ def taches_bilan(d):
     return phrase
 
 
+def suivi_taches(d):
+    """Phrase honnête quand le constructeur n'a pas tenu TACHES.md ou PROGRESSION.md (sinon '')."""
+    liste = []
+    try:
+        path = Path(d) / 'TACHES.md'
+        if not path.is_symlink() and path.is_file():
+            data = readsafe(path, 200001)
+            if data is not None and len(data) <= 200000:
+                liste = taches(data.decode('utf-8', errors='replace'))
+    except OSError:
+        liste = []
+    if liste:
+        finies = sum(1 for t in liste if t['etapes'] and t['faites'] == t['etapes'])
+        texte_taches, taches_ok = 'TACHES.md %d/%d' % (finies, len(liste)), finies == len(liste)
+    else:
+        texte_taches, taches_ok = 'TACHES.md absent ou sans tache', False
+    etat = progression(d)
+    if etat is None:
+        texte_prog, prog_ok = 'PROGRESSION.md absent', False
+    else:
+        texte_prog = 'PROGRESSION.md %d/%d' % etat
+        prog_ok = etat[0] == etat[1] and (not liste or etat[0] >= len(liste))
+    if taches_ok and prog_ok:
+        return ''
+    return (' Suivi des taches non tenu par le constructeur (%s, %s) : la reussite repose sur les preuves ci-dessus.'
+            % (texte_taches, texte_prog))
+
+
 def commit_build(d, name):
     if as_orch('git', '-C', d, 'add', '-A').returncode:
         return 'git add'
@@ -1309,8 +1377,22 @@ RETRYABLE_PROOFS = {'tests', 'frozen'}
 # vérifie aussi la page et le contrat : le constructeur reçoit ces échecs et corrige.
 RETRYABLE_BY_MODE = {
     'code': RETRYABLE_PROOFS,
-    'fullstack': RETRYABLE_PROOFS | {'nonempty', 'html', 'refs', 'filler', 'contract', 'api', 'smoke'},
+    'fullstack': RETRYABLE_PROOFS | {'nonempty', 'html', 'refs', 'filler', 'contract', 'api', 'smoke', 'interface'},
 }
+# Contrôles du banc Full stack affichés dans la carte, avec un motif court en cas d'échec.
+FULLSTACK_SUMMARY = ('nonempty', 'html', 'refs', 'filler', 'contract', 'api', 'smoke', 'interface')
+MOTIF_LIMIT = 160
+
+
+def proof_motif(reason):
+    """Motif d'échec d'un contrôle : une ligne, caractères de contrôle retirés, 160 caractères au plus."""
+    if not isinstance(reason, str):
+        return ''
+    text = re.sub(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]+', ' ', reason[:4096])
+    text = re.sub(r'\s+', ' ', text).strip()
+    if len(text) > MOTIF_LIMIT:
+        text = text[:MOTIF_LIMIT - 1].rstrip() + '…'
+    return text
 FEEDBACK_LIMIT = 2048
 FEEDBACK_CONTROLS = frozenset(PROOF_NAMES)
 TAP_COUNTS = ('tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo')
@@ -1365,17 +1447,25 @@ def proof_details(name, reason):
     return safe, titles[:8] if isinstance(titles, list) else []
 
 
-def proof_summary(pid, report):
+def proof_summary(pid, report, mode=None):
     result = []
     scopes = contract_ids_for(pid)
     seen = set()
+    allowed = ('tests', 'frozen', 'secrets') + (FULLSTACK_SUMMARY if mode == 'fullstack' else ())
     for entry in read_proof_checks(pid, report):
         if not isinstance(entry, dict):
             continue
         name, status = entry.get('name'), entry.get('status')
-        if name not in ('tests', 'frozen', 'secrets') or name in seen or status not in ('pass', 'warning', 'fail', 'error'):
+        if name not in allowed or name in seen or status not in ('pass', 'warning', 'fail', 'error'):
             continue
         seen.add(name)
+        if name in FULLSTACK_SUMMARY:
+            item = {'controle': name, 'statut': status, 'compteurs': {}}
+            motif = proof_motif(entry.get('reason')) if status in ('fail', 'error') else ''
+            if motif:
+                item['motif'] = motif
+            result.append(item)
+            continue
         counters, titles = proof_details(name, entry.get('reason'))
         item = {'controle': name, 'statut': status, 'compteurs': counters}
         if status in ('fail', 'error'):
@@ -1458,6 +1548,10 @@ def encode_feedback(payload):
     for record in reversed(payload['resultats']):
         while record.get('tests_en_echec') and len(encode().encode('utf-8')) > FEEDBACK_LIMIT:
             record['tests_en_echec'].pop()
+    while (len(encode().encode('utf-8')) > FEEDBACK_LIMIT and
+           any('motif' in record for record in payload['resultats'])):
+        last = max(i for i, record in enumerate(payload['resultats']) if 'motif' in record)
+        payload['resultats'].pop(last)
     text = encode()
     if len(text.encode('utf-8')) > FEEDBACK_LIMIT:
         return json.dumps({'controles_en_echec': payload['controles_en_echec'], 'tronque': True}) + '\n'
@@ -1535,6 +1629,11 @@ def feedback_text(pid, report, failed):
         if not isinstance(entry, dict):
             continue
         control = entry.get('name')
+        if control in FULLSTACK_SUMMARY and control in controls and entry.get('status') == 'fail':
+            motif = proof_motif(entry.get('reason'))
+            if motif:
+                payload['resultats'].append({'controle': control, 'motif': motif})
+            continue
         if control not in ('tests', 'frozen') or control not in controls or entry.get('status') != 'fail':
             continue
         counters, titles = proof_details(control, entry.get('reason'))
@@ -1548,6 +1647,7 @@ def feedback_text(pid, report, failed):
             if extra:
                 result.update(extra)
         payload['resultats'].append(result)
+    payload['suivi_des_taches'] = SUIVI_TACHES
     payload['si_aucun_changement'] = (
         'Ajouter une ligne MONDEV_RAISON_SANS_CHANGEMENT= suivie de '
         'contrat_deja_respecte, preuve_inexploitable ou verification_non_autorisee.')
@@ -1648,7 +1748,16 @@ def exhausted_budget(p):
              message=f'{cause} Budget de temps épuisé ({p.get("tours_construction", 0)} tour(s)).')
 
 
+BUILD_DUPLICATE_MOTIF = 'Demande de construction ignorée : la solution est déjà construite (demande en double).'
+
+
 def do_build(j, pid, stage=None):
+    p = find(j, pid)
+    if stage is None and p and p.get('etat') == 'construit' and p.get('phase') == 'complet':
+        # Une seconde demande « build » sur une solution déjà construite (double clic, relance en
+        # file) ne relance pas un tour complet : aucun appel au modèle, message inchangé.
+        p['dernier_refus'] = {'date': iso(), 'motif': BUILD_DUPLICATE_MOTIF}
+        return
     try:
         run_build_rounds(j, pid, stage)
     except BaseException:
@@ -1834,6 +1943,7 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
         notice += note_progression(d, 'Reprise depuis')
     if stage is None and feedback is None and not (p.get('mode_eff') == 'code' and accepted_reserves(p)):
         add_standard(p)
+        add_fullstack(p, gel_permis=False)
         add_advice(p)
     if feedback is not None:
         try:
@@ -1949,7 +2059,7 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
         start_activity(p, 'verification', parts, parts, tour)
         save(j)
         status, report, failed = atelier_proofs(d, pid, p.get('mode_eff') or 'code')
-        p['bilan'] = proof_summary(pid, report)
+        p['bilan'] = proof_summary(pid, report, p.get('mode_eff'))
         if report:
             p['preuves'] = report
         if status != 'passed':
@@ -1980,6 +2090,7 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
     if ok and stage is None:
         p['phase'] = 'complet'
         p['message'] += taches_bilan(d)
+        p['message'] += suivi_taches(d)
         p['message'] += p.pop('notice_testeur', '')
         if feedback is not None:
             p['message'] += f' Réussi après correction au tour {tour} sur 3.'
@@ -2178,6 +2289,7 @@ def do_review(j, pid):
     p = find(j, pid)
     if p and p.get('etat') in ('plan_pret', 'pause', 'revue_echec', 'revue_terminee'):
         add_standard(p)
+        add_fullstack(p)
     if not p or p.get('etat') == 'revue_en_cours':
         return
     if not os.path.exists(FLAG):

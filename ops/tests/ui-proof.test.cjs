@@ -1,0 +1,126 @@
+'use strict';
+// Preuve « interface vivante » : fonctions pures sans navigateur, puis le parcours complet
+// dans un vrai navigateur quand playwright-core et chromium sont installés (sinon : ignoré).
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn, spawnSync } = require('node:child_process');
+const U = require('../lib/ui-proof.cjs');
+
+test('marqueur unique et reconnaissable', () => {
+  assert.strictEqual(U.marqueur('abcdef12'), 'Essai-banc-abcdef');
+  const a = U.marqueur();
+  const b = U.marqueur();
+  assert.match(a, /^Essai-banc-[0-9a-f]{6}$/);
+  assert.notStrictEqual(a, b);
+});
+
+test('valeurs des champs selon leur type', () => {
+  const m = 'Essai-banc-abcdef';
+  const jour = new Date('2026-12-13T12:00:00Z');
+  assert.deepStrictEqual(U.valeurChamp({ tag: 'input', type: 'text' }, m), { action: 'remplir', valeur: m, marque: m });
+  assert.deepStrictEqual(U.valeurChamp({ tag: 'input', type: '' }, m), { action: 'remplir', valeur: m, marque: m });
+  assert.deepStrictEqual(U.valeurChamp({ tag: 'textarea' }, m), { action: 'remplir', valeur: m, marque: m });
+  assert.strictEqual(U.valeurChamp({ tag: 'input', type: 'text', maxlength: '5' }, m).valeur, 'Essai');
+  assert.strictEqual(U.valeurChamp({ tag: 'input', type: 'email' }, m).valeur, 'essai@exemple.ca');
+  assert.strictEqual(U.valeurChamp({ tag: 'input', type: 'number' }, m).valeur, '1');
+  assert.strictEqual(U.valeurChamp({ tag: 'input', type: 'number', min: '3' }, m).valeur, '3');
+  assert.strictEqual(U.valeurChamp({ tag: 'input', type: 'number', max: '0' }, m).valeur, '0');
+  assert.strictEqual(U.valeurChamp({ tag: 'input', type: 'date' }, m, jour).valeur, '2027-01-12');
+  assert.strictEqual(U.valeurChamp({ tag: 'input', type: 'date', min: '2027-03-01' }, m, jour).valeur, '2027-03-01');
+  assert.strictEqual(U.valeurChamp({ tag: 'input', type: 'date', max: '2026-12-20' }, m, jour).valeur, '2026-12-20');
+  assert.strictEqual(U.valeurChamp({ tag: 'input', type: 'time' }, m).valeur, '10:00');
+  assert.strictEqual(U.valeurChamp({ tag: 'input', type: 'time', min: '13:30' }, m).valeur, '13:30');
+  assert.deepStrictEqual(U.valeurChamp({ tag: 'select', options: [{ value: '' }, { value: 'b', disabled: true }, { value: 'c' }] }, m), { action: 'choisir', valeur: 'c' });
+  assert.deepStrictEqual(U.valeurChamp({ tag: 'select', options: [{ value: '' }] }, m), { action: 'ignorer' });
+  assert.deepStrictEqual(U.valeurChamp({ tag: 'input', type: 'checkbox', required: true }, m), { action: 'cocher' });
+  assert.deepStrictEqual(U.valeurChamp({ tag: 'input', type: 'checkbox' }, m), { action: 'ignorer' });
+  assert.deepStrictEqual(U.valeurChamp({ tag: 'input', type: 'radio', premierDuGroupe: true }, m), { action: 'cocher' });
+  for (const type of ['hidden', 'submit', 'file', 'button']) {
+    assert.deepStrictEqual(U.valeurChamp({ tag: 'input', type }, m), { action: 'ignorer' });
+  }
+});
+
+test('chaînes des données et JSON non vide', () => {
+  assert.deepStrictEqual(U.chainesDonnees([{ id: 1, titre: 'Kamouraska', a: 'ok', d: '2026-12-13T10:00:00Z' }]), ['Kamouraska']);
+  assert.ok(U.jsonNonVide([{}]));
+  assert.ok(U.jsonNonVide({ a: 1 }));
+  assert.ok(!U.jsonNonVide([]));
+  assert.ok(!U.jsonNonVide({}));
+  assert.ok(!U.jsonNonVide(null));
+});
+
+test('chemins api relatifs à la page seulement', () => {
+  const page = 'http://127.0.0.1:8092/';
+  assert.strictEqual(U.cheminApi('http://127.0.0.1:8092/api/v1/livres?x=1', page), 'api/v1/livres');
+  assert.strictEqual(U.cheminApi('http://127.0.0.1:8092/sante', page), null);
+  assert.strictEqual(U.cheminApi('http://autre.test/api/v1/livres', page), null);
+  assert.strictEqual(U.cheminApi('https://h/p/x/t/api/v1/a', 'https://h/p/x/t/#/catalogue'), 'api/v1/a');
+  assert.strictEqual(U.cheminApi('https://h/api/v1/a', 'https://h/p/x/t/'), null);
+});
+
+test('adresse invalide refusée sans navigateur', () => {
+  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'lib', 'ui-proof.cjs'), 'http://exemple.ca/'], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0);
+  assert.strictEqual(JSON.parse(r.stdout.trim()).status, 'error');
+});
+
+// Parcours complet : seulement si playwright-core et son chromium sont installés.
+function navigateur() {
+  const dossier = process.env.MONDEV_BROWSER_DIR || '/opt/mondev-browser';
+  const chemins = [path.join(dossier, 'node_modules')];
+  try {
+    const module = require.resolve('playwright-core', { paths: chemins });
+    const { chromium } = require(module);
+    if (!process.env.PLAYWRIGHT_BROWSERS_PATH && fs.existsSync(path.join(dossier, 'browsers'))) {
+      process.env.PLAYWRIGHT_BROWSERS_PATH = path.join(dossier, 'browsers');
+    }
+    const exe = chromium.executablePath();
+    return fs.existsSync(exe) ? path.dirname(path.dirname(module)) : null;
+  } catch {
+    return null;
+  }
+}
+const NODE_PATH = navigateur();
+const SAUT = NODE_PATH ? false : 'navigateur du banc absent (playwright-core + chromium) : parcours réel ignoré';
+
+function demarrer(projet, port) {
+  const env = { PATH: process.env.PATH, PORT: String(port), HOST: '127.0.0.1', DATABASE_PATH: path.join(projet, 'app-test.db') };
+  const enfant = spawn(process.execPath, ['src/index.js'], { cwd: path.join(projet, 'serveur'), env, stdio: 'ignore' });
+  return new Promise((resolve) => setTimeout(() => resolve(enfant), 800));
+}
+function prouver(port) {
+  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'lib', 'ui-proof.cjs'), 'http://127.0.0.1:' + port + '/'],
+    { encoding: 'utf8', timeout: 70000, env: { ...process.env, NODE_PATH } });
+  return JSON.parse(r.stdout.trim().split('\n').pop());
+}
+
+test('parcours réel : projet vivant accepté', { skip: SAUT }, async () => {
+  const projet = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-vivant-'));
+  fs.cpSync(path.join(__dirname, 'fixtures', 'fullstack-vivant'), projet, { recursive: true });
+  const enfant = await demarrer(projet, 18421);
+  try {
+    const r = prouver(18421);
+    assert.strictEqual(r.status, 'pass', r.reason);
+  } finally {
+    enfant.kill();
+    fs.rmSync(projet, { recursive: true, force: true });
+  }
+});
+
+test('parcours réel : coquille vide refusée', { skip: SAUT }, async () => {
+  const projet = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-coquille-'));
+  fs.cpSync(path.join(__dirname, 'fixtures', 'fullstack-vivant'), projet, { recursive: true });
+  fs.writeFileSync(path.join(projet, 'index.html'), '<!doctype html><html lang="fr"><head><title>Vide</title></head><body><h1>Bientôt</h1><script>fetch("api/v1/livres")</script></body></html>');
+  const enfant = await demarrer(projet, 18422);
+  try {
+    const r = prouver(18422);
+    assert.strictEqual(r.status, 'fail');
+    assert.match(r.reason, /affichees|navigation|formulaire/);
+  } finally {
+    enfant.kill();
+    fs.rmSync(projet, { recursive: true, force: true });
+  }
+});

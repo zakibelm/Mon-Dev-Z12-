@@ -1,0 +1,371 @@
+'use strict';
+// Preuve « interface vivante » (Full stack) : un vrai navigateur ouvre l'interface servie par
+// le back-end du projet et verifie qu'elle n'est pas une coquille vide :
+//  1. la page se charge sans erreur JavaScript non interceptee ;
+//  2. au moins une reponse d'un chemin relatif api/ en 2xx avec un JSON non vide ;
+//  3. une valeur texte de ces donnees apparait dans le texte visible ;
+//  4. la navigation interne mene a au moins 2 ecrans differents, sans quitter le site ;
+//  5. un formulaire cree une donnee (POST/PUT/PATCH api/ en 2xx), relue apres rechargement.
+// Sortie : une seule ligne JSON {status, reason, details} sur stdout.
+const crypto = require('node:crypto');
+
+const DELAI_TOTAL = 60000;
+const TYPES_TEXTE = new Set(['', 'text', 'search', 'email', 'tel', 'url', 'number', 'date',
+  'datetime-local', 'time', 'month', 'week', 'password']);
+
+function marqueur(aleatoire) {
+  const suffixe = typeof aleatoire === 'string' && /^[0-9a-f]{6,}$/.test(aleatoire)
+    ? aleatoire.slice(0, 6) : crypto.randomBytes(3).toString('hex');
+  return 'Essai-banc-' + suffixe;
+}
+
+function deuxChiffres(n) { return String(n).padStart(2, '0'); }
+function jourIso(d) {
+  return d.getUTCFullYear() + '-' + deuxChiffres(d.getUTCMonth() + 1) + '-' + deuxChiffres(d.getUTCDate());
+}
+
+// Date future (dans 30 jours) qui respecte min et max quand ils sont donnes.
+function dateFuture(min, max, maintenant) {
+  const base = maintenant instanceof Date ? maintenant : new Date();
+  let jour = jourIso(new Date(base.getTime() + 30 * 86400000));
+  if (/^\d{4}-\d{2}-\d{2}$/.test(min || '') && min > jour) jour = min;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(max || '') && max < jour) jour = max;
+  return jour;
+}
+
+function heure(min, max) {
+  let h = '10:00';
+  if (/^\d{2}:\d{2}/.test(min || '') && min.slice(0, 5) > h) h = min.slice(0, 5);
+  if (/^\d{2}:\d{2}/.test(max || '') && max.slice(0, 5) < h) h = max.slice(0, 5);
+  return h;
+}
+
+function nombre(min, max) {
+  const bas = Number.parseFloat(min);
+  const haut = Number.parseFloat(max);
+  let n = Number.isFinite(bas) ? bas : 1;
+  if (Number.isFinite(haut) && n > haut) n = haut;
+  return String(n);
+}
+
+// Valeur a saisir pour un champ decrit par {tag, type, min, max, maxlength, options, required}.
+// Renvoie {action: 'remplir'|'choisir'|'cocher'|'ignorer', valeur, marque}.
+function valeurChamp(champ, marque, maintenant) {
+  const tag = String(champ && champ.tag || '').toLowerCase();
+  const type = String(champ && champ.type || '').toLowerCase();
+  if (tag === 'select') {
+    const option = (champ.options || []).find((o) => o && !o.disabled && String(o.value).trim() !== '');
+    return option ? { action: 'choisir', valeur: String(option.value) } : { action: 'ignorer' };
+  }
+  if (tag === 'textarea') return texte(champ, marque);
+  if (type === 'checkbox') return champ.required ? { action: 'cocher' } : { action: 'ignorer' };
+  if (type === 'radio') return champ.premierDuGroupe ? { action: 'cocher' } : { action: 'ignorer' };
+  if (['hidden', 'submit', 'button', 'reset', 'file', 'image', 'range', 'color'].includes(type)) {
+    return { action: 'ignorer' };
+  }
+  if (type === 'email') return { action: 'remplir', valeur: 'essai@exemple.ca' };
+  if (type === 'number') return { action: 'remplir', valeur: nombre(champ.min, champ.max) };
+  if (type === 'date') return { action: 'remplir', valeur: dateFuture(champ.min, champ.max, maintenant) };
+  if (type === 'datetime-local') {
+    return { action: 'remplir', valeur: dateFuture((champ.min || '').slice(0, 10), (champ.max || '').slice(0, 10), maintenant) + 'T10:00' };
+  }
+  if (type === 'month') return { action: 'remplir', valeur: dateFuture('', '', maintenant).slice(0, 7) };
+  if (type === 'time') return { action: 'remplir', valeur: heure(champ.min, champ.max) };
+  if (type === 'tel') return { action: 'remplir', valeur: '5145550123' };
+  if (type === 'url') return { action: 'remplir', valeur: 'https://exemple.ca' };
+  if (type === 'password') return { action: 'remplir', valeur: 'Essai-banc-Mdp-2026' };
+  if (TYPES_TEXTE.has(type)) return texte(champ, marque);
+  return { action: 'ignorer' };
+}
+
+function texte(champ, marque) {
+  const limite = Number.parseInt(champ.maxlength, 10);
+  const valeur = Number.isInteger(limite) && limite > 0 && limite < marque.length ? marque.slice(0, limite) : marque;
+  return { action: 'remplir', valeur, marque: valeur };
+}
+
+// Chaines (3 a 200 caracteres) tirees d'un JSON de l'API, pour les chercher dans la page.
+function chainesDonnees(valeur, sortie, profondeur) {
+  const liste = sortie || [];
+  const niveau = profondeur || 0;
+  if (liste.length >= 200 || niveau > 6) return liste;
+  if (typeof valeur === 'string') {
+    const t = valeur.trim();
+    if (t.length >= 3 && t.length <= 200 && !/^\d{4}-\d{2}-\d{2}T/.test(t)) liste.push(t);
+  } else if (Array.isArray(valeur)) {
+    for (const v of valeur.slice(0, 50)) chainesDonnees(v, liste, niveau + 1);
+  } else if (valeur && typeof valeur === 'object') {
+    for (const v of Object.values(valeur).slice(0, 50)) chainesDonnees(v, liste, niveau + 1);
+  }
+  return liste;
+}
+
+function jsonNonVide(valeur) {
+  if (Array.isArray(valeur)) return valeur.length > 0;
+  return !!valeur && typeof valeur === 'object' && Object.keys(valeur).length > 0;
+}
+
+// Chemin relatif api/ : meme origine que la page et chemin sous le dossier de la page.
+function cheminApi(adresse, page) {
+  try {
+    const u = new URL(adresse);
+    const p = new URL(page);
+    if (u.origin !== p.origin) return null;
+    const dossier = p.pathname.replace(/[^/]*$/, '');
+    if (!u.pathname.startsWith(dossier)) return null;
+    const reste = u.pathname.slice(dossier.length);
+    return /^api(?:\/|$)/.test(reste) ? reste : null;
+  } catch {
+    return null;
+  }
+}
+
+function normaliser(t) { return String(t || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
+
+function resultat(status, reason, details) {
+  return JSON.stringify({ status, reason: String(reason).slice(0, 300), details: details || {} });
+}
+
+async function prouver(url, chromium) {
+  const details = { donnees: 0, ecrans: 0, ecriture: null, liens_inertes: 0 };
+  const origine = new URL(url).origin;
+  const erreurs = [];
+  const sorties = [];
+  const reponses = [];
+  let navigateur;
+  try {
+    try {
+      navigateur = await chromium.launch({ headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    } catch (e) {
+      return { status: 'error', reason: 'navigateur du banc indisponible (' + String(e && e.message || e).split('\n')[0].slice(0, 120) + ')', details };
+    }
+    const page = await navigateur.newPage();
+    page.setDefaultTimeout(5000);
+    page.on('pageerror', (e) => erreurs.push(String(e && e.message || e).split('\n')[0].slice(0, 160)));
+    page.on('dialog', (d) => d.accept().catch(() => {}));
+    page.on('popup', (p) => p.close().catch(() => {}));
+    await page.route('**/*', (route) => {
+      const cible = route.request().url();
+      let o = null;
+      try { o = new URL(cible).origin; } catch { o = null; }
+      if (o === origine || /^(data|blob):/.test(cible)) return route.continue();
+      // Le banc est hors ligne : une ressource externe est refusee (le controle refs la signale),
+      // une navigation de la page vers un autre site fait echouer la preuve.
+      if (route.request().isNavigationRequest() && route.request().frame() === page.mainFrame()) sorties.push(cible.slice(0, 80));
+      return route.abort();
+    });
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) {
+        try { if (new URL(frame.url()).origin !== origine && frame.url() !== 'about:blank') sorties.push(frame.url().slice(0, 80)); } catch { /* adresse illisible */ }
+      }
+    });
+    page.on('response', (r) => {
+      const chemin = cheminApi(r.url(), url);
+      if (!chemin) return;
+      const entree = { methode: r.request().method(), chemin, statut: r.status(), json: undefined };
+      reponses.push(entree);
+      entree.attente = r.json().then((j) => { entree.json = j; }, () => { entree.json = undefined; });
+    });
+    const calme = async () => {
+      await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
+      await Promise.all(reponses.map((r) => r.attente));
+    };
+    const texteVisible = () => page.evaluate(() => (document.body ? document.body.innerText : '')).catch(() => '');
+
+    // 1. Chargement
+    try {
+      await page.goto(url, { waitUntil: 'load', timeout: 15000 });
+    } catch (e) {
+      return { status: 'fail', reason: 'la page ne se charge pas', details };
+    }
+    await calme();
+    if (erreurs.length) return { status: 'fail', reason: 'erreur JavaScript au chargement : ' + erreurs[0], details };
+
+    // 2. Donnees de l'API
+    const utiles = reponses.filter((r) => r.statut >= 200 && r.statut < 300 && jsonNonVide(r.json));
+    details.donnees = utiles.length;
+    if (!utiles.length) {
+      return { status: 'fail', reason: 'aucune reponse api/ en 2xx avec des donnees JSON non vides au chargement', details };
+    }
+
+    // 3. Donnees affichees
+    const chaines = [];
+    for (const r of utiles) chainesDonnees(r.json, chaines);
+    const visible = normaliser(await texteVisible());
+    const affichee = chaines.find((c) => visible.includes(normaliser(c)));
+    if (!affichee) return { status: 'fail', reason: 'les donnees de l API ne sont pas affichees dans la page', details };
+
+    // 4. Navigation
+    const candidats = await page.evaluate(() => {
+      const vus = new Set();
+      const liste = [];
+      const visibleEl = (n) => !!(n.offsetWidth || n.offsetHeight || n.getClientRects().length);
+      for (const a of document.querySelectorAll('a[href]')) {
+        const h = a.getAttribute('href').trim();
+        const interne = (h.startsWith('#') && h.length > 1) || (/^[\w./-]+\.html(?:#.*)?$/.test(h) && !h.startsWith('/') && !h.includes('//'));
+        if (!interne || vus.has('a:' + h) || !visibleEl(a)) continue;
+        vus.add('a:' + h);
+        liste.push({ type: 'lien', href: h });
+      }
+      for (const b of document.querySelectorAll('nav button, header button, [role="tab"], [role="menuitem"], button[data-route], button[data-ecran], button[data-vue], button[data-page]')) {
+        const t = (b.innerText || b.textContent || '').trim().slice(0, 60);
+        if (!t || vus.has('b:' + t) || !visibleEl(b) || b.closest('form')) continue;
+        vus.add('b:' + t);
+        liste.push({ type: 'bouton', texte: t });
+      }
+      return liste.slice(0, 12);
+    });
+    const etat = async () => ({ texte: await texteVisible(), hash: await page.evaluate(() => location.hash).catch(() => ''), adresse: page.url() });
+    const ecrans = new Set();
+    const ecransVus = [];
+    let depart = await etat();
+    let essais = 0;
+    for (const c of candidats) {
+      if (essais >= 5) break;
+      if (c.type === 'lien' && c.href.startsWith('#') && c.href === depart.hash) continue;
+      const cible = c.type === 'lien'
+        ? page.locator('a[href="' + c.href.replace(/["\\]/g, '\\$&') + '"]').first()
+        : page.locator('nav button, header button, [role="tab"], [role="menuitem"], button[data-route], button[data-ecran], button[data-vue], button[data-page]').filter({ hasText: c.texte }).first();
+      if (!(await cible.count().catch(() => 0))) continue;
+      essais += 1;
+      try {
+        await cible.click({ timeout: 3000 });
+      } catch {
+        details.liens_inertes += 1;
+        continue;
+      }
+      await page.waitForTimeout(300);
+      await calme();
+      if (sorties.length) return { status: 'fail', reason: 'la navigation quitte le site (' + sorties[0] + ')', details };
+      if (erreurs.length) return { status: 'fail', reason: 'erreur JavaScript pendant la navigation : ' + erreurs[0], details };
+      const apres = await etat();
+      if (apres.texte === depart.texte && apres.hash === depart.hash && apres.adresse === depart.adresse) {
+        details.liens_inertes += 1;
+        continue;
+      }
+      const cle = apres.adresse + '|' + apres.hash + '|' + normaliser(apres.texte).slice(0, 2000);
+      if (!ecrans.has(cle)) { ecrans.add(cle); ecransVus.push(apres.adresse); }
+      depart = apres;
+    }
+    details.ecrans = ecrans.size;
+    if (ecrans.size < 2) {
+      return { status: 'fail', reason: 'navigation insuffisante : ' + ecrans.size + ' ecran(s) atteint(s) sur 2 attendus', details };
+    }
+
+    // 5. Ecriture puis relecture
+    const adresses = [url, ...ecransVus.filter((a, i, t) => t.indexOf(a) === i && a !== url)];
+    let formulaire = null;
+    for (const adresse of adresses) {
+      if (page.url() !== adresse) {
+        await page.goto(adresse, { waitUntil: 'load', timeout: 10000 }).catch(() => {});
+        await calme();
+      }
+      const n = await page.evaluate((types) => {
+        const visibleEl = (x) => !!(x.offsetWidth || x.offsetHeight || x.getClientRects().length);
+        const forms = Array.from(document.querySelectorAll('form'));
+        for (let i = 0; i < forms.length; i++) {
+          const ok = Array.from(forms[i].querySelectorAll('input, textarea')).some((x) =>
+            visibleEl(x) && (x.tagName === 'TEXTAREA' || types.includes((x.getAttribute('type') || '').toLowerCase())));
+          if (ok) return i;
+        }
+        return -1;
+      }, [...TYPES_TEXTE]);
+      if (n >= 0) { formulaire = { index: n, adresse }; break; }
+    }
+    if (!formulaire) return { status: 'fail', reason: 'aucun formulaire pour créer une donnée', details };
+    const champs = await page.evaluate((index) => {
+      const form = document.querySelectorAll('form')[index];
+      const visibleEl = (x) => !!(x.offsetWidth || x.offsetHeight || x.getClientRects().length);
+      const groupes = new Set();
+      return Array.from(form.querySelectorAll('input, textarea, select')).map((x, i) => {
+        x.setAttribute('data-banc-champ', String(i));
+        const type = (x.getAttribute('type') || '').toLowerCase();
+        let premier = false;
+        if (type === 'radio' && x.name && !groupes.has(x.name)) { groupes.add(x.name); premier = x.required || !!form.querySelector('input[type="radio"][name="' + CSS.escape(x.name) + '"][required]'); }
+        return {
+          i, tag: x.tagName.toLowerCase(), type, min: x.getAttribute('min') || '', max: x.getAttribute('max') || '',
+          maxlength: x.getAttribute('maxlength') || '', required: x.required, premierDuGroupe: premier,
+          utilisable: visibleEl(x) && !x.disabled && !x.readOnly,
+          options: x.tagName === 'SELECT' ? Array.from(x.options).map((o) => ({ value: o.value, disabled: o.disabled })) : [],
+        };
+      });
+    }, formulaire.index);
+    const marque = marqueur();
+    const marques = [];
+    for (const champ of champs) {
+      if (!champ.utilisable) continue;
+      const choix = valeurChamp(champ, marque);
+      const loc = page.locator('[data-banc-champ="' + champ.i + '"]').first();
+      try {
+        if (choix.action === 'remplir') await loc.fill(choix.valeur, { timeout: 2000 });
+        else if (choix.action === 'choisir') await loc.selectOption(choix.valeur, { timeout: 2000 });
+        else if (choix.action === 'cocher') await loc.check({ timeout: 2000 });
+      } catch { /* champ non modifiable : le serveur dira s'il manque */ }
+      if (choix.marque && choix.marque.length >= 8) marques.push(choix.marque);
+    }
+    if (!marques.length) return { status: 'fail', reason: 'le formulaire n a aucun champ texte pour une donnee reconnaissable', details };
+    const ecriture = page.waitForResponse((r) => ['POST', 'PUT', 'PATCH'].includes(r.request().method()) && !!cheminApi(r.url(), url), { timeout: 8000 }).catch(() => null);
+    await page.evaluate((index) => {
+      const form = document.querySelectorAll('form')[index];
+      const bouton = form.querySelector('button[type="submit"], input[type="submit"], button:not([type])');
+      if (bouton) bouton.click(); else if (form.requestSubmit) form.requestSubmit(); else form.submit();
+    }, formulaire.index);
+    const reponse = await ecriture;
+    if (!reponse) return { status: 'fail', reason: 'l envoi du formulaire n appelle aucune API relative (POST/PUT/PATCH api/)', details };
+    const chemin = reponse.request().method() + ' ' + cheminApi(reponse.url(), url);
+    details.ecriture = chemin + ' ' + reponse.status();
+    if (reponse.status() < 200 || reponse.status() >= 300) {
+      return { status: 'fail', reason: 'ecriture refusee par l API : ' + details.ecriture, details };
+    }
+    await page.waitForTimeout(300);
+    await calme();
+    const avant = reponses.length;
+    await page.reload({ waitUntil: 'load', timeout: 10000 }).catch(() => {});
+    await calme();
+    const apresTexte = normaliser(await texteVisible());
+    const relue = marques.some((m) => apresTexte.includes(normaliser(m))) ||
+      reponses.slice(avant).some((r) => r.methode === 'GET' && r.json !== undefined && marques.some((m) => JSON.stringify(r.json).includes(m)));
+    if (!relue) return { status: 'fail', reason: 'la donnee creee (' + details.ecriture + ') n est pas relue apres rechargement', details };
+    if (erreurs.length) return { status: 'fail', reason: 'erreur JavaScript : ' + erreurs[0], details };
+    return {
+      status: 'pass',
+      reason: 'donnees api=' + details.donnees + '; ecrans=' + details.ecrans + '; ecriture ' + details.ecriture + ' relue apres rechargement',
+      details,
+    };
+  } finally {
+    if (navigateur) await navigateur.close().catch(() => {});
+  }
+}
+
+async function principal(argv) {
+  const url = argv[2];
+  if (!url || !/^http:\/\/127\.0\.0\.1:\d+\//.test(url)) {
+    process.stdout.write(resultat('error', 'adresse de preuve invalide') + '\n');
+    return;
+  }
+  let chromium;
+  try {
+    ({ chromium } = require('playwright-core'));
+  } catch {
+    process.stdout.write(resultat('error', 'navigateur du banc absent (installer /opt/mondev-browser)') + '\n');
+    return;
+  }
+  const minuterie = setTimeout(() => {
+    process.stdout.write(resultat('fail', 'delai depasse (60 s)') + '\n');
+    process.exit(0);
+  }, DELAI_TOTAL);
+  let r;
+  try {
+    r = await prouver(url, chromium);
+  } catch (e) {
+    r = { status: 'fail', reason: 'interface inexploitable (' + String(e && e.message || e).split('\n')[0].slice(0, 120) + ')', details: {} };
+  }
+  clearTimeout(minuterie);
+  process.stdout.write(resultat(r.status, r.reason, r.details) + '\n');
+}
+
+if (require.main === module) {
+  principal(process.argv).then(() => process.exit(0), () => process.exit(0));
+}
+
+module.exports = { marqueur, valeurChamp, dateFuture, chainesDonnees, jsonNonVide, cheminApi, normaliser };

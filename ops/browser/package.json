@@ -1,0 +1,8 @@
+{
+  "name": "mondev-browser",
+  "private": true,
+  "description": "Navigateur du banc de preuves Mon Dev Z12 (preuve interface vivante, Full stack)",
+  "dependencies": {
+    "playwright-core": "1.66.0"
+  }
+}
