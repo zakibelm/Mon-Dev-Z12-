@@ -178,6 +178,41 @@ async function envoyer(page, index) {
   }, index);
 }
 
+const SELECTEUR_BOUTONS = 'nav button, header button, [role="tab"], [role="menuitem"], button[data-route], button[data-ecran], button[data-vue], button[data-page]';
+
+function localiser(page, c) {
+  return c.type === 'lien'
+    ? page.locator('a[href="' + c.href.replace(/["\\]/g, '\\$&') + '"]').first()
+    : page.locator(SELECTEUR_BOUTONS).filter({ hasText: c.texte }).first();
+}
+
+// Premier formulaire avec un champ texte visible, ou -1.
+function indexFormulaire(page) {
+  return page.evaluate((types) => {
+    const visibleEl = (x) => !!(x.offsetWidth || x.offsetHeight || x.getClientRects().length);
+    const forms = Array.from(document.querySelectorAll('form'));
+    for (let i = 0; i < forms.length; i++) {
+      if (Array.from(forms[i].querySelectorAll('input, textarea')).some((x) =>
+        visibleEl(x) && (x.tagName === 'TEXTAREA' || types.includes((x.getAttribute('type') || '').toLowerCase())))) return i;
+    }
+    return -1;
+  }, [...TYPES_TEXTE]).catch(() => -1);
+}
+
+// Rejoint un ecran comme un visiteur : chargement complet de l accueil, puis clic sur le lien ou le
+// bouton qui y menait. Sans clic connu, l adresse de l ecran est chargee directement.
+async function atteindre(page, ecran, accueil, attendre) {
+  await page.goto('about:blank').catch(() => {});
+  await page.goto(ecran.candidat ? accueil : ecran.adresse, { waitUntil: 'load', timeout: 10000 }).catch(() => {});
+  await attendre();
+  if (!ecran.candidat) return;
+  const cible = localiser(page, ecran.candidat);
+  if (!(await cible.count().catch(() => 0))) return;
+  await cible.click({ timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  await attendre();
+}
+
 async function prouver(url, chromium) {
   const details = { donnees: 0, ecrans: 0, ecriture: null, liens_inertes: 0 };
   const origine = new URL(url).origin;
@@ -275,9 +310,7 @@ async function prouver(url, chromium) {
     for (const c of candidats) {
       if (essais >= 5) break;
       if (c.type === 'lien' && c.href.startsWith('#') && c.href === depart.hash) continue;
-      const cible = c.type === 'lien'
-        ? page.locator('a[href="' + c.href.replace(/["\\]/g, '\\$&') + '"]').first()
-        : page.locator('nav button, header button, [role="tab"], [role="menuitem"], button[data-route], button[data-ecran], button[data-vue], button[data-page]').filter({ hasText: c.texte }).first();
+      const cible = localiser(page, c);
       if (!(await cible.count().catch(() => 0))) continue;
       essais += 1;
       try {
@@ -296,7 +329,7 @@ async function prouver(url, chromium) {
         continue;
       }
       const cle = apres.adresse + '|' + apres.hash + '|' + normaliser(apres.texte).slice(0, 2000);
-      if (!ecrans.has(cle)) { ecrans.add(cle); ecransVus.push(apres.adresse); }
+      if (!ecrans.has(cle)) { ecrans.add(cle); ecransVus.push({ adresse: apres.adresse, candidat: c }); }
       depart = apres;
     }
     details.ecrans = ecrans.size;
@@ -305,24 +338,14 @@ async function prouver(url, chromium) {
     }
 
     // 5. Ecriture puis relecture
-    const adresses = [url, ...ecransVus.filter((a, i, t) => t.indexOf(a) === i && a !== url)];
+    // Chaque ecran est rejoint comme un visiteur : depuis l accueil, par le lien ou le bouton qui y mene
+    // (un routeur par #/... ou par boutons ne se rejoint pas toujours par une simple adresse).
+    const ecransForm = [{ adresse: url, candidat: null }, ...ecransVus];
     let formulaire = null;
-    for (const adresse of adresses) {
-      if (page.url() !== adresse) {
-        await page.goto(adresse, { waitUntil: 'load', timeout: 10000 }).catch(() => {});
-        await calme();
-      }
-      const n = await page.evaluate((types) => {
-        const visibleEl = (x) => !!(x.offsetWidth || x.offsetHeight || x.getClientRects().length);
-        const forms = Array.from(document.querySelectorAll('form'));
-        for (let i = 0; i < forms.length; i++) {
-          const ok = Array.from(forms[i].querySelectorAll('input, textarea')).some((x) =>
-            visibleEl(x) && (x.tagName === 'TEXTAREA' || types.includes((x.getAttribute('type') || '').toLowerCase())));
-          if (ok) return i;
-        }
-        return -1;
-      }, [...TYPES_TEXTE]);
-      if (n >= 0) { formulaire = { index: n, adresse }; break; }
+    for (const ecran of ecransForm) {
+      await atteindre(page, ecran, url, calme);
+      const n = await indexFormulaire(page);
+      if (n >= 0) { formulaire = { index: n, ecran }; break; }
     }
     if (!formulaire) return { status: 'fail', reason: 'aucun formulaire pour créer une donnée', details };
     const marque = marqueur();
@@ -351,9 +374,18 @@ async function prouver(url, chromium) {
     const avant = reponses.length;
     await page.reload({ waitUntil: 'load', timeout: 10000 }).catch(() => {});
     await calme();
-    const apresTexte = normaliser(await texteVisible());
-    const relue = marques.some((m) => apresTexte.includes(normaliser(m))) ||
-      reponses.slice(avant).some((r) => r.methode === 'GET' && r.json !== undefined && marques.some((m) => JSON.stringify(r.json).includes(m)));
+    // Relue apres rechargement : sur l ecran courant, sinon sur l un des ecrans du site (une liste
+    // vit souvent sur un autre ecran que le formulaire).
+    const relueIci = async () => {
+      const t = normaliser(await texteVisible());
+      return marques.some((m) => t.includes(normaliser(m))) ||
+        reponses.slice(avant).some((r) => r.methode === 'GET' && r.json !== undefined && marques.some((m) => JSON.stringify(r.json).includes(m)));
+    };
+    let relue = await relueIci();
+    for (const ecran of relue ? [] : ecransForm) {
+      await atteindre(page, ecran, url, calme);
+      if (await relueIci()) { relue = true; break; }
+    }
     if (!relue) return { status: 'fail', reason: 'la donnee creee (' + details.ecriture + ') n est pas relue apres rechargement', details };
     if (erreurs.length) return { status: 'fail', reason: 'erreur JavaScript : ' + erreurs[0], details };
 
@@ -370,19 +402,12 @@ async function prouver(url, chromium) {
         if (cheminApi(cible, url)) return route.abort('connectionrefused');
         return o === origine ? route.continue() : route.abort();
       });
-      await coupee.goto(formulaire.adresse, { waitUntil: 'load', timeout: 10000 }).catch(() => {});
-      await coupee.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
-      await coupee.waitForTimeout(500);
+      await atteindre(coupee, formulaire.ecran, url, async () => {
+        await coupee.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
+        await coupee.waitForTimeout(500);
+      });
       const texteCoupe = async () => coupee.evaluate(() => (document.body ? document.body.innerText : '')).catch(() => '');
-      const index = await coupee.evaluate((types) => {
-        const visibleEl = (x) => !!(x.offsetWidth || x.offsetHeight || x.getClientRects().length);
-        const forms = Array.from(document.querySelectorAll('form'));
-        for (let i = 0; i < forms.length; i++) {
-          if (Array.from(forms[i].querySelectorAll('input, textarea')).some((x) =>
-            visibleEl(x) && (x.tagName === 'TEXTAREA' || types.includes((x.getAttribute('type') || '').toLowerCase())))) return i;
-        }
-        return -1;
-      }, [...TYPES_TEXTE]);
+      const index = await indexFormulaire(coupee);
       let faux = false;
       if (index >= 0) {
         const marque2 = marqueur();

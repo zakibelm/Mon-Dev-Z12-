@@ -77,8 +77,13 @@ function navigateur() {
     if (!process.env.PLAYWRIGHT_BROWSERS_PATH && fs.existsSync(path.join(dossier, 'browsers'))) {
       process.env.PLAYWRIGHT_BROWSERS_PATH = path.join(dossier, 'browsers');
     }
+    // Le banc installe chromium-headless-shell : executablePath() designe le chromium complet,
+    // absent ; on cherche donc un chromium (complet ou headless shell) dans le dossier des navigateurs.
     const exe = chromium.executablePath();
-    return fs.existsSync(exe) ? path.dirname(path.dirname(module)) : null;
+    const dossierNav = process.env.PLAYWRIGHT_BROWSERS_PATH;
+    const present = fs.existsSync(exe) ||
+      (!!dossierNav && fs.existsSync(dossierNav) && fs.readdirSync(dossierNav).some((n) => /^chromium/.test(n)));
+    return present ? path.dirname(path.dirname(module)) : null;
   } catch {
     return null;
   }
@@ -119,6 +124,46 @@ test('parcours réel : coquille vide refusée', { skip: SAUT }, async () => {
     const r = prouver(18422);
     assert.strictEqual(r.status, 'fail');
     assert.match(r.reason, /affichees|navigation|formulaire/);
+  } finally {
+    enfant.kill();
+    fs.rmSync(projet, { recursive: true, force: true });
+  }
+});
+
+function varianteTemoin(prefixe, transformer) {
+  const projet = fs.mkdtempSync(path.join(os.tmpdir(), prefixe));
+  fs.cpSync(path.join(__dirname, 'fixtures', 'fullstack-vivant'), projet, { recursive: true });
+  const fichier = path.join(projet, 'index.html');
+  const avant = fs.readFileSync(fichier, 'utf8');
+  const apres = transformer(avant);
+  assert.notStrictEqual(apres, avant, 'variante du projet temoin non appliquee');
+  fs.writeFileSync(fichier, apres);
+  return projet;
+}
+
+test('parcours réel : formulaire qui reste sur son écran accepté (relu sur la liste)', { skip: SAUT }, async () => {
+  const projet = varianteTemoin('ui-surplace-', (h) => h.replace("location.hash = '#/catalogue';", "document.getElementById('etat').textContent = 'Livre ajouté.';"));
+  const enfant = await demarrer(projet, 18423);
+  try {
+    const r = prouver(18423);
+    assert.strictEqual(r.status, 'pass', r.reason);
+  } finally {
+    enfant.kill();
+    fs.rmSync(projet, { recursive: true, force: true });
+  }
+});
+
+test('parcours réel : faux magasin dans le navigateur refusé', { skip: SAUT }, async () => {
+  const projet = varianteTemoin('ui-faux-', (h) => h
+    .replace("vue.innerHTML = '<h1>Catalogue</h1>';\n    return erreur('Le serveur ne répond pas, réessayez.');",
+      "livres = JSON.parse(localStorage.getItem('livres') || '[]');")
+    .replace("if (!r || !r.ok) { document.getElementById('etat')",
+      "if (!r || !r.ok) { const l = JSON.parse(localStorage.getItem('livres') || '[]'); l.push(d); localStorage.setItem('livres', JSON.stringify(l)); e.target.reset(); location.hash = '#/catalogue'; return; } if (false) { document.getElementById('etat')"));
+  const enfant = await demarrer(projet, 18424);
+  try {
+    const r = prouver(18424);
+    assert.strictEqual(r.status, 'fail');
+    assert.match(r.reason, /faux magasin/);
   } finally {
     enfant.kill();
     fs.rmSync(projet, { recursive: true, force: true });
