@@ -137,13 +137,22 @@ const FAILURE_ACTIONS = {
   preuves_projet_echec: 'Consulter les contrôles en échec et corriger le projet.',
 };
 
+// Contrôles du banc Full stack (page, contrat, API, démarrage, interface vivante).
+const BILAN_FULLSTACK = ['nonempty','html','refs','filler','contract','api','smoke','interface'];
+const BILAN_CONTROLES = ['tests','frozen','secrets', ...BILAN_FULLSTACK];
+function projectionMotif(m) {
+  if (typeof m !== 'string') return null;
+  const t = m.slice(0, 1000).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!t) return null;
+  return t.length > 160 ? t.slice(0, 159).trimEnd() + '…' : t;
+}
 function projectionBilan(entries) {
   if (!Array.isArray(entries)) return null;
   const result = [];
   const seen = new Set();
   const fields = ['tests','pass','fail','cancelled','skipped','todo','fichiers','alertes'];
-  for (const b of entries.slice(0, 12)) {
-    if (!b || typeof b !== 'object' || Array.isArray(b) || !['tests','frozen','secrets'].includes(b.controle) ||
+  for (const b of entries.slice(0, 16)) {
+    if (!b || typeof b !== 'object' || Array.isArray(b) || !BILAN_CONTROLES.includes(b.controle) ||
         seen.has(b.controle) || !['pass','warning','fail','error'].includes(b.statut) ||
         !b.compteurs || typeof b.compteurs !== 'object' || Array.isArray(b.compteurs)) continue;
     const compteurs = {};
@@ -156,6 +165,8 @@ function projectionBilan(entries) {
       item.references = [...new Set(b.references.slice(0, 16).filter((r) =>
         typeof r === 'string' && r.length <= 40 && /^[A-Z]+-[0-9]{2,3}$/.test(r)))].slice(0, 8);
     }
+    const motif = ['fail','error'].includes(b.statut) && BILAN_FULLSTACK.includes(b.controle) ? projectionMotif(b.motif) : null;
+    if (motif) item.motif = motif;
     seen.add(b.controle);
     result.push(item);
   }
@@ -472,7 +483,7 @@ function readTurns() {
     for (const o of j.projets.slice(-30)) {
       if (!o || typeof o.id !== 'string' || !PID.test(o.id) || !TETAT.includes(o.etat)) continue;
       const s = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
-      out.projets.push({ id: o.id, titre: s(o.titre, 60) || 'Projet', etat: o.etat, creee: s(o.creee, 20), message: s(o.message, 200) || '', statut: s(o.statut, 30), phase: s(o.phase, 20), variante: s(o.variante, 2), direction: (Number.isInteger(o.direction) ? o.direction : 0), mode: s(o.mode, 12), modeEff: s(o.mode_eff, 12), contrat: !!o.contrat, questions: cleanQ(o.questions), verdict: s(o.verdict, 20), approval: typeof o.approval === 'string' && o.approval.length > 0, tours_correction: Number.isInteger(o.tours_correction) ? o.tours_correction : 0, reprise: o.reprise === true, reserves_acceptees: Array.isArray(o.reserves_acceptees) ? o.reserves_acceptees.filter((x) => typeof x === 'string').slice(0, 10).map((x) => x.slice(0, 40)) : [], resume: s(o.resume, 600), remarques: Array.isArray(o.remarques) ? o.remarques.slice(0, 10).map((x) => ({ id: s(x && x.id, 40), gravite: s(x && x.gravite, 20), constat: s(x && x.constat, 400), correctif: s(x && x.correctif, 400) })) : [] });
+      out.projets.push({ id: o.id, titre: s(o.titre, 60) || 'Projet', etat: o.etat, creee: s(o.creee, 20), message: s(o.message, 400) || '', statut: s(o.statut, 30), phase: s(o.phase, 20), variante: s(o.variante, 2), direction: (Number.isInteger(o.direction) ? o.direction : 0), mode: s(o.mode, 12), modeEff: s(o.mode_eff, 12), contrat: !!o.contrat, questions: cleanQ(o.questions), verdict: s(o.verdict, 20), approval: typeof o.approval === 'string' && o.approval.length > 0, tours_correction: Number.isInteger(o.tours_correction) ? o.tours_correction : 0, reprise: o.reprise === true, reserves_acceptees: Array.isArray(o.reserves_acceptees) ? o.reserves_acceptees.filter((x) => typeof x === 'string').slice(0, 10).map((x) => x.slice(0, 40)) : [], resume: s(o.resume, 600), remarques: Array.isArray(o.remarques) ? o.remarques.slice(0, 10).map((x) => ({ id: s(x && x.id, 40), gravite: s(x && x.gravite, 20), constat: s(x && x.constat, 400), correctif: s(x && x.correctif, 400) })) : [] });
       const projected = out.projets[out.projets.length - 1];
       projected.zip_disponible = queueReadable && zipEligible(o, queued);
       const activite = projectionActivite(o.activite);
@@ -493,6 +504,32 @@ function readTurns() {
     }
   } catch (e) { /* aucun projet */ }
   return out;
+}
+function readTurnsRaw() {
+  try {
+    const j = JSON.parse(fs.readFileSync(process.env.MONDEV_TURNS || '/var/lib/mondev-turns/turns.json', 'utf8'));
+    return j && Array.isArray(j.projets) ? j.projets : [];
+  } catch (e) { return []; }
+}
+function projetBrut(pid) {
+  const found = readTurnsRaw().filter((p) => p && typeof p === 'object' && p.id === pid);
+  return found.length === 1 ? found[0] : null;
+}
+// Une construction déjà en cours pour ce projet : une seconde demande est refusée (409).
+function projetEnCours(pid) {
+  const p = projetBrut(pid);
+  return !!p && (p.activite != null || (typeof p.etat === 'string' && /_en_cours$/.test(p.etat)));
+}
+// Lien secret du prototype vivant : jeton = 32 premiers hex de HMAC-SHA256(clé, pid).
+function prototypeUrl(pid) {
+  const p = projetBrut(pid);
+  if (!p || p.mode_eff !== 'fullstack') return null;
+  let secret;
+  try { secret = fs.readFileSync(process.env.MONDEV_PROTO_SECRET_FILE || '/etc/mondev/prototype.key', 'utf8').trim(); } catch (e) { return null; }
+  if (!secret) return null;
+  const token = require('node:crypto').createHmac('sha256', secret).update(pid).digest('hex').slice(0, 32);
+  const base = (process.env.MONDEV_PROTO_BASE || 'https://prototype.z12labs.cloud').replace(/\/+$/, '');
+  return base + '/p/' + pid + '/' + token + '/';
 }
 function writeTurnReq(obj) {
   const f = process.env.MONDEV_TURN_REQ || '/var/lib/mondev/turn-request.json';
@@ -581,6 +618,14 @@ function handler(allowWrite) {
         return send(res, 200, { path: q, content: _fs.readFileSync(rp, 'utf8') });
       } catch (e) { return send(res, 404, { error: 'introuvable' }); }
     }
+    const proto = /^\/api\/projects\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/prototype$/.exec(req.url);
+    if (proto) {
+      if (req.method !== 'GET') return send(res, 405, { error: 'method' });
+      // Lien secret : servi seulement sur le socket (derrière l'authentification nginx).
+      if (!allowWrite) return send(res, 404, { error: 'introuvable' });
+      const url = prototypeUrl(proto[1]);
+      return url ? send(res, 200, { url }) : send(res, 404, { error: 'introuvable' });
+    }
     if (req.url === '/api/turns') return req.method === 'GET' ? send(res, 200, readTurns()) : send(res, 405, { error: 'method' });
     if (req.url === '/api/turns/plan') {
       if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
@@ -661,12 +706,14 @@ const tm = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/review$/.exec(req.url);
     const tb = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/build$/.exec(req.url);
     if (tb) {
       if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
+      if (projetEnCours(tb[1])) return send(res, 409, { error: 'en_cours' });
       if (!writeTurnReq({ action: 'build', id: tb[1] })) return send(res, 409, { error: 'busy' });
       return send(res, 202, { ok: true });
     }
     const tab = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/accept-build$/.exec(req.url);
     if (tab) {
       if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
+      if (projetEnCours(tab[1])) return send(res, 409, { error: 'en_cours' });
       if (!fs.existsSync('/etc/mondev/turns-enabled')) return send(res, 403, { error: 'turns_disabled' });
       if (!writeTurnReq({ action: 'accept_build', id: tab[1] })) return send(res, 409, { error: 'busy' });
       return send(res, 202, { ok: true });

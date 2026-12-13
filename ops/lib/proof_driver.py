@@ -18,11 +18,15 @@ CHECKS = {
     'front': ('nonempty', 'html', 'refs', 'filler', 'secrets'),
     'code': ('tests', 'secrets'),
     'fullstack': ('nonempty', 'html', 'refs', 'filler', 'secrets',
-                  'tests', 'contract', 'api', 'smoke'),
+                  'tests', 'contract', 'api', 'smoke', 'interface'),
 }
 LIMIT = {'nonempty': 5, 'html': 10, 'refs': 10, 'filler': 5, 'secrets': 15,
-         'tests': 45, 'contract': 10, 'api': 10, 'smoke': 45, 'frozen': 150}
+         'tests': 45, 'contract': 10, 'api': 10, 'smoke': 45, 'frozen': 150,
+         'interface': 100}
 BANK = Path(__file__).resolve().parent
+# Navigateur du banc (playwright-core + chromium-headless-shell), monte en lecture seule
+# pour la preuve « interface » seulement.
+BROWSER_DIR = Path(os.environ.get('MONDEV_BROWSER_DIR', '/opt/mondev-browser'))
 BWRAP = ('/usr/bin/bwrap', '--unshare-all', '--uid', '65534', '--gid', '65534',
          '--die-with-parent', '--new-session', '--clearenv',
          '--setenv', 'PATH', '/usr/bin:/bin', '--setenv', 'HOME', '/tmp',
@@ -35,6 +39,10 @@ def run_check(project, name, frozen=None):
     cmd = (*BWRAP, '--ro-bind', str(BANK / 'etc'), '/etc',
            '--ro-bind', str(BANK), '/proof',
            '--ro-bind', str(project), '/proof/project', '--chdir', '/proof/project')
+    if name == 'interface' and BROWSER_DIR.is_dir() and not BROWSER_DIR.is_symlink():
+        cmd += ('--ro-bind', str(BROWSER_DIR), str(BROWSER_DIR),
+                '--setenv', 'MONDEV_BROWSER_DIR', str(BROWSER_DIR),
+                '--setenv', 'PLAYWRIGHT_BROWSERS_PATH', str(BROWSER_DIR / 'browsers'))
     if name == 'frozen':
         cmd += ('--ro-bind', str(frozen), '/tmp/frozen/conformite.test.js',
                 '/usr/bin/prlimit', '--as=2147483648', '--nproc=256',

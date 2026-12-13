@@ -107,7 +107,28 @@ function post() {
     function openProject(id) { cur.pid = id; newMode = false; cur.open = null; updCtx(); if (lastJ) { renderSide(lastJ); renderCards(lastJ); } jget('/api/projects/' + id + '/files').then(function (j) { cur.files = j && j.files ? j.files : []; show('Fichiers'); }); }
     views['Code'] = function () { var w = el('div', ''); if (!cur.open) { w.appendChild(el('div', 'at-empty', 'Aucun fichier ouvert. Choisis-en un dans Fichiers.')); return w; } w.appendChild(el('div', 't', cur.open)); var pre = el('pre', '', cur.content); pre.style.cssText = 'white-space:pre-wrap;font-size:12px;overflow:auto;margin:6px 0 0'; w.appendChild(pre); return w; };
     views['Fichiers'] = function () { var w = el('div', ''); if (!cur.pid) { w.appendChild(el('div', 'at-empty', 'Ouvre un projet dans la liste de gauche.')); return w; } if (!cur.files.length) { w.appendChild(el('div', 'at-empty', 'Dossier vide.')); return w; } cur.files.forEach(function (p) { var b = el('button', 'at-btn2', p); b.style.cssText = 'display:block;margin:2px 0;text-align:left'; b.addEventListener('click', function () { openFile(p); }); w.appendChild(b); }); return w; };
-    views['Aperçu'] = function () { var w = el('div', ''); if (!cur.pid) { w.appendChild(el('div', 'at-empty', 'Aucun aperçu : ouvre un projet construit.')); return w; } var f = el('iframe', ''); f.setAttribute('sandbox', 'allow-scripts'); f.style.cssText = 'width:100%;height:70vh;border:1px solid #ddd;border-radius:8px;background:#fff'; var bar = document.createElement('div'); bar.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px'; w.appendChild(bar); [['Sobre','variante-sobre.html'],['Audacieuse','variante-audacieuse.html'],['Chaleureuse','variante-chaleureuse.html'],['A','variante-a.html'],['B','variante-b.html'],['Directions','references/ui/directions.html'],['Directions (ancien)','references/infolettre/directions.html']].forEach(function (v) { var b = document.createElement('button'); b.textContent = v[0]; b.style.cssText = 'display:none;padding:8px 16px;border:1px solid #888;border-radius:999px;background:#fff;color:#111;cursor:pointer;font-size:15px'; bar.appendChild(b); jget('/api/projects/' + cur.pid + '/file?path=' + v[1]).then(function (k) { if (k && k.content) { b.style.display = 'inline-block'; b.onclick = function () { f.style.display = 'block'; f.srcdoc = Apercu.preparer(k.content); }; } }, function () {}); }); jget('/api/projects/' + cur.pid + '/file?path=index.html').then(function (j) { if (j && j.content) { f.srcdoc = Apercu.preparer(j.content); } else { f.style.display = 'none'; w.appendChild(el('div', 'at-empty', 'Aucun aperçu : rien n’a encore été construit.')); } }); w.appendChild(f); return w; };
+    views['Aperçu'] = function () { var w = el('div', ''); if (!cur.pid) { w.appendChild(el('div', 'at-empty', 'Aucun aperçu : ouvre un projet construit.')); return w; } var pid = cur.pid; var f = el('iframe', ''); f.setAttribute('sandbox', 'allow-scripts'); f.style.cssText = 'width:100%;height:70vh;border:1px solid #ddd;border-radius:8px;background:#fff'; var bar = document.createElement('div'); bar.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px'; w.appendChild(bar);
+      // Prototype vivant (Full stack) : vrai front + vrai back-end + vraie base, sur une autre origine.
+      var vivant = null; var vide = null;
+      function montrerCadre() { if (vivant) { vivant.box.style.display = 'none'; vivant.btn.style.fontWeight = ''; } f.style.display = 'block'; }
+      jget('/api/projects/' + pid + '/prototype').then(function (k) {
+        var url = k && Bilan.urlPrototype(k.url, pid);
+        if (!url || cur.pid !== pid || !w.isConnected) { return; }
+        var pb = document.createElement('button'); pb.type = 'button'; pb.textContent = 'Prototype vivant (front + back-end)';
+        pb.style.cssText = 'display:inline-block;padding:8px 16px;border:2px solid var(--acc,#2457d6);border-radius:999px;background:#fff;color:#111;cursor:pointer;font-size:15px';
+        bar.insertBefore(pb, bar.firstChild);
+        var box = el('div', ''); var lf = document.createElement('iframe');
+        lf.setAttribute('sandbox', 'allow-scripts allow-forms allow-same-origin allow-popups allow-modals');
+        lf.title = 'Prototype vivant'; lf.src = url;
+        lf.style.cssText = 'width:100%;height:70vh;border:1px solid #ddd;border-radius:8px;background:#fff';
+        var lien = el('a', 'at-btn2', 'Ouvrir dans un nouvel onglet'); lien.href = url; lien.target = '_blank'; lien.rel = 'noopener noreferrer'; lien.style.marginBottom = '8px';
+        box.appendChild(lien); box.appendChild(lf); w.insertBefore(box, f);
+        vivant = { box: box, btn: pb };
+        function montrerVivant() { f.style.display = 'none'; if (vide) { vide.style.display = 'none'; } box.style.display = 'block'; pb.style.fontWeight = '700'; }
+        pb.addEventListener('click', montrerVivant);
+        montrerVivant();
+      }, function () {});
+      [['Sobre','variante-sobre.html'],['Audacieuse','variante-audacieuse.html'],['Chaleureuse','variante-chaleureuse.html'],['A','variante-a.html'],['B','variante-b.html'],['Directions','references/ui/directions.html'],['Directions (ancien)','references/infolettre/directions.html']].forEach(function (v) { var b = document.createElement('button'); b.textContent = v[0]; b.style.cssText = 'display:none;padding:8px 16px;border:1px solid #888;border-radius:999px;background:#fff;color:#111;cursor:pointer;font-size:15px'; bar.appendChild(b); jget('/api/projects/' + pid + '/file?path=' + v[1]).then(function (k) { if (k && k.content) { b.style.display = 'inline-block'; b.onclick = function () { montrerCadre(); f.srcdoc = Apercu.preparer(k.content); }; } }, function () {}); }); jget('/api/projects/' + pid + '/file?path=index.html').then(function (j) { if (j && j.content) { f.srcdoc = Apercu.preparer(j.content); var b = document.createElement('button'); b.textContent = 'index.html'; b.style.cssText = 'display:inline-block;padding:8px 16px;border:1px solid #888;border-radius:999px;background:#fff;color:#111;cursor:pointer;font-size:15px'; b.onclick = function () { montrerCadre(); f.srcdoc = Apercu.preparer(j.content); }; bar.appendChild(b); } else if (!vivant) { f.style.display = 'none'; vide = el('div', 'at-empty', 'Aucun aperçu : rien n’a encore été construit.'); w.appendChild(vide); } }); w.appendChild(f); return w; };
     var shown = {}; var shownQ = {};
     function showQuestions(pr) {
       var m = el('div', 'at-msg at-sys', '');
@@ -230,12 +251,9 @@ box.appendChild(el('div', 'at-empty', pr.rapport_preuves === true
   ? 'Le rapport ne contient aucun résultat de preuve exploitable.'
   : "Les preuves n'ont pas pu démarrer."));
 }
-var labels = { tests: 'Tests du projet', frozen: 'Tests indépendants', secrets: 'Contrôle des secrets' };
-var counts = { tests: ['test', 'tests'], pass: ['réussi', 'réussis'], fail: ['échoué', 'échoués'], cancelled: ['annulé', 'annulés'], skipped: ['ignoré', 'ignorés'], todo: ['à faire', 'à faire'], fichiers: ['fichier', 'fichiers'], alertes: ['alerte', 'alertes'] };
 pr.bilan.forEach(function (b) {
-var prefix = b.statut === 'pass' ? '✅ ' : b.statut === 'warning' ? '⚠️ ' : '❌ ';
-var c = Object.keys(counts).filter(function (k) { return Number.isInteger(b.compteurs[k]); }).map(function (k) { return b.compteurs[k] + ' ' + counts[k][b.compteurs[k] > 1 ? 1 : 0]; });
-box.appendChild(el('div', 'at-empty', prefix + labels[b.controle] + (c.length ? ' · ' + c.join(' · ') : '') + (b.references && b.references.length ? ' · ' + b.references.join(', ') : '')));
+var texte = Bilan.ligne(b);
+if (texte) { box.appendChild(el('div', 'at-empty', texte)); }
 });
 } else if (pr.etat === 'construction_echec') {
 box.appendChild(el('div', 'at-empty', 'Aucune preuve enregistrée. L’étape des preuves n’a pas été atteinte ou le projet est ancien.'));

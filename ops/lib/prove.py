@@ -514,10 +514,9 @@ def health_path():
             return url,True
     return '/',False
 
-def writable_copy():
+def writable_copy(base=Path('/tmp/smoke-run')):
     # Le projet est monte en lecture seule : on lance le serveur sur une copie dans /tmp,
-    # pour qu'il puisse creer ses fichiers de donnees (ex. serveur/donnees/livres.json).
-    base=Path('/tmp/smoke-run')
+    # pour qu'il puisse creer ses fichiers de donnees (ex. serveur/donnees/app.db).
     if base.exists():
         shutil.rmtree(base)
     shutil.copytree(P,base,symlinks=True,ignore=shutil.ignore_patterns('.git'))
@@ -529,13 +528,20 @@ def writable_copy():
     os.chmod(base,0o700)
     return base
 
+def app_env(work, port):
+    # La base SQLite du projet est creee dans la copie temporaire, jamais dans le projet.
+    data=work/'donnees-banc'
+    data.mkdir(mode=0o700,exist_ok=True)
+    return {'PATH':os.environ.get('PATH','/usr/bin:/bin'),'HOME':'/tmp','LANG':'C.UTF-8','PORT':str(port),
+            'HOTE':'127.0.0.1','HOST':'127.0.0.1','NODE_ENV':'test',
+            'DATABASE_PATH':str(data/'app.db'),'DATA_DIR':str(data)}
+
 def smoke_generic():
     clock=time.monotonic
     entry=server_entry()
     path,strict=health_path()
     work=writable_copy()
-    env={'PATH':os.environ.get('PATH','/usr/bin:/bin'),'HOME':'/tmp','LANG':'C.UTF-8','PORT':'8091',
-         'HOTE':'127.0.0.1','HOST':'127.0.0.1','NODE_ENV':'test'}
+    env=app_env(work,8091)
     t=clock()
     server=subprocess.Popen(['node',entry],cwd=work/'serveur',env=env,
                             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -573,8 +579,58 @@ def smoke_generic():
 def smoke():
     return smoke_reception() if reception_layout() else smoke_generic()
 
+BROWSER_DIR=Path(os.environ.get('MONDEV_BROWSER_DIR','/opt/mondev-browser'))
+UI_PROOF=Path(__file__).resolve().parent/'ui-proof.cjs'
+UI_PORT=8092
+BROWSER_MISSING='navigateur du banc absent (installer /opt/mondev-browser)'
+
+def interface():
+    # Interface vivante : vrai navigateur sur le front servi par le back-end du projet.
+    if not (BROWSER_DIR/'node_modules'/'playwright-core'/'package.json').is_file():
+        return 'error', BROWSER_MISSING
+    entry=server_entry()
+    work=writable_copy(Path('/tmp/ui-run'))
+    env=app_env(work,UI_PORT)
+    base='http://127.0.0.1:%d/' % UI_PORT
+    server=subprocess.Popen(['node',entry],cwd=work/'serveur',env=env,
+                            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        limit=time.monotonic()+12
+        while True:
+            try:
+                with urllib.request.urlopen(base,timeout=1) as res:
+                    status=res.status
+                break
+            except urllib.error.HTTPError as e:
+                status=e.code
+                break
+            except (OSError,urllib.error.URLError):
+                need(server.poll() is None and time.monotonic()<limit,'serveur non joignable au demarrage ('+entry+')')
+                time.sleep(.08)
+        need(status==200,f'GET / HTTP {status} : le serveur doit servir index.html')
+        ui_env={'PATH':os.environ.get('PATH','/usr/bin:/bin'),'HOME':'/tmp','LANG':'C.UTF-8',
+                'NODE_PATH':str(BROWSER_DIR/'node_modules'),
+                'PLAYWRIGHT_BROWSERS_PATH':os.environ.get('PLAYWRIGHT_BROWSERS_PATH',str(BROWSER_DIR/'browsers'))}
+        p=run(['node',str(UI_PROOF),base],cwd=work,timeout=75,env=ui_env)
+        lines=[l for l in p.stdout.decode('utf-8','replace').splitlines() if l.strip()]
+        try:
+            out=json.loads(lines[-1])
+            status,reason=out['status'],str(out['reason'])[:300]
+        except (IndexError,ValueError,KeyError,TypeError):
+            return 'error','sortie de la preuve d interface illisible'
+        if status=='pass':
+            return reason
+        if status=='error':
+            return 'error',reason
+        raise ProofError(reason)
+    finally:
+        if server.poll() is None:
+            server.kill()
+            server.wait()
+
 checks={'nonempty':html_nonempty,'html':html_structure,'refs':html_refs,'filler':filler,
-        'secrets':scan,'tests':node_tests,'frozen':frozen_tests,'contract':contract_routes,'api':relative_api,'smoke':smoke}
+        'secrets':scan,'tests':node_tests,'frozen':frozen_tests,'contract':contract_routes,'api':relative_api,'smoke':smoke,
+        'interface':interface}
 if __name__ == '__main__':
     names = sys.argv[1:]
     if not names or any(name not in checks for name in names):

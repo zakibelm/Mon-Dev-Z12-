@@ -1,0 +1,37 @@
+[Unit]
+Description=Mon-Dev-Z12 prototypes vivants (front + back-end + SQLite) pour prototype.z12labs.cloud
+After=network.target
+
+[Service]
+User=mondev-proto
+# Groupe principal www-data : le dossier /run/mondev-prototype (0750) et le socket (0660)
+# appartiennent a www-data, nginx peut donc s'y connecter (meme schema que mondev-api).
+# Le groupe mondev-proto donne seulement la lecture de la cle /etc/mondev/prototype.key.
+Group=www-data
+SupplementaryGroups=mondev-proto
+UMask=0077
+RuntimeDirectory=mondev-prototype
+RuntimeDirectoryMode=0750
+StateDirectory=mondev-prototype
+StateDirectoryMode=0700
+Environment=MONDEV_PROTO_SOCKET=/run/mondev-prototype/proto.sock
+Environment=MONDEV_PROTO_SECRET_FILE=/etc/mondev/prototype.key
+Environment=MONDEV_PROJECTS=/var/lib/mondev-projects
+Environment=MONDEV_PROTO_ROOT=/var/lib/mondev-prototype
+Environment=MONDEV_PROTO_MAX=3
+Environment=MONDEV_PROTO_IDLE=900
+BindReadOnlyPaths=/srv/mondev-work/projects:/var/lib/mondev-projects
+ExecStart=/usr/bin/env node /opt/mondev-prototype/server.cjs
+Restart=on-failure
+RestartSec=2
+MemoryMax=1500M
+TasksMax=512
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mondev-prototype
+# Pas de NoNewPrivileges ni de RestrictNamespaces : bwrap (non setuid) cree des espaces de noms
+# utilisateur, autorises sur Ubuntu 24.04 par le profil AppArmor bwrap-mondev (ops/apparmor).
+
+[Install]
+WantedBy=multi-user.target
