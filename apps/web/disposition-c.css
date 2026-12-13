@@ -1,17 +1,9 @@
 /* Variante C « Le tableau d'état » : l'objet principal est l'état du projet ouvert, écrit en très grand
    (l'étape, « Étape n sur 7 », la barre des sept segments). Projets et navigation du site vivent dans un
    tiroir latéral ; Écrire et Aperçu s'ouvrent depuis la barre du haut. La saisie reste à un geste. */
-body:has(.at) header.entete{display:none}
 main:has(.at) > .sub{display:none}
 .at-haut,.at-voile,.at-feuille-h{display:none}
 @media (min-width:901px){.at .at-fermer{display:none!important}}
-.at-tiroir-marque{display:flex;flex-direction:column;gap:10px;padding:14px 14px 10px;border-bottom:1px solid var(--trait)}
-.at-tiroir-marque .brand{font-size:15px}
-.at-nav-copie{display:flex;flex-wrap:wrap;gap:4px}
-.at-nav-copie a{min-height:44px;display:inline-flex;align-items:center;padding:0 12px;border-radius:10px;color:var(--texte-2);text-decoration:none;font-weight:500;touch-action:manipulation}
-.at-nav-copie a:hover{color:var(--texte);background:var(--verre-clair)}
-.at-nav-copie a[aria-current="page"]{color:var(--texte);background:rgba(255,255,255,.07);box-shadow:inset 0 -2px 0 var(--accent)}
-.at-nav-copie a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 /* L'état, en grand */
 .at-etat{position:relative;padding:22px 22px 18px;border-bottom:1px solid var(--trait);overflow:hidden}
@@ -43,7 +35,7 @@ main:has(.at) > .sub{display:none}
 .at-statut .at-alerte .at-actions{margin:0 0 0 auto}
 
 @media (min-width:901px){
-  main:has(.at){height:100dvh;max-width:none;padding:12px}
+  main:has(.at){height:calc(100dvh - var(--entete));max-width:none;padding:12px}
   main:has(.at){padding-left:34px}
   main:has(.at) > h1{position:fixed;z-index:4;left:-20px;top:46vh;margin:0;transform:rotate(-90deg);font:600 12px/1 var(--mono);letter-spacing:.24em;text-transform:uppercase;color:var(--texte-2);pointer-events:none}
   .at{grid-template-columns:300px minmax(0,1.1fr) minmax(0,.9fr);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"projets etat etat" "projets fil tiroir" "projets compo tiroir"}
@@ -63,7 +55,7 @@ main:has(.at) > .sub{display:none}
   .at-fil .at-msgs{padding-top:12px}
   .at.nr{grid-template-columns:300px minmax(0,1fr) 64px}
   .at.nl.nr{grid-template-columns:64px minmax(0,1fr) 64px}
-  .at.nl > .at-projets .at-b,.at.nl > .at-projets .at-titre,.at.nl > .at-projets .at-tiroir-marque{display:none}
+  .at.nl > .at-projets .at-b,.at.nl > .at-projets .at-titre{display:none}
   .at.nl > .at-projets .at-h{justify-content:center;padding:8px}
   .at.nr > .at-tiroir .at-b,.at.nr > .at-tiroir .at-tablist,.at.nr > .at-tiroir .at-outils{display:none}
   .at.nr > .at-tiroir .at-h{justify-content:center;padding:8px}
@@ -118,3 +110,41 @@ main:has(.at) > .sub{display:none}
 .fond .l1{left:auto;right:-30vmax;top:-30vmax}
 .fond .l2{right:auto;left:20%;bottom:-48vmax}
 .fond .l3{left:-12%;top:30%}
+
+/* Retouches après l'avis du 13 déc. 2026 :
+   1. en-tête de l'Atelier sur une ligne, frise horizontale compacte ;
+   2. mobile : pastille sous le titre, libellé vertical masqué, barre du haut opaque ;
+   3. menu du site au même endroit sur toutes les pages (en-tête toujours visible) ;
+   4. libellés gris plus clairs et un peu plus grands. */
+:root{--texte-2:#c2bfb8;--texte-3:#a8a59e}
+.at-titre{font-size:14px}
+.at-pastille{font-size:13px}
+.at-preuve,.at-mode-projet,.at-mode-projet select{font-size:14px}
+.at-carte-tete .at-carte-titre{overflow-wrap:break-word;word-break:normal;min-width:0}
+
+/* Frise horizontale : sept points reliés, nom de chaque étape à côté */
+.at-etat .at-frise{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;margin:0}
+.at-etat .at-etape{min-height:26px;gap:7px;font-size:13px}
+.at-etat .at-etape::before{display:none}
+.at-etat .at-point{width:10px;height:10px}
+
+@media (min-width:901px){
+  .at > .at-etat{display:flex;flex-wrap:wrap;align-items:center;column-gap:18px;row-gap:8px;padding:4px 12px 8px}
+  .at-etat > .at-etat-projet{order:0;flex:0 1 auto;max-width:42ch;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px;font-weight:600;color:var(--texte)}
+  .at-etat > .at-etat-etape{order:1;margin:0;font-size:22px;line-height:1.1}
+  .at-etat > .at-etat-ligne{order:2;margin:0;font-size:14px}
+  .at-etat > .at-frise-box{order:3;margin-left:auto;align-self:center}
+  main:has(.at) > h1{color:var(--texte-2)}
+}
+
+@media (max-width:900px){
+  /* Le titre de page reste lu par les lecteurs d'écran, sans passer par-dessus le contenu */
+  main:has(.at) > h1{position:absolute;left:auto;top:auto;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;transform:none}
+  .at{padding:0 10px}
+  .at-haut{top:var(--entete);margin:0 -10px;background:#1d1f23;-webkit-backdrop-filter:none;backdrop-filter:none}
+  .at-carte-tete{flex-direction:column;align-items:flex-start;gap:6px}
+  .at-etat{padding:14px 6px 12px}
+  .at-etat-projet{font-size:14px;color:var(--texte)}
+  .at-etat-etape{font-size:28px;margin:2px 0 6px}
+  .at-etat-ligne{margin-bottom:10px;font-size:14px}
+}

@@ -19,6 +19,10 @@
 
   // Frise des phases (présentation seulement) : déduite des champs de /api/turns.
   var PHASES = ['Plan', 'Clarification', 'Revue', 'Direction', 'Construction', 'Preuves', 'Livré'];
+  var LAB = { plan_pret: 'Plan prêt', revue_desactivee: 'Revue désactivée', pause: 'En pause (crédit)', revue_en_cours: 'Revue en cours', correction_en_cours: 'Correction en cours', correction_echec: 'Correction en erreur', revue_terminee: 'Revue terminée', revue_echec: 'Revue échouée', construction_en_cours: 'Construction en cours', construit: 'Construit', construction_echec: 'Construction échouée' };
+  var PH = { front1: 'Choix de direction', front1_choisi: 'Direction choisie', complet: 'Solution construite', front2: 'Variantes prêtes' };
+  // Libellé d'état d'un projet, partagé avec la page Projets (index.html).
+  window.mondevLibelle = function (pr) { return PH[pr.phase] && pr.etat === 'construit' ? PH[pr.phase] : (LAB[pr.etat] || pr.etat); };
   function phaseDe(pr) {
     if (!pr) return -1;
     if (pr.etat === 'construit' && pr.phase === 'complet') return 6;
@@ -364,11 +368,7 @@
       hero.appendChild(heroProjet); hero.appendChild(heroEtape); hero.appendChild(heroLigne); hero.appendChild(friseBox);
       friseNom.classList.add('at-sr');
       alerts.classList.add('at-statut');
-      // Tiroir : la marque et la navigation du site y vivent (copie des liens ; l'en-tête du site reste sur les autres pages).
-      var marque = el('div', 'at-tiroir-marque'); var mq = el('span', 'brand', 'Mon-Dev-Z12'); mq.setAttribute('translate', 'no'); marque.appendChild(mq);
-      var navc = el('nav', 'at-nav-copie'); navc.setAttribute('aria-label', 'Navigation du site');
-      Array.prototype.forEach.call(document.querySelectorAll('#nav a'), function (a) { var c2 = el('a', '', a.textContent); c2.href = a.getAttribute('href'); if (a.getAttribute('href') === '#/atelier') { c2.setAttribute('aria-current', 'page'); } navc.appendChild(c2); });
-      marque.appendChild(navc); left.insertBefore(marque, left.firstChild);
+      // La marque et la navigation du site restent dans l'en-tête, au même endroit sur toutes les pages.
       lh.appendChild(fermer('Projets'));
       mid.appendChild(alerts); mid.appendChild(msgs);
     } else {
@@ -431,9 +431,7 @@
     }
     allerVue('fil');
 
-    var LAB = { plan_pret: 'Plan prêt', revue_desactivee: 'Revue désactivée', pause: 'En pause (crédit)', revue_en_cours: 'Revue en cours', correction_en_cours: 'Correction en cours', correction_echec: 'Correction en erreur', revue_terminee: 'Revue terminée', revue_echec: 'Revue échouée', construction_en_cours: 'Construction en cours', construit: 'Construit', construction_echec: 'Construction échouée' };
     var cards = {}; var t0 = {}; var lastJ = null;
-    var PH = { front1: 'Choix de direction', front1_choisi: 'Direction choisie', complet: 'Solution construite', front2: 'Variantes prêtes' };
     function act(box, label, path, pr, body, confirmation) {
       var b = el('button', 'at-btn2' + (PRIMAIRES.indexOf(path) >= 0 ? ' at-primaire' : ''), label); b.type = 'button';
       b.disabled = box.running && ['resolve', 'build', 'accept-build', 'front2'].includes(path);
@@ -720,6 +718,7 @@
         var n = cards[id].querySelector('[data-chrono]'); if (n && t0[id]) { var s = Math.floor((now - t0[id]) / 1000); n.textContent = '⏳ Ça travaille : ' + Math.floor(s / 60) + ' min ' + (s % 60) + ' s depuis le lancement (suivi par cette page).'; } });
     }
     setInterval(function () { if (!root.isConnected) { return; } tick(); }, 1000);
+    var aOuvrir = null; try { aOuvrir = sessionStorage.getItem('mondev.ouvrir'); sessionStorage.removeItem('mondev.ouvrir'); } catch (e) { }
     function loadTurns() {
       fetch('/api/turns', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
         if (!j || !Array.isArray(j.projets)) { return; }
@@ -727,6 +726,7 @@
         updateTurnsConnection(lastTurnsResponse);
         if (!j.projets.length) { if (!lb.__sig) { lb.__sig = 'vide'; lb.appendChild(el('div', 'at-empty at-vide', 'Aucun projet pour le moment.')); friseNom.textContent = 'Aucun projet ouvert'; if (hero) { heroProjet.textContent = 'Aucun projet ouvert'; heroEtape.textContent = 'Prêt'; heroCompte.textContent = 'Écris une demande pour commencer'; heroTon.textContent = ''; } } return; }
         lastJ = j; renderSide(j); renderCards(j); tick();
+        if (aOuvrir) { var o = aOuvrir; aOuvrir = null; if (j.projets.some(function (p) { return p.id === o; })) { openProject(o); } }
       }).catch(function () { });
     }
     loadTurns();

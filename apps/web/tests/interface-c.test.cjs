@@ -40,3 +40,16 @@ test('le déploiement copie les dossiers vendor et polices', () => {
   const deploy = fs.readFileSync(path.join(WEB, '..', '..', 'ops', 'deploy.sh'), 'utf8');
   assert.match(deploy, /for sd in vendor polices/);
 });
+
+test('retouches : page Projets sur la même liste, menu dans l en-tête partout, en-tête compact', () => {
+  assert.match(index, /'\/projets':\{t:'Projets',top:'\/projets',f:projets\}/);
+  assert.match(index, /fetch\('\/api\/turns'/);
+  assert.match(index, /sessionStorage\.setItem\('mondev\.ouvrir',pr\.id\)/);
+  assert.match(atelier, /sessionStorage\.getItem\('mondev\.ouvrir'\)/);
+  assert.match(atelier, /window\.mondevLibelle = function \(pr\)/);
+  const dispo = fs.readFileSync(path.join(WEB, 'disposition-c.css'), 'utf8');
+  assert.ok(!/header\.entete\{display:none\}/.test(dispo), 'l en-tête du site reste visible dans l Atelier');
+  assert.ok(!/at-nav-copie/.test(atelier + dispo));
+  assert.match(dispo, /\.at-etat > \.at-etat-etape\{order:1;margin:0;font-size:22px/);
+  assert.match(dispo, /\.at-carte-tete\{flex-direction:column/);
+});

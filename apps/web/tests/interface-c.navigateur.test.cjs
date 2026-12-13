@@ -62,7 +62,8 @@ test('interface C : chargement, projet, prototype vivant, Appliquer mes remarque
     const erreurs = [];
     page.on('pageerror', (e) => erreurs.push(e.message));
     await page.route('https://prototype.z12labs.cloud/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>Prototype</h1>' }));
-    page.on('requestfailed', (q) => erreurs.push('échec ' + q.url()));
+    // Une requête annulée parce qu'on quitte la page (cadre du prototype) n'est pas une erreur.
+    page.on('requestfailed', (q) => { if (!/ERR_ABORTED/.test((q.failure() || {}).errorText || '')) erreurs.push('échec ' + q.url()); });
     await page.goto(base + '/#/atelier');
     await page.getByText('Réservation de salles').first().waitFor({ timeout: 10000 });
     await page.getByText('Appliquer mes remarques').first().waitFor({ timeout: 10000 });
@@ -70,6 +71,22 @@ test('interface C : chargement, projet, prototype vivant, Appliquer mes remarque
     await page.locator('.at-tab', { hasText: 'Aperçu' }).first().click();
     await page.getByText('Prototype vivant (front + back-end)').waitFor({ timeout: 10000 });
     assert.equal(await page.locator('iframe[title="Prototype vivant"]').count(), 1);
+    // En-tête compact : l'état du projet tient en peu de hauteur sur un écran d'ordinateur.
+    const haut = await page.locator('.at > .at-etat').evaluate((e) => e.getBoundingClientRect().height);
+    assert.ok(haut < 120, 'en-tête trop haut : ' + haut);
+    // Menu du site visible dans l'Atelier, comme sur les autres pages.
+    assert.ok(await page.locator('header.entete nav#nav a').first().isVisible());
+    // Page Projets : la même liste, et un clic ouvre le projet dans l'Atelier.
+    await page.locator('nav#nav a', { hasText: 'Projets' }).click();
+    await page.locator('a.item[data-projet]').first().click();
+    await page.locator('.at-projet[aria-current="true"]').first().waitFor({ timeout: 10000 });
+    // Mobile : pastille sous le titre, titre de page masqué visuellement.
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.waitForTimeout(400);
+    const tete = await page.locator('.at-carte-tete').first().evaluate((e) => getComputedStyle(e).flexDirection);
+    assert.equal(tete, 'column');
+    const h1 = await page.locator('main > h1').evaluate((e) => e.getBoundingClientRect().width);
+    assert.ok(h1 <= 1, 'libellé vertical encore visible');
     assert.deepStrictEqual(erreurs, []);
   } finally {
     await nav.close(); srv.close();

@@ -10,8 +10,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='3' width='10' height='10' rx='3' fill='%23ffb357'/%3E%3C/svg%3E">
 <link rel="preload" href="polices/IBMPlexSans-Regular-Latin1.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="polices/IBMPlexMono-SemiBold-Latin1.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="etabli.css?v=1">
-<link rel="stylesheet" href="disposition-c.css?v=1">
+<link rel="stylesheet" href="etabli.css?v=2">
+<link rel="stylesheet" href="disposition-c.css?v=2">
 </head>
 <body>
 <div class="fond" aria-hidden="true"><span class="lueur l1"></span><span class="lueur l2"></span><span class="lueur l3"></span><span class="lueur l-etat l-ok"></span><span class="lueur l-etat l-erreur"></span><span class="trame"></span><span class="grain"></span></div>
@@ -25,7 +25,7 @@
 <script src="apercu.js?v=1"></script>
 <script src="vie.js"></script>
 <script src="bilan.js?v=1"></script>
-<script src="atelier.js?v=42"></script>
+<script src="atelier.js?v=43"></script>
 <script>
 (function(){
   var KEY='mondev.roles.mode', app=document.getElementById('app'), nav=document.getElementById('nav');
@@ -188,9 +188,25 @@ function rolesPanel(c){
     }).catch(function(){});
     drawExecuteur();draw();drawTesteur();
   }
+  // Projets : la même liste que l'Atelier (GET /api/turns), du plus récent au plus ancien.
+  function projets(c){
+    var zone=el('div');c.appendChild(zone);para(zone,'Chargement des projets…');
+    fetch('/api/turns',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){
+      zone.textContent='';
+      if(!j||!Array.isArray(j.projets)){para(zone,'La liste des projets n\'a pas pu être lue. Recharge la page.');return;}
+      if(!j.projets.length){para(zone,'Aucun projet pour le moment. Écris une demande dans l\'Atelier pour en créer un.');return;}
+      para(zone,j.projets.length+(j.projets.length>1?' projets':' projet')+' · ouvre-en un pour le voir dans l\'Atelier.');
+      j.projets.slice().reverse().forEach(function(pr){
+        var libelle=window.mondevLibelle?window.mondevLibelle(pr):pr.etat;
+        var a=item('#/atelier',pr.titre,libelle);a.setAttribute('data-projet',pr.id);
+        a.addEventListener('click',function(){try{sessionStorage.setItem('mondev.ouvrir',pr.id);}catch(e){}});
+        zone.appendChild(a);
+      });
+    }).catch(function(){zone.textContent='';para(zone,'Le serveur ne répond pas. Réessaie dans un instant.');});
+  }
   var R={
     '/atelier':{t:'Atelier',top:'/atelier',f:function(c){window.mondevAtelier(c);}},
-    '/projets':{t:'Projets',top:'/projets',f:function(c){para(c,'Aucun projet pour le moment. Tes projets apparaîtront ici.');}},
+    '/projets':{t:'Projets',top:'/projets',f:projets},
     '/parametres':{t:'Paramètres',top:'/parametres',f:settingsHome},
     '/parametres/roles':{t:'Rôles',top:'/parametres',up:true,f:rolesPanel},
     '/parametres/abonnements':{t:'Abonnements',top:'/parametres',up:true,f:abonnements}
