@@ -345,10 +345,16 @@ download.href = zipPath;
 box.appendChild(download);
 }).catch(function () {});
 }
+if (pr.remarques_a_appliquer > 0 && !running) {
+var nr = pr.remarques_a_appliquer;
+box.appendChild(el('div', 'at-empty', nr + (nr > 1 ? ' remarques ajoutées' : ' remarque ajoutée') + ' depuis la livraison. Les données déjà enregistrées dans le prototype sont gardées.'));
+act(box, 'Appliquer mes remarques', 'review', pr);
+} else {
 var relance = el('button', 'at-btn2', 'Relancer la construction');
 relance.disabled = true;
 box.appendChild(relance);
-box.appendChild(el('div', 'at-empty', 'Construction terminée. Tu peux voir les fichiers ou créer un nouveau projet.'));
+box.appendChild(el('div', 'at-empty', 'Construction terminée. Pour la modifier, écris une remarque dans la discussion ; sinon, crée un nouveau projet.'));
+}
 }
 if (pr.mode) {
 var mw = el('div', ''); mw.style.cssText = 'font-size:12px;margin-top:6px;color:#444'; var ms2 = document.createElement('select'); ms2.style.cssText = 'margin-left:4px;padding:2px 6px;border:1px solid #bbb;border-radius:6px;background:#fff;color:#111';

@@ -351,7 +351,13 @@ def do_note(j, pid, text):
             as_orch('git', '-C', os.path.join(PROJ, pid), '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Remarque de Zaki')
         except Exception:
             pass
-    if not str(p.get('etat', '')).endswith('_en_cours'):
+    if p.get('etat') == 'construit' and p.get('phase') == 'complet':
+        # Solution deja livree : la remarque demande une modification. Le bouton
+        # « Appliquer mes remarques » relance alors la revue du plan, puis la construction.
+        p['remarques_a_appliquer'] = int(p.get('remarques_a_appliquer') or 0) + 1
+        p['message'] = ('Remarque ajoutee au plan du projet. Rien de payant ne tourne. '
+                        'Clique « Appliquer mes remarques » pour lancer la revue puis la construction.')
+    elif not str(p.get('etat', '')).endswith('_en_cours'):
         p['message'] = 'Remarque ajoutee au plan du projet. Rien de payant ne tourne. Elle sera prise en compte au prochain tour.'
 
 METHODE_TITRE = '## Methode de construction (consigne pour le constructeur, hors contrat)'
@@ -2315,6 +2321,7 @@ def do_review(j, pid):
     if not feedback:
         notice = ' Contexte hote de revue absent ou illisible.'
     p.pop('reserves_acceptees', None)
+    p.pop('remarques_a_appliquer', None)
     p.update(etat='revue_en_cours', message='Revue en cours (un seul appel modele).' + notice, debut=iso(),
              reviewed_builder=None, approval=None, approval_sha=None, verdict=None, reprise=bool(resume))
     save(j)

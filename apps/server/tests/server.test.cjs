@@ -202,6 +202,14 @@ test('tours: aucun fichier => liste vide', async () => {
   _fs.rmSync(TST, { force: true });
   assert.deepStrictEqual(await getTurns(), { projets: [] });
 });
+test('tours: remarques a appliquer apres livraison, entier borne', async () => {
+  _fs.writeFileSync(TST, JSON.stringify({ projets: [
+    { id: PIDF, titre: 'Salles', etat: 'construit', phase: 'complet', mode_eff: 'fullstack', remarques_a_appliquer: 2 },
+    { id: PIDC, titre: 'Script', etat: 'construit', phase: 'complet', mode_eff: 'code', remarques_a_appliquer: 'x' }] }));
+  const j = await getTurns();
+  assert.strictEqual(j.projets.find((x) => x.id === PIDF).remarques_a_appliquer, 2);
+  assert.strictEqual(j.projets.find((x) => x.id === PIDC).remarques_a_appliquer, 0);
+});
 test('tours: liste filtree, champs inconnus et etats invalides ignores', async () => {
   _fs.writeFileSync(TST, JSON.stringify({ projets: [
     { id: PID1, titre: 'Mon projet', etat: 'plan_pret', creee: '2026-12-01T12:00:00Z', message: 'ok', secret: 'x' },
