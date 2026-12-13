@@ -53,6 +53,21 @@ class RemarquesApresLivraison(unittest.TestCase):
         TURN.do_note(j, PID, '   ')
         self.assertNotIn('remarques_a_appliquer', j['projets'][0])
 
+    def test_revue_ordinaire_garde_les_compteurs(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        j = self.projet(etat='revue_terminee', phase='complet', mode_eff='fullstack',
+                         tours_construction=2, tours_correction=1)
+        flag = Path(self.tmp.name) / 'turns-enabled'
+        flag.write_text('', encoding='utf-8')
+        with mock.patch.object(TURN, 'FLAG', str(flag)), mock.patch.object(TURN, 'save', lambda *a, **k: None), \
+                mock.patch.object(TURN.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout='', stderr='')), \
+                mock.patch.object(TURN, 'review_resume', return_value=([], None)), \
+                mock.patch.object(TURN, 'as_orch', return_value=SimpleNamespace(returncode=1, stdout='')):
+            TURN.do_review(j, PID)
+        p = j['projets'][0]
+        self.assertEqual((p['tours_construction'], p['tours_correction']), (2, 1))
+
     def test_la_revue_consomme_les_remarques(self):
         j = self.projet(etat='construit', phase='complet', remarques_a_appliquer=1)
         saved = TURN.FLAG
@@ -66,7 +81,8 @@ class RemarquesApresLivraison(unittest.TestCase):
     def test_revue_lancee_retire_le_marqueur(self):
         from types import SimpleNamespace
         from unittest import mock
-        j = self.projet(etat='construit', phase='complet', remarques_a_appliquer=1, mode_eff='fullstack')
+        j = self.projet(etat='construit', phase='complet', remarques_a_appliquer=1, mode_eff='fullstack',
+                         tours_construction=3, tours_correction=2)
         flag = Path(self.tmp.name) / 'turns-enabled'
         flag.write_text('', encoding='utf-8')
         etats = []
@@ -79,6 +95,7 @@ class RemarquesApresLivraison(unittest.TestCase):
         self.assertEqual(etats[0]['etat'], 'revue_en_cours')
         self.assertNotIn('remarques_a_appliquer', etats[0])
         self.assertNotIn('remarques_a_appliquer', j['projets'][0])
+        self.assertEqual((etats[0]['tours_construction'], etats[0]['tours_correction']), (0, 0))
 
     def test_atelier_propose_le_bouton(self):
         self.assertIn("act(box, 'Appliquer mes remarques', 'review', pr);", WEB)

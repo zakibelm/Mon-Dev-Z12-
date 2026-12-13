@@ -2321,7 +2321,11 @@ def do_review(j, pid):
     if not feedback:
         notice = ' Contexte hote de revue absent ou illisible.'
     p.pop('reserves_acceptees', None)
-    p.pop('remarques_a_appliquer', None)
+    if p.pop('remarques_a_appliquer', None):
+        # Modification d'une solution livree : nouvelle version du plan, nouveaux
+        # compteurs (3 constructions, 2 corrections), comme apres un renouvellement du gel.
+        p['tours_construction'] = 0
+        p['tours_correction'] = 0
     p.update(etat='revue_en_cours', message='Revue en cours (un seul appel modele).' + notice, debut=iso(),
              reviewed_builder=None, approval=None, approval_sha=None, verdict=None, reprise=bool(resume))
     save(j)
