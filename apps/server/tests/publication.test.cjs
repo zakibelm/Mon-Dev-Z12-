@@ -41,6 +41,7 @@ projetGit(PID, {
   'serveur/package.json': '{"scripts":{"start":"node index.js"}}', 'serveur/index.js': '// back-end SQLite\n',
   'tests/api.test.js': '//', 'SPEC.md': 'spec', 'CONTRAT.md': 'c', 'TACHES.md': 't', 'sorties/rapport.json': '{}',
   'bac-a-sable/ui/directions.json': '{}', 'variante-a.html': '<p>a</p>', '.env': 'X=1',
+  'entrees/ui/BRIEF.md': 'brief', 'references/ui/directions.html': '<p>r</p>',
 });
 projetGit(PID_FRONT, { 'index.html': '<p>front</p>' });
 projetGit(PID_ECHEC, { 'index.html': '<p>x</p>', 'serveur/index.js': '' });
@@ -210,6 +211,12 @@ test('Vercel : fichiers envoyés avec leur empreinte, déploiement de production
   assert.strictEqual(b.target, 'production');
   assert.ok(b.files.some((x) => x.file === 'vercel.json') && b.files.some((x) => x.file === 'serveur/index.js'));
   assert.strictEqual(appels.filter((a) => a.url.includes('/v2/files')).length, b.files.length);
+});
+
+test('nom de dépôt proposé : court, sans accents ni sous-titre', () => {
+  assert.strictEqual(Pub.slug('Bibliothèque de quartier — une petite application full stack'), 'bibliotheque-de-quartier');
+  assert.strictEqual(Pub.slug('Réservation de salles'), 'reservation-de-salles');
+  assert.ok(Pub.slug('a'.repeat(30) + ' ' + 'b'.repeat(30)).length <= 40);
 });
 
 test('retrait du démo : bandeau marqué data-mondev-demo, texte long gardé et signalé', () => {
