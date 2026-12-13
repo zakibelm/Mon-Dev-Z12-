@@ -77,8 +77,21 @@ function valeurChamp(champ, marque, maintenant) {
   if (type === 'tel') return { action: 'remplir', valeur: '5145550123' };
   if (type === 'url') return { action: 'remplir', valeur: 'https://exemple.ca' };
   if (type === 'password') return { action: 'remplir', valeur: 'Essai-banc-Mdp-2026' };
+  if (TYPES_TEXTE.has(type) && champNumerique(champ)) {
+    return { action: 'remplir', valeur: /ann[ée]e|year/i.test(String(champ.nom || '')) ? '2020' : nombre(champ.min, champ.max) };
+  }
   if (TYPES_TEXTE.has(type)) return texte(champ, marque);
   return { action: 'ignorer' };
+}
+
+// Champ texte qui attend un nombre (annee, quantite...) : inputmode numerique, motif de chiffres,
+// ou nom/id explicite. On y saisit un nombre plausible plutot que la marque.
+function champNumerique(champ) {
+  const mode = String(champ.inputmode || '').toLowerCase();
+  if (mode === 'numeric' || mode === 'decimal') return true;
+  const motif = String(champ.pattern || '');
+  if (motif && /^\^?(\\d|\[0-9)/.test(motif)) return true;
+  return /^(ann[ée]e|year|age|âge|quantit[ée]|qte|nombre|nb|places|capacit[ée])$/i.test(String(champ.nom || '').trim());
 }
 
 function texte(champ, marque) {
@@ -149,6 +162,8 @@ async function remplirFormulaire(page, index, marque) {
         return {
           i, tag: x.tagName.toLowerCase(), type, min: x.getAttribute('min') || '', max: x.getAttribute('max') || '',
           maxlength: x.getAttribute('maxlength') || '', required: x.required, premierDuGroupe: premier,
+          inputmode: x.getAttribute('inputmode') || '', pattern: x.getAttribute('pattern') || '',
+          nom: x.getAttribute('name') || x.id || '',
           utilisable: visibleEl(x) && !x.disabled && !x.readOnly,
           options: x.tagName === 'SELECT' ? Array.from(x.options).map((o) => ({ value: o.value, disabled: o.disabled })) : [],
         };
@@ -186,16 +201,23 @@ function localiser(page, c) {
     : page.locator(SELECTEUR_BOUTONS).filter({ hasText: c.texte }).first();
 }
 
-// Premier formulaire avec un champ texte visible, ou -1.
+// Formulaire de creation de l ecran : celui qui a le plus de champs texte visibles, hors formulaires
+// de recherche (role="search", ou seulement des champs type=search), ou -1.
 function indexFormulaire(page) {
   return page.evaluate((types) => {
     const visibleEl = (x) => !!(x.offsetWidth || x.offsetHeight || x.getClientRects().length);
     const forms = Array.from(document.querySelectorAll('form'));
+    let meilleur = -1;
+    let score = 0;
     for (let i = 0; i < forms.length; i++) {
-      if (Array.from(forms[i].querySelectorAll('input, textarea')).some((x) =>
-        visibleEl(x) && (x.tagName === 'TEXTAREA' || types.includes((x.getAttribute('type') || '').toLowerCase())))) return i;
+      const f = forms[i];
+      if ((f.getAttribute('role') || '').toLowerCase() === 'search' || f.closest('[role="search"], search')) continue;
+      const textes = Array.from(f.querySelectorAll('input, textarea')).filter((x) =>
+        visibleEl(x) && (x.tagName === 'TEXTAREA' || types.includes((x.getAttribute('type') || '').toLowerCase())));
+      if (!textes.length || textes.every((x) => (x.getAttribute('type') || '').toLowerCase() === 'search')) continue;
+      if (textes.length > score) { score = textes.length; meilleur = i; }
     }
-    return -1;
+    return meilleur;
   }, [...TYPES_TEXTE]).catch(() => -1);
 }
 
@@ -475,4 +497,4 @@ if (require.main === module) {
   principal(process.argv).then(() => process.exit(0), () => process.exit(0));
 }
 
-module.exports = { erreurVisible, marqueur, valeurChamp, dateFuture, chainesDonnees, jsonNonVide, cheminApi, normaliser };
+module.exports = { champNumerique, erreurVisible, marqueur, valeurChamp, dateFuture, chainesDonnees, jsonNonVide, cheminApi, normaliser };

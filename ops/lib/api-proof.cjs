@@ -13,11 +13,17 @@ function debut(arg) {
   return null;
 }
 try {
-  const ast = acorn.parse(src, {ecmaVersion: 'latest'});
+  // Plusieurs scripts separes par un caractere NUL : scripts inline de index.html et fichiers .js
+  // locaux qu'il charge. Chacun est analyse a part, comme script puis comme module.
+  const analyser = (code) => {
+    try { return acorn.parse(code, {ecmaVersion: 'latest'}); }
+    catch { return acorn.parse(code, {ecmaVersion: 'latest', sourceType: 'module'}); }
+  };
+  const asts = src.split('\u0000').filter((c) => c.trim()).map(analyser);
   const fetches = [];
   const apis = [];
   const textes = [];
-  (function walk(n) {
+  const walk = function walk(n) {
     if (!n || typeof n !== 'object') return;
     if (n.type === 'CallExpression') {
       const callee = n.callee;
@@ -31,7 +37,8 @@ try {
       if (Array.isArray(child)) child.forEach(walk);
       else if (child && typeof child === 'object') walk(child);
     }
-  })(ast);
+  };
+  asts.forEach(walk);
   const absolus = [];
   for (const args of fetches) {
     const d = debut(args[0]);
@@ -41,7 +48,7 @@ try {
     if ((ABSOLU.test(t) && !NAMESPACE.test(t)) || RACINE_API.test(t)) absolus.push(t.slice(0, 40));
   }
   if (!fetches.length) {
-    console.log('aucun appel fetch identifie dans les scripts de index.html');
+    console.log('aucun appel fetch identifie dans les scripts de index.html (inline ou fichiers .js locaux)');
     process.exit(1);
   }
   if (absolus.length) {

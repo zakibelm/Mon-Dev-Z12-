@@ -372,8 +372,24 @@ def contract_routes():
     need(not missing,f'declarees={len(declared)}; absentes={len(missing)} : '+', '.join(missing[:5]))
     return f'declarees={len(declared)}; presentes={len(declared)}'
 
+def local_scripts(page):
+    # Fichiers .js locaux charges par index.html (<script src="app.js">), sans sortir du projet.
+    racine=P.resolve()
+    out=[]
+    for tag,attr,raw in page.refs:
+        if tag!='script' or attr!='src':
+            continue
+        url=urllib.parse.urlsplit(raw)
+        if url.scheme or url.netloc or raw.startswith('/'):
+            continue
+        f=(P/urllib.parse.unquote(url.path)).resolve()
+        if f.suffix in ('.js','.mjs') and f.is_file() and (f==racine or racine in f.parents) and f.stat().st_size<2_000_000:
+            out.append(f.read_text(encoding='utf-8',errors='replace'))
+    return out
+
 def relative_api():
-    scripts='\n'.join(html().js)
+    page=html()
+    scripts='\0'.join(page.js+local_scripts(page))
     p=run(['node','--expose-internals','/proof/api-proof.cjs'],data=scripts.encode())
     need(p.returncode==0,p.stdout.decode().strip() or 'audit AST impossible')
     return p.stdout.decode().strip()

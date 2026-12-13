@@ -170,6 +170,33 @@ test('parcours réel : faux magasin dans le navigateur refusé', { skip: SAUT },
   }
 });
 
+test('parcours réel : recherche ignorée, champ année numérique rempli par un nombre', { skip: SAUT }, async () => {
+  const projet = varianteTemoin('ui-recherche-', (h) => h
+    .replace("vue.innerHTML = '<h1>Catalogue</h1><ul id=\"liste\"></ul>';",
+      "vue.innerHTML = '<h1>Catalogue</h1><form role=\"search\" onsubmit=\"return false\"><input type=\"search\" name=\"q\"><button>Chercher</button></form><ul id=\"liste\"></ul>';")
+    .replace("'<label>Auteur <input name=\"auteur\" required></label>",
+      "'<label>Auteur <input name=\"auteur\" required></label><label>Année <input name=\"annee\" inputmode=\"numeric\" required></label>")
+    .replace("const d = Object.fromEntries(new FormData(e.target));",
+      "const d = Object.fromEntries(new FormData(e.target)); if (!/^\\d{4}$/.test(d.annee)) { document.getElementById('etat').textContent = 'Année invalide'; return; }"));
+  const enfant = await demarrer(projet, 18425);
+  try {
+    const r = prouver(18425);
+    assert.strictEqual(r.status, 'pass', r.reason);
+  } finally {
+    enfant.kill();
+    fs.rmSync(projet, { recursive: true, force: true });
+  }
+});
+
+test('champ texte numérique reconnu (inputmode, motif, nom)', () => {
+  const U = require('../lib/ui-proof.cjs');
+  assert.ok(U.champNumerique({ inputmode: 'numeric' }));
+  assert.ok(U.champNumerique({ pattern: '\\d{4}' }));
+  assert.ok(U.champNumerique({ nom: 'annee' }));
+  assert.ok(!U.champNumerique({ nom: 'titre' }));
+  assert.strictEqual(U.valeurChamp({ tag: 'input', type: 'text', inputmode: 'numeric', nom: 'annee' }, 'ZZBANC1234').valeur, '2020');
+});
+
 test('message d erreur visible quand l API ne repond pas', () => {
   const U = require('../lib/ui-proof.cjs');
   assert.ok(U.erreurVisible('Le serveur ne répond pas, réessayez.'));
