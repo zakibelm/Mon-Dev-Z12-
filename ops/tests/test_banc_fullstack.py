@@ -184,6 +184,25 @@ class FumeeGenerique(unittest.TestCase):
         self.assertIn('/sante HTTP 200', resultat)
         self.assertIn('port libere', resultat)
 
+    def test_serveur_qui_ecrit_ses_donnees_dans_un_projet_en_lecture_seule(self):
+        self.p.ecrire('serveur/index.js', """'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+fs.mkdirSync(path.join(__dirname, 'donnees'), { recursive: true });
+fs.writeFileSync(path.join(__dirname, 'donnees', 'livres.json'), '[]');
+""" + INDEX_SALLES.split("'use strict';", 1)[1])
+        os.chmod(self.p.dir / 'serveur', 0o555)
+        self.addCleanup(os.chmod, self.p.dir / 'serveur', 0o755)
+        ancien = os.environ.get('PATH')
+        os.environ['PATH'] = os.path.dirname(shutil.which('node')) + os.pathsep + (ancien or '')
+        try:
+            resultat = PROVE.smoke_generic()
+        finally:
+            os.environ['PATH'] = ancien or ''
+            shutil.rmtree('/tmp/smoke-run', ignore_errors=True)
+        self.assertIn('/sante HTTP 200', resultat)
+        self.assertFalse((self.p.dir / 'serveur' / 'donnees').exists())
+
     def test_point_d_entree_introuvable(self):
         (self.p.dir / 'serveur/index.js').unlink()
         (self.p.dir / 'serveur/app.js').unlink()

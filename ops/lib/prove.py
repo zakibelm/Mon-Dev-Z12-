@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -513,14 +514,30 @@ def health_path():
             return url,True
     return '/',False
 
+def writable_copy():
+    # Le projet est monte en lecture seule : on lance le serveur sur une copie dans /tmp,
+    # pour qu'il puisse creer ses fichiers de donnees (ex. serveur/donnees/livres.json).
+    base=Path('/tmp/smoke-run')
+    if base.exists():
+        shutil.rmtree(base)
+    shutil.copytree(P,base,symlinks=True,ignore=shutil.ignore_patterns('.git'))
+    for root,dirs,files in os.walk(base):
+        for name in dirs+files:
+            target=os.path.join(root,name)
+            if not os.path.islink(target):
+                os.chmod(target,os.stat(target).st_mode|0o200)
+    os.chmod(base,0o700)
+    return base
+
 def smoke_generic():
     clock=time.monotonic
     entry=server_entry()
     path,strict=health_path()
+    work=writable_copy()
     env={'PATH':os.environ.get('PATH','/usr/bin:/bin'),'HOME':'/tmp','LANG':'C.UTF-8','PORT':'8091',
          'HOTE':'127.0.0.1','HOST':'127.0.0.1','NODE_ENV':'test'}
     t=clock()
-    server=subprocess.Popen(['node',entry],cwd=P/'serveur',env=env,
+    server=subprocess.Popen(['node',entry],cwd=work/'serveur',env=env,
                             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     try:
         limit=clock()+12
