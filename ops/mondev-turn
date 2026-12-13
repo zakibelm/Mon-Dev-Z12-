@@ -701,6 +701,29 @@ def external_refs_notice(d):
     return (' Attention : ressources externes dans ' + detail +
             ' ; le banc de preuves hors ligne les refusera. Refais les 2 variantes ou corrige avant la construction.')
 
+MONDEV_BRAND = re.compile(r'mon[\s_-]*dev[\s_-]*z12|mondev\.z12', re.I)
+
+
+def brand_notice(d, p):
+    """Les variantes parlent du sujet de la demande, jamais de la marque de l'Atelier."""
+    if MONDEV_BRAND.search(p.get('titre') or ''):
+        return ''
+    found = []
+    for name in ('variante-a.html', 'variante-b.html', 'index.html'):
+        path = os.path.join(d, name)
+        try:
+            if os.path.islink(path):
+                continue
+            with open(path, encoding='utf-8', errors='replace') as f:
+                if MONDEV_BRAND.search(f.read(2_000_000)):
+                    found.append(name)
+        except OSError:
+            continue
+    if not found:
+        return ''
+    return (' Attention : ' + ', '.join(found) + " reprend la marque de l'Atelier (Mon Dev Z12)"
+            ' au lieu du sujet de la demande. Refais les 2 variantes.')
+
 PROOF2 = 'test -s variante-a.html && test -s variante-b.html && test -s index.html && test -s sorties/ui/POINT2.md'
 
 
@@ -1978,7 +2001,7 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
         if len(bad) >= 2:
             p.update(phase='front1_choisi', message='Variantes trop semblables (identiques sur : %s). Clique Refaire les 2 variantes.' % ', '.join(bad))
         else:
-            p.update(phase='front2', message='Variantes A et B pretes. Regarde l\'apercu.' + external_refs_notice(d))
+            p.update(phase='front2', message='Variantes A et B pretes. Regarde l\'apercu.' + external_refs_notice(d) + brand_notice(d, p))
 
     if notice:
         p['message'] += notice
