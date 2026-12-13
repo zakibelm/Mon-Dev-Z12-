@@ -521,6 +521,12 @@ def writable_copy():
     if base.exists():
         shutil.rmtree(base)
     shutil.copytree(P,base,symlinks=True,ignore=shutil.ignore_patterns('.git'))
+    for root,dirs,files in os.walk(base):
+        for name in dirs+files:
+            target=os.path.join(root,name)
+            if not os.path.islink(target):
+                os.chmod(target,os.stat(target).st_mode|0o200)
+    os.chmod(base,0o700)
     return base
 
 def smoke_generic():
