@@ -192,7 +192,10 @@ def scan():
     return f'{file_count} fichiers texte; zero alerte'
 
 def node_tests():
-    p=run(['node','--test','--test-reporter=tap'],cwd=P/'serveur',timeout=40)
+    # Full stack : tests du back-end dans serveur/. Mode Code : le projet n'a pas toujours de
+    # dossier serveur/, les tests sont alors lancés à la racine du dépôt (avant : FileNotFoundError).
+    folder=P/'serveur' if (P/'serveur').is_dir() and not (P/'serveur').is_symlink() else P
+    p=run(['node','--test','--test-reporter=tap'],cwd=folder,timeout=40)
     text=p.stdout.decode('utf-8','replace')
     nums={key:int(n) for key,n in re.findall(r'^# (tests|pass|fail|skipped|cancelled) (\d+)$',text,re.M)}
     need(p.returncode==0 and nums.get('pass',0)>0 and nums.get('fail')==0 and nums.get('cancelled')==0,
