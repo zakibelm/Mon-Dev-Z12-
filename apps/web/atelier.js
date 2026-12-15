@@ -447,6 +447,42 @@
       if (path === 'build' || path === 'accept-build' || path === 'front2') { box.hasBuildAction = true; }
       return b;
     }
+    // Fichiers sensibles touchés par un tour : avertissement seulement, l'utilisateur accepte ou refuse.
+    function appendSensibles(box, pr) {
+      var sb = pr.sensibles; var n = sb.total || sb.fichiers.length;
+      var etats = { A: 'ajouté', M: 'modifié', D: 'supprimé' }; var types = { secret: 'secret ou clé', deploiement: 'déploiement' };
+      if (sb.decision) {
+        box.appendChild(el('div', 'at-empty', 'Fichiers sensibles : changements ' + (sb.decision === 'acceptee' ? 'acceptés.' : 'refusés, état d’avant remis.') +
+          (sb.non_restaures && sb.non_restaures.length ? ' Non restaurés : ' + sb.non_restaures.join(', ') + '.' : '')));
+        return;
+      }
+      var w = el('div', 'at-alerte at-sensibles', '');
+      w.appendChild(el('div', 't', 'Attention : ' + n + (n > 1 ? ' fichiers sensibles touchés' : ' fichier sensible touché') + ' par la construction'));
+      w.appendChild(el('div', 'at-empty at-liste-fichiers', sb.fichiers.map(function (f) { return f.chemin + ' (' + etats[f.etat] + ', ' + types[f.type] + ')'; }).join('\n') + (n > sb.fichiers.length ? '\n…' : '')));
+      w.appendChild(el('div', 'at-empty', 'Rien n’est bloqué. Accepte si ce changement est voulu ; refuse pour remettre ces fichiers dans leur état d’avant.'));
+      box.appendChild(w);
+      act(box, 'Accepter les fichiers sensibles', 'sensibles/accepter', pr);
+      act(box, 'Refuser et remettre l’état d’avant', 'sensibles/refuser', pr, null, 'Remettre ' + (n > 1 ? 'ces ' + n + ' fichiers' : 'ce fichier') + ' dans leur état d’avant la construction ?');
+    }
+    // Relecture du diff par l'auditeur, sans le rapport du constructeur (avis, non bloquant).
+    function appendRelecture(box, pr) {
+      var rl = pr.relecture; var qui = rl.auditeur || 'l’auditeur';
+      if (rl.statut === 'terminee' && rl.verdict) {
+        var m = el('div', 'at-verdict', ''); m.setAttribute('data-verdict', rl.verdict);
+        m.appendChild(el('div', 'at-fort', 'Relecture du diff par ' + qui + ' (sans le rapport du constructeur) : ' + rl.verdict));
+        if (rl.resume) { m.appendChild(el('div', 'at-resume', rl.resume)); }
+        (rl.remarques || []).forEach(function (r) {
+          var d = el('div', 'at-empty at-remarque', '[' + r.id + '] (' + r.gravite + ')' + (r.fichier ? ' ' + r.fichier + ' : ' : ' ') + r.constat);
+          d.setAttribute('data-gravite', String(r.gravite || '').toLowerCase());
+          if (r.correctif) { d.appendChild(el('div', 'at-correctif', 'Correctif proposé : ' + r.correctif)); }
+          m.appendChild(d);
+        });
+        box.appendChild(m);
+      } else {
+        box.appendChild(el('div', 'at-empty', 'Relecture du diff par ' + qui + ' ' + (rl.statut === 'echec' ? 'échouée' : 'non lancée') + (rl.motif ? ' : ' + rl.motif : '') + '.'));
+      }
+      if (rl.relancable) { act(box, 'Relancer la relecture du diff', 'relecture', pr); }
+    }
     function actions(box) { if (!box.zoneActions) { box.zoneActions = el('div', 'at-actions'); box.appendChild(box.zoneActions); } return box.zoneActions; }
     function dirBlock(box, pr) {
       if (!((pr.phase === 'front1' || pr.phase === 'front1_choisi') && pr.etat === 'construit')) { return; }
@@ -588,6 +624,8 @@
       if (!running && (pr.etat === 'construction_echec' || (pr.etat === 'construit' && pr.phase === 'complet'))) {
         appendProofSummary(box, pr);
       }
+      if (!running && pr.sensibles) { appendSensibles(box, pr); }
+      if (!running && pr.relecture && pr.phase === 'complet' && pr.etat === 'construit') { appendRelecture(box, pr); }
       if (pr.phase === 'complet' && pr.etat === 'construit') {
         if (!Array.isArray(pr.bilan) && pr.modeEff !== 'code') {
           var bl = el('div', 'at-empty at-fort', 'Chargement du bilan…'); box.appendChild(bl);
@@ -696,7 +734,7 @@
         if (pr.etat === 'revue_terminee' && pr.verdict && !shown[vk]) { shown[vk] = 1; showVerdict(pr); }
         var existing = cards[pr.id];
         if (!(idx === 0 || running || pr.id === cur.pid || (existing && (existing.running || existing.modeWasEditable || existing.zipWasAdvertised)))) { return; }
-        var sg = [modeEditable(pr), pr.zip_disponible === true, pr.etat, pr.phase, pr.message, JSON.stringify(pr.activite), JSON.stringify(pr.bilan), JSON.stringify(pr.diagnostic_echec), pr.rapport_preuves, pr.dernier_refus && pr.dernier_refus.date, pr.dernier_refus && pr.dernier_refus.motif, pr.contrat, pr.verdict, pr.mode, pr.modeEff, pr.variante, pr.direction].join('|');
+        var sg = [modeEditable(pr), pr.zip_disponible === true, pr.etat, pr.phase, pr.message, JSON.stringify(pr.activite), JSON.stringify(pr.bilan), JSON.stringify(pr.diagnostic_echec), JSON.stringify(pr.sensibles), JSON.stringify(pr.relecture), pr.rapport_preuves, pr.dernier_refus && pr.dernier_refus.date, pr.dernier_refus && pr.dernier_refus.motif, pr.contrat, pr.verdict, pr.mode, pr.modeEff, pr.variante, pr.direction].join('|');
         if (cards[pr.id] && cards[pr.id].sig === sg) { return; }
         var nb = renderCard(pr); nb.sig = sg;
         var avant = cards[pr.id];

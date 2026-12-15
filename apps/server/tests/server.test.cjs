@@ -342,3 +342,36 @@ test('bilan Full stack: contrôles du banc et motif court, zip inchangé', async
   // Mode Code : un contrôle hors tests/frozen/secrets rend le zip indisponible, comme avant.
   assert.strictEqual(j.projets.find((x) => x.id === PIDC).zip_disponible, false);
 });
+
+// --- fichiers sensibles (avertissement, jamais bloquant) et relecture du diff ---
+test('fichiers sensibles: projection filtrée et décision envoyée au tour', async () => {
+  _fs.rmSync(TREQ, { force: true });
+  _fs.writeFileSync(TST, JSON.stringify({ projets: [
+    { id: PIDF, titre: 'Bibliothèque', etat: 'construit', phase: 'complet', mode_eff: 'fullstack',
+      sensibles: { fichiers: [{ chemin: '.env', type: 'secret', etat: 'A' }, { chemin: 'x', type: 'autre', etat: 'A' },
+        { chemin: 'Dockerfile', type: 'deploiement', etat: 'M' }], total: 2, decision: null, date: '2026-12-15T10:00:00Z' },
+      relecture: { statut: 'terminee', auditeur: 'ChatGPT', verdict: 'REVISE', resume: 'r', base: 'a'.repeat(40),
+        remarques: [{ id: 'F1', gravite: 'high', fichier: 'serveur/index.js', constat: 'c', correctif: 'f' }] } }] }));
+  const p = (await getTurns()).projets.find((x) => x.id === PIDF);
+  assert.deepStrictEqual(p.sensibles, { fichiers: [{ chemin: '.env', type: 'secret', etat: 'A' },
+    { chemin: 'Dockerfile', type: 'deploiement', etat: 'M' }], total: 2, decision: null });
+  assert.strictEqual(p.relecture.verdict, 'REVISE');
+  assert.strictEqual(p.relecture.relancable, true);
+  assert.deepStrictEqual(p.relecture.remarques[0], { id: 'F1', gravite: 'high', fichier: 'serveur/index.js', constat: 'c', correctif: 'f' });
+  assert.strictEqual((await postU('/api/turns/' + PIDF + '/sensibles/refuser')).status, 202);
+  assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'sensibles', id: PIDF, decision: 'refuser' });
+  _fs.rmSync(TREQ, { force: true });
+  assert.strictEqual((await postU('/api/turns/' + PIDF + '/sensibles/effacer')).status, 404);
+  assert.strictEqual((await call({ host: '127.0.0.1', port, method: 'POST', path: '/api/turns/' + PIDF + '/sensibles/accepter' })).status, 405);
+  // La relance de la relecture exige les appels au modèle ouverts (absents en test).
+  assert.strictEqual((await postU('/api/turns/' + PIDF + '/relecture')).status, 403);
+  assert.strictEqual(_fs.existsSync(TREQ), false);
+});
+test('fichiers sensibles: décision refusée pendant un travail en cours', async () => {
+  _fs.rmSync(TREQ, { force: true });
+  _fs.writeFileSync(TST, JSON.stringify({ projets: [
+    { id: PIDF, titre: 'Bibliothèque', etat: 'construit', phase: 'complet', mode_eff: 'fullstack',
+      activite: { etape: 'relecture' }, sensibles: { fichiers: [{ chemin: '.env', type: 'secret', etat: 'A' }], decision: null } }] }));
+  assert.strictEqual((await postU('/api/turns/' + PIDF + '/sensibles/accepter')).status, 409);
+  assert.strictEqual(_fs.existsSync(TREQ), false);
+});

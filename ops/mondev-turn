@@ -1254,6 +1254,7 @@ ACTIVITY_STEPS = {
     'construction': ('Construction de la solution', 240),
     'verification': ('Vérification des preuves', 15),
     'correction': ('Correction de la solution', 180),
+    'relecture': ('Relecture du diff par l’auditeur', 300),
 }
 RENEWAL_BLOCKED_MESSAGE = 'Renouvellement du gel bloqué. Faites vérifier le plan et le gel avant de relancer.'
 
@@ -1848,6 +1849,394 @@ def build_changes(project, base):
     return len(present), bool(changes or pending)
 
 
+# --- Fichiers sensibles : avertissement seulement, jamais de blocage --------------------------
+# Quand un tour touche un fichier sensible (.env, clés, configuration de déploiement), la
+# construction continue ; Mon Dev affiche un avertissement et l'utilisateur accepte ou refuse.
+# Refuser remet ces fichiers dans leur état d'avant le tour (contenu gardé dans une sauvegarde
+# lisible par root seulement, jamais dans turns.json).
+SENSIBLES_DIR = os.environ.get('MONDEV_SENSIBLES', '/var/lib/mondev-turns/sensibles')
+SENSIBLES_EXEMPLES = r'(^|/)\.env\.(example|sample|template|dist)$'
+SENSIBLES_SECRETS = (r'(^|/)(\.env(\.[^/]+)?|[^/]+\.(pem|key|p12|pfx|jks|keystore|ppk|gpg|asc)'
+                     r'|id_(rsa|dsa|ecdsa|ed25519)|\.npmrc|\.pypirc|\.netrc|\.git-credentials'
+                     r'|credentials(\.[^/]+)?|secrets?(\.[^/]+)?|service-account[^/]*\.json)$')
+SENSIBLES_DEPLOIEMENT = (r'(^|/)(Dockerfile[^/]*|(docker-)?compose[^/]*\.ya?ml|\.github/workflows/[^/]+'
+                         r'|\.gitlab-ci\.yml|vercel\.json|netlify\.toml|fly\.toml|render\.ya?ml|Procfile'
+                         r'|ecosystem\.config\.[cm]?js|nginx[^/]*\.conf|[^/]+\.service|deploy[^/]*\.sh|\.htaccess)$')
+SENSIBLES_MAX_FICHIERS = 200
+SENSIBLES_MAX_OCTETS = 256 * 1024
+SENSIBLES_TYPES = {'secret': 'secret ou clé', 'deploiement': 'configuration de déploiement'}
+
+# Lu par orch-exec (propriétaire des projets) : root ne suit aucun chemin écrit par le constructeur.
+SENSIBLES_SCAN = r'''
+import base64, hashlib, json, os, re, stat, sys
+root, exemples, secrets_, deploiement, max_files, max_bytes = sys.argv[1:7]
+exemples, secrets_, deploiement = (re.compile(p, re.I) for p in (exemples, secrets_, deploiement))
+out = {}
+for cur, dirs, files in os.walk(root):
+    dirs[:] = sorted(x for x in dirs if x not in ('.git', 'node_modules')
+                     and not os.path.islink(os.path.join(cur, x)))
+    for name in sorted(files):
+        full = os.path.join(cur, name)
+        rel = os.path.relpath(full, root).replace(os.sep, '/')
+        if exemples.search(rel):
+            continue
+        kind = 'secret' if secrets_.search(rel) else 'deploiement' if deploiement.search(rel) else None
+        if not kind:
+            continue
+        if len(out) >= int(max_files):
+            print(json.dumps({'erreur': 'trop de fichiers sensibles'})); sys.exit(0)
+        try:
+            fd = os.open(full, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError:
+            out[rel] = {'type': kind, 'lien': True}
+            continue
+        with os.fdopen(fd, 'rb') as f:
+            info = os.fstat(f.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                out[rel] = {'type': kind, 'lien': True}
+                continue
+            data = f.read(int(max_bytes) + 1)
+        entry = {'type': kind, 'sha256': hashlib.sha256(data).hexdigest()}
+        if len(data) <= int(max_bytes):
+            entry['b64'] = base64.b64encode(data).decode('ascii')
+        else:
+            entry['trop_gros'] = True
+            entry['sha256'] = None
+        out[rel] = entry
+print(json.dumps({'fichiers': out}))
+'''
+
+SENSIBLES_RESTORE = r'''
+import base64, json, os, sys
+root = os.path.realpath(sys.argv[1])
+todo = json.load(sys.stdin)
+done, skipped = [], []
+for rel, entry in todo.items():
+    path = os.path.realpath(os.path.join(root, rel))
+    if os.path.commonpath([root, path]) != root or '/.git/' in '/' + rel + '/':
+        skipped.append(rel); continue
+    try:
+        if entry is None:
+            if os.path.islink(path) or os.path.isfile(path):
+                os.unlink(path)
+        else:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = path + '.mondev-restauration'
+            with open(tmp, 'wb') as f:
+                f.write(base64.b64decode(entry))
+            os.replace(tmp, path)
+        done.append(rel)
+    except OSError:
+        skipped.append(rel)
+print(json.dumps({'restaures': done, 'ignores': skipped}))
+'''
+
+
+def sensitive_kind(path):
+    if re.search(SENSIBLES_EXEMPLES, path, re.I):
+        return None
+    if re.search(SENSIBLES_SECRETS, path, re.I):
+        return 'secret'
+    if re.search(SENSIBLES_DEPLOIEMENT, path, re.I):
+        return 'deploiement'
+    return None
+
+
+def sensitive_scan(project):
+    """{chemin: {type, sha256, b64?}} des fichiers sensibles du projet, ou None si illisible."""
+    try:
+        r = as_orch('/usr/bin/python3', '-I', '-c', SENSIBLES_SCAN, project, SENSIBLES_EXEMPLES,
+                    SENSIBLES_SECRETS, SENSIBLES_DEPLOIEMENT, str(SENSIBLES_MAX_FICHIERS),
+                    str(SENSIBLES_MAX_OCTETS), timeout=60)
+        data = json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    files = data.get('fichiers') if isinstance(data, dict) else None
+    return files if isinstance(files, dict) else None
+
+
+def sensitive_diff(before, after):
+    """Fichiers sensibles ajoutés (A), modifiés (M) ou supprimés (D) entre deux relevés."""
+    changes = []
+    for path in sorted(set(before) | set(after)):
+        old, new = before.get(path), after.get(path)
+        if old is None:
+            state = 'A'
+        elif new is None:
+            state = 'D'
+        elif old.get('sha256') is None or old.get('sha256') != new.get('sha256') or old.get('lien') != new.get('lien'):
+            state = 'M'
+        else:
+            continue
+        kind = (new or old).get('type') or sensitive_kind(path) or 'secret'
+        changes.append({'chemin': path[:200], 'type': kind, 'etat': state})
+    return changes
+
+
+def sensitive_backup_path(pid):
+    return os.path.join(SENSIBLES_DIR, pid + '.json')
+
+
+def sensitive_backup_read(pid):
+    try:
+        data = json.loads(readsafe(sensitive_backup_path(pid), 64 << 20) or b'null')
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) and isinstance(data.get('avant'), dict) else None
+
+
+def sensitive_backup_write(pid, value):
+    os.makedirs(SENSIBLES_DIR, mode=0o700, exist_ok=True)
+    os.chmod(SENSIBLES_DIR, 0o700)
+    fd, tmp = tempfile.mkstemp(dir=SENSIBLES_DIR, prefix='.s-')
+    with os.fdopen(fd, 'w') as f:
+        os.fchmod(f.fileno(), 0o600)
+        json.dump(value, f)
+    os.replace(tmp, sensitive_backup_path(pid))
+
+
+def sensitive_baseline(p, pid, scan):
+    """Etat de référence : si une décision attend encore, l'état d'avant le tour précédent est gardé."""
+    pending = p.get('sensibles') if isinstance(p.get('sensibles'), dict) else None
+    previous = sensitive_backup_read(pid) if pending and pending.get('decision') is None else None
+    if not previous:
+        return dict(scan)
+    merged = dict(scan)
+    for entry in pending.get('fichiers') or []:
+        path = entry.get('chemin') if isinstance(entry, dict) else None
+        if not isinstance(path, str):
+            continue
+        if path in previous['avant']:
+            merged[path] = previous['avant'][path]
+        else:
+            merged.pop(path, None)
+    return merged
+
+
+def record_sensitive(p, pid, baseline, project):
+    """Compare après le tour, garde la sauvegarde et ajoute l'avertissement. Ne bloque jamais."""
+    if baseline is None:
+        return ''
+    after = sensitive_scan(project)
+    if after is None:
+        return ' Contrôle des fichiers sensibles indisponible.'
+    changes = sensitive_diff(baseline, after)
+    if not changes:
+        pending = p.get('sensibles')
+        if isinstance(pending, dict) and pending.get('decision') is None:
+            p.pop('sensibles', None)
+        return ''
+    try:
+        sensitive_backup_write(pid, {'avant': {c['chemin']: baseline.get(c['chemin']) for c in changes
+                                               if baseline.get(c['chemin']) is not None},
+                                     'apres': {c['chemin']: (after.get(c['chemin']) or {}).get('sha256')
+                                               for c in changes}})
+    except OSError:
+        return ' Fichiers sensibles touchés, mais leur sauvegarde a échoué : refus impossible.'
+    p['sensibles'] = {'fichiers': changes[:30], 'total': len(changes), 'decision': None, 'date': iso()}
+    n = len(changes)
+    return (' Attention : %d fichier%s sensible%s touché%s (%s). Accepte ou refuse ce changement.'
+            % (n, 's' if n > 1 else '', 's' if n > 1 else '', 's' if n > 1 else '',
+               ', '.join(c['chemin'] for c in changes[:3]) + (' …' if n > 3 else '')))
+
+
+def commit_refusal(d):
+    if as_orch('git', '-C', d, 'add', '-A').returncode:
+        return 'git add'
+    rc = as_orch('git', '-C', d, 'diff', '--cached', '--quiet').returncode
+    if rc == 0:
+        return None
+    if rc != 1:
+        return 'git diff'
+    if as_orch('git', '-C', d, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q',
+               '-m', 'Fichiers sensibles : changements refusés par l’utilisateur').returncode:
+        return 'git commit'
+    return None
+
+
+def do_sensitive(j, pid, decision):
+    p = find(j, pid)
+    if not p:
+        return
+    pending = p.get('sensibles')
+    if not isinstance(pending, dict) or pending.get('decision') is not None:
+        p['message'] = 'Aucun changement de fichier sensible en attente de décision.'
+        return
+    if str(p.get('etat', '')).endswith('_en_cours') or p.get('activite'):
+        p['message'] = 'Un travail est en cours sur ce projet : décide une fois terminé.'
+        return
+    if decision == 'accepter':
+        pending.update(decision='acceptee', date_decision=iso())
+        p['message'] = 'Changements des fichiers sensibles acceptés.'
+        return
+    backup = sensitive_backup_read(pid)
+    if backup is None:
+        p['message'] = 'Sauvegarde des fichiers sensibles introuvable : refus impossible.'
+        return
+    d = os.path.join(PROJ, pid)
+    status = as_orch('git', '-C', d, 'status', '--porcelain', '--untracked-files=all')
+    if status.returncode or status.stdout.strip():
+        p['message'] = 'Le dépôt du projet a des changements non enregistrés : refus impossible pour le moment.'
+        return
+    current = sensitive_scan(d)
+    if current is None:
+        p['message'] = 'Fichiers sensibles illisibles : refus impossible pour le moment.'
+        return
+    todo, changed = {}, []
+    for entry in pending.get('fichiers') or []:
+        path = entry.get('chemin')
+        expected = backup.get('apres', {}).get(path)
+        now = (current.get(path) or {}).get('sha256')
+        if now != expected:
+            changed.append(path)
+            continue
+        old = backup['avant'].get(path)
+        if old is not None and 'b64' not in old:
+            changed.append(path)
+            continue
+        todo[path] = old['b64'] if old is not None else None
+    try:
+        r = as_orch('/usr/bin/python3', '-I', '-c', SENSIBLES_RESTORE, d, input=json.dumps(todo), timeout=60)
+        result = json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        result = None
+    if not isinstance(result, dict):
+        p['message'] = 'La restauration des fichiers sensibles a échoué. Rien n’a été enregistré dans Git.'
+        return
+    err = commit_refusal(d) if result.get('restaures') else None
+    skipped = changed + list(result.get('ignores') or [])
+    pending.update(decision='refusee', date_decision=iso(), restaures=len(result.get('restaures') or []),
+                   non_restaures=[str(x)[:200] for x in skipped][:30])
+    message = 'Changements des fichiers sensibles refusés : %d fichier(s) remis dans leur état d’avant.' % len(result.get('restaures') or [])
+    if skipped:
+        message += ' Non restaurés (modifiés depuis ou trop gros) : ' + ', '.join(skipped[:3]) + ('…' if len(skipped) > 3 else '') + '.'
+    if err:
+        message += ' Enregistrement Git échoué (' + err + ').'
+    message += ' Les preuves n’ont pas été repassées.'
+    p['message'] = message
+
+
+# --- Relecture du diff par l'auditeur ------------------------------------------------------
+# Après une construction complète, l'auditeur (le fournisseur opposé au constructeur, ChatGPT
+# quand Claude construit) relit lui-même le diff et les fichiers. Le rapport du constructeur
+# ne lui est jamais transmis. Le verdict est un avis affiché, il ne bloque pas la livraison.
+INSPECTION_SECONDS = 900
+INSPECTION_MIN_SECONDS = 120
+INSPECTION_RESERVE_SECONDS = 60
+INSPECTION_CONSIGNE = (
+    "Relecture indépendante d'une construction faite par l'autre fournisseur.\n"
+    "Aucun rapport, résumé ni justification du constructeur ne t'est fourni, volontairement : "
+    "juge uniquement d'après le manifeste, le diff ci-dessus et les fichiers du dépôt.\n"
+    "Lis chaque fichier ajouté ou modifié. Cherche les défauts réels : écart au plan, bogue, faille de sécurité, "
+    "secret écrit en clair, test affaibli ou supprimé, fichier de déploiement ou de configuration modifié sans raison.\n"
+    "Écris summary, evidence et fix en français.\n"
+)
+
+
+@contextmanager
+def host_feedback(text):
+    group = grp.getgrnam('orch-exec').gr_gid
+    with tempfile.TemporaryDirectory(prefix='mondev-relecture-') as temp:
+        os.chown(temp, 0, group)
+        os.chmod(temp, 0o750)
+        file = Path(temp) / 'consigne.txt'
+        fd = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640)
+        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            os.fchown(stream.fileno(), 0, group)
+            os.fchmod(stream.fileno(), 0o640)
+            stream.write(text)
+        yield file
+
+
+def inspection_timeout(deadline):
+    if deadline is None:
+        return None
+    available = int(deadline - monotonic_now() - INSPECTION_RESERVE_SECONDS)
+    limit = min(INSPECTION_SECONDS, available)
+    return limit if limit >= INSPECTION_MIN_SECONDS else None
+
+
+def run_inspection(j, p, pid, base, bld):
+    """Lance la relecture du diff base..état actuel. Renvoie la phrase à ajouter au message."""
+    rev = 'codex' if bld == 'claude' else 'claude'
+    d = os.path.join(PROJ, pid)
+    info = {'statut': 'non_lancee', 'auditeur': NAMES[rev], 'constructeur': NAMES[bld], 'base': base, 'date': iso()}
+    p['relecture'] = info
+    if not os.path.exists(FLAG):
+        info['motif'] = 'appels au modèle fermés'
+        return ' Relecture du diff non lancée (appels au modèle fermés).'
+    try:
+        gate = subprocess.run([GATE, rev], capture_output=True, text=True, timeout=30)
+        if gate.returncode == 75:
+            info['motif'] = 'crédit épuisé pour %s' % NAMES[rev]
+            return ' Relecture du diff non lancée : crédit épuisé pour %s.' % NAMES[rev]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    limit = inspection_timeout(service_deadline())
+    if limit is None:
+        info['motif'] = 'temps restant insuffisant'
+        return ' Relecture du diff non lancée : temps restant insuffisant. Relance-la depuis la carte.'
+    out = os.path.join(ART, pid + '-relecture')
+    tour = min(3, max(1, p.get('tours_construction', 0)))
+    start_activity(p, 'relecture', 1, 1, tour)
+    save(j)
+    code, stdout = None, ''
+    try:
+        with host_feedback(INSPECTION_CONSIGNE) as consigne:
+            r = as_orch(RUN, 'inspect', '--host', bld, '--builder', bld, '--provider', rev, '--cli', WRAP[rev],
+                        '--repo', d, '--plan', os.path.join(d, 'PLAN.md'), '--base', base,
+                        '--feedback', str(consigne), '--artifacts', out, '--timeout', str(limit), timeout=limit + 60)
+            code, stdout = r.returncode, r.stdout
+    except subprocess.TimeoutExpired:
+        code = 124
+    except (OSError, KeyError, subprocess.SubprocessError):
+        code = -1
+    finally:
+        p.pop('activite', None)
+    try:
+        record, _, _ = current_review(stdout, out, mode='inspect')
+        rep = record.get('response')
+        if code != 0 or record.get('status') != 'completed' or not isinstance(rep, dict) \
+                or rep.get('verdict') not in ('APPROVED', 'REVISE', 'BLOCKED'):
+            raise ValueError(str(record.get('error') or 'relecture inachevée')[:200])
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        info.update(statut='echec', motif=str(exc)[:200] or 'relecture illisible', code=code)
+        return ' Relecture du diff par %s échouée (code %s). Relance-la depuis la carte.' % (NAMES[rev], code)
+    remarks = []
+    for f in (rep.get('findings') or [])[:10]:
+        if isinstance(f, dict):
+            remarks.append({k: str(f.get(sk, ''))[:400] for k, sk in (('id', 'id'), ('gravite', 'severity'), ('fichier', 'path'), ('constat', 'evidence'), ('correctif', 'fix'))})
+    info.update(statut='terminee', verdict=rep['verdict'], resume=str(rep.get('summary', ''))[:600],
+                remarques=remarks, artefacts=pid + '-relecture')
+    n = len(rep.get('findings') or [])
+    return ' Relecture du diff par %s : %s (%d remarque%s).' % (NAMES[rev], rep['verdict'], n, 's' if n > 1 else '')
+
+
+def do_inspection(j, pid):
+    p = find(j, pid)
+    if not p:
+        return
+    info = p.get('relecture')
+    base = info.get('base') if isinstance(info, dict) else None
+    if p.get('etat') != 'construit' or p.get('phase') != 'complet' or not isinstance(base, str) \
+            or not re.fullmatch(r'[0-9a-f]{40}', base):
+        p['message'] = 'Relecture du diff disponible après une construction complète.'
+        return
+    if p.get('activite') or any(str(o.get('etat', '')).endswith('_en_cours') for o in j['projets']):
+        p['message'] = 'Un travail est déjà en cours.'
+        return
+    d = os.path.join(PROJ, pid)
+    if as_orch('git', '-C', d, 'status', '--porcelain', '--untracked-files=all').stdout.strip():
+        p['message'] = 'Le dépôt du projet a des changements non enregistrés : relecture refusée.'
+        return
+    bld = BUILDERS.get(info.get('constructeur'), 'claude')
+    p['message'] = 'Relecture du diff relancée.' + run_inspection(j, p, pid, base, bld)
+
+
+BUILDERS = {v: k for k, v in NAMES.items()}
+SENSITIVE_ROUND = {}
+
+
 def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=None):
     p = find(j, pid)
     if not p or (stage is None and ((p.get('etat') not in ('revue_terminee', 'construction_echec') and not (p.get('etat') == 'construit' and p.get('phase') in ('front2', 'complet') and p.get('variante'))) or not build_ok(p))):
@@ -1975,6 +2364,12 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
     if stage in (1, 2):
         append_plan(p, 'Etape front-end %d' % stage, FRONT1 if stage == 1 else FRONT2)
     os.chmod(d, 0o2775)
+    if feedback is not None and pid in SENSITIVE_ROUND:
+        sensitive_before = SENSITIVE_ROUND[pid]
+    else:
+        scan = sensitive_scan(d)
+        sensitive_before = sensitive_baseline(p, pid, scan) if scan is not None else None
+        SENSITIVE_ROUND[pid] = sensitive_before
     files, directories = {}, {}
     exclude_failed = preparation_failed = False
     try:
@@ -2094,6 +2489,8 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
     p.update(etat=('construit' if ok else 'construction_echec'), code=code, statut=st, fin=iso(),
              message=('Construction terminee (%d fichier(s)).' % nf if has_changes else
                       'Relance sans changement de fichier : preuves repassees.') if ok else 'La construction a echoue (code %s, statut %s, %d fichier(s)).' % (code, st, nf))
+    if ok:
+        p['message'] += record_sensitive(p, pid, sensitive_before, d)
     if ok and stage is None:
         p['phase'] = 'complet'
         p['message'] += taches_bilan(d)
@@ -2117,6 +2514,8 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
                     subprocess.run(['/usr/local/sbin/mondev-bilan', d], timeout=300)
                 except Exception:
                     pass
+        if has_changes:
+            p['message'] += run_inspection(j, p, pid, h0, bld)
 
     if stage == 0:
         if ok:
@@ -2183,14 +2582,14 @@ for _, dirs, files, directory in os.fwalk('.', follow_symlinks=False):
 """
 
 
-def current_review(stdout, out):
+def current_review(stdout, out, mode='review'):
     reported = []
     for line in stdout.splitlines():
         try:
             event = json.loads(line)
         except ValueError:
             continue
-        if isinstance(event, dict) and event.get('mode') == 'review' and 'artifacts' in event:
+        if isinstance(event, dict) and event.get('mode') == mode and 'artifacts' in event:
             reported.append(event['artifacts'])
     if len(reported) != 1 or not isinstance(reported[0], str):
         raise ValueError('dossier de revue absent ou ambigu dans la sortie du runner')
@@ -2944,6 +3343,10 @@ def main():
         do_build(j, r['id'])
     elif r.get('action') == 'accept_build' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
         do_accept_build(j, r['id'])
+    elif r.get('action') == 'sensibles' and set(r) == {'action', 'id', 'decision'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']) and r['decision'] in ('accepter', 'refuser'):
+        do_sensitive(j, r['id'], r['decision'])
+    elif r.get('action') == 'relecture' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
+        do_inspection(j, r['id'])
     elif r.get('action') == 'resolve' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
         do_resolve(j, r['id'])
     elif r.get('action') == 'apply' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):

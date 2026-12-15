@@ -115,7 +115,8 @@ function cleanQ(a) {
 }
 function projectionActivite(a) {
   const labels = {testeur:'Préparation des tests indépendants', construction:'Construction de la solution',
-                  verification:'Vérification des preuves', correction:'Correction de la solution'};
+                  verification:'Vérification des preuves', correction:'Correction de la solution',
+                  relecture:'Relecture du diff par l’auditeur'};
   const between = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
   if (!a || typeof a !== 'object' || Array.isArray(a) || !Object.hasOwn(labels, a.etape) ||
       a.nom_etape !== labels[a.etape] || !between(a.sur, 1, 3) || !between(a.numero, 1, a.sur) ||
@@ -124,6 +125,36 @@ function projectionActivite(a) {
       !Number.isFinite(Date.parse(a.depuis))) return null;
   const {etape, nom_etape, numero, sur, tour, tours_max, depuis, attendu_secondes} = a;
   return {etape, nom_etape, numero, sur, tour, tours_max, depuis, attendu_secondes};
+}
+// Fichiers sensibles touchés par un tour : avertissement, l'utilisateur accepte ou refuse.
+function projectionSensibles(x) {
+  if (!x || typeof x !== 'object' || Array.isArray(x) || !Array.isArray(x.fichiers)) return null;
+  const fichiers = x.fichiers.slice(0, 30).filter((f) => f && typeof f.chemin === 'string' &&
+    ['secret', 'deploiement'].includes(f.type) && ['A', 'M', 'D'].includes(f.etat))
+    .map((f) => ({ chemin: f.chemin.slice(0, 200), type: f.type, etat: f.etat }));
+  if (!fichiers.length) return null;
+  const decision = ['acceptee', 'refusee'].includes(x.decision) ? x.decision : null;
+  const total = Number.isInteger(x.total) && x.total >= fichiers.length ? Math.min(x.total, 9999) : fichiers.length;
+  const out = { fichiers, total, decision };
+  if (decision === 'refusee' && Array.isArray(x.non_restaures)) {
+    out.non_restaures = x.non_restaures.filter((c) => typeof c === 'string').slice(0, 30).map((c) => c.slice(0, 200));
+  }
+  return out;
+}
+// Relecture du diff par l'auditeur (avis, non bloquant).
+function projectionRelecture(x) {
+  if (!x || typeof x !== 'object' || Array.isArray(x) || !['terminee', 'echec', 'non_lancee'].includes(x.statut)) return null;
+  const s = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
+  const out = { statut: x.statut, auditeur: s(x.auditeur, 20), date: s(x.date, 20), motif: s(x.motif, 200),
+    relancable: typeof x.base === 'string' && /^[0-9a-f]{40}$/.test(x.base) };
+  if (x.statut === 'terminee' && ['APPROVED', 'REVISE', 'BLOCKED'].includes(x.verdict)) {
+    out.verdict = x.verdict;
+    out.resume = s(x.resume, 600);
+    out.remarques = Array.isArray(x.remarques) ? x.remarques.slice(0, 10).map((r) => ({
+      id: s(r && r.id, 40), gravite: s(r && r.gravite, 20), fichier: s(r && r.fichier, 200),
+      constat: s(r && r.constat, 400), correctif: s(r && r.correctif, 400) })) : [];
+  }
+  return out;
 }
 const FAILURE_ACTIONS = {
   git_etat_illisible: 'Faire vérifier le dépôt Git avant de relancer.',
@@ -496,6 +527,10 @@ function readTurns() {
         projected.bilan = bilan;
         projected.rapport_preuves = typeof o.preuves === 'string' && o.preuves.length > 0;
       }
+      const sensibles = projectionSensibles(o.sensibles);
+      if (sensibles) projected.sensibles = sensibles;
+      const relecture = projectionRelecture(o.relecture);
+      if (relecture) projected.relecture = relecture;
       const refus = o.dernier_refus;
       if (refus && typeof refus === 'object' && !Array.isArray(refus) &&
           typeof refus.date === 'string' && typeof refus.motif === 'string') {
@@ -720,6 +755,21 @@ const tm = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/review$/.exec(req.url);
       if (projetEnCours(tab[1])) return send(res, 409, { error: 'en_cours' });
       if (!fs.existsSync('/etc/mondev/turns-enabled')) return send(res, 403, { error: 'turns_disabled' });
       if (!writeTurnReq({ action: 'accept_build', id: tab[1] })) return send(res, 409, { error: 'busy' });
+      return send(res, 202, { ok: true });
+    }
+    const tsb = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/sensibles\/(accepter|refuser)$/.exec(req.url);
+    if (tsb) {
+      if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
+      if (projetEnCours(tsb[1])) return send(res, 409, { error: 'en_cours' });
+      if (!writeTurnReq({ action: 'sensibles', id: tsb[1], decision: tsb[2] })) return send(res, 409, { error: 'busy' });
+      return send(res, 202, { ok: true });
+    }
+    const trl = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/relecture$/.exec(req.url);
+    if (trl) {
+      if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
+      if (projetEnCours(trl[1])) return send(res, 409, { error: 'en_cours' });
+      if (!fs.existsSync('/etc/mondev/turns-enabled')) return send(res, 403, { error: 'turns_disabled' });
+      if (!writeTurnReq({ action: 'relecture', id: trl[1] })) return send(res, 409, { error: 'busy' });
       return send(res, 202, { ok: true });
     }
     const tf = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/(front|front2|contrat)$/.exec(req.url);
