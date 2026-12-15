@@ -304,3 +304,27 @@ class RelanceFullStack(unittest.TestCase):
     def test_message_de_relance_honnete(self):
         texte = (OPS / 'mondev-turn').read_text(encoding='utf-8')
         self.assertIn('Relance sans changement de fichier : preuves repassees.', texte)
+
+
+@unittest.skipUnless(shutil.which('node'), 'node absent')
+class TestsDuProjet(unittest.TestCase):
+    """Contrôle « tests » : serveur/ en Full stack, racine du dépôt en mode Code."""
+    TEST = "const test = require('node:test');\ntest('ok', () => {});\n"
+
+    def setUp(self):
+        self.projet = Projet()
+        self.addCleanup(self.projet.fermer)
+
+    def test_mode_code_sans_dossier_serveur(self):
+        self.projet.ecrire('test/sante.test.js', self.TEST)
+        self.assertIn("'pass': 1", PROVE.node_tests())
+
+    def test_full_stack_dans_serveur(self):
+        self.projet.ecrire('serveur/test/api.test.js', self.TEST)
+        self.projet.ecrire('serveur/test/deux.test.js', self.TEST)
+        self.assertIn("'pass': 2", PROVE.node_tests())
+
+    def test_echec_reste_un_echec(self):
+        self.projet.ecrire('test/ko.test.js', "const test = require('node:test');\ntest('ko', () => { throw new Error('x'); });\n")
+        with self.assertRaises(PROVE.ProofError):
+            PROVE.node_tests()
