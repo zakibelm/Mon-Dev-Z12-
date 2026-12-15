@@ -399,13 +399,32 @@ const HEBERGEURS = {
         body: JSON.stringify({ name: nom, files: liste, target: 'production',
           projectSettings: { framework: null, buildCommand: null, installCommand: null, outputDirectory: null },
           meta: depot ? { mondevDepot: depot } : {} }) }, [200, 201]);
-      const alias = Array.isArray(d.alias) && d.alias.find((a) => typeof a === 'string' && a.endsWith('.vercel.app'));
-      const hote = alias || (typeof d.url === 'string' ? d.url : '');
+      // Adresse publique : le domaine de production du projet (<nom>.vercel.app). Les alias propres à
+      // l'équipe (<nom>-<équipe>.vercel.app) et l'adresse du déploiement sont derrière la connexion Vercel
+      // (protection standard), donc un client ne peut pas les ouvrir.
+      let hote = '';
+      if (d.projectId) {
+        try {
+          const dom = await appel(f, 'https://api.vercel.com/v9/projects/' + encodeURIComponent(d.projectId) +
+            '/domains?production=true' + equipe(c, '&'), { headers: vc(j) });
+          hote = choisirDomaine((dom && dom.domains || []).map((x) => x && x.name), nom);
+        } catch (e) { hote = ''; }
+      }
+      if (!hote) hote = choisirDomaine(Array.isArray(d.alias) ? d.alias : [], nom);
+      if (!hote && typeof d.url === 'string') hote = d.url;
       return { id: String(d.id || ''), projet: String(d.projectId || nom), url: hote ? 'https://' + hote : '', etat: String(d.readyState || '') };
     },
   },
 };
 function vc(j) { return { Authorization: 'Bearer ' + j }; }
+// Domaine public préféré : un domaine personnalisé, sinon <nom>.vercel.app, sinon le plus court en .vercel.app.
+function choisirDomaine(liste, nom) {
+  const d = liste.filter((x) => typeof x === 'string' && /^[a-z0-9.-]+$/.test(x));
+  const perso = d.find((x) => !x.endsWith('.vercel.app'));
+  if (perso) return perso;
+  if (d.includes(nom + '.vercel.app')) return nom + '.vercel.app';
+  return d.filter((x) => x.endsWith('.vercel.app')).sort((a, b) => a.length - b.length)[0] || '';
+}
 function equipe(c, sep) { return c.vercelEquipe ? sep + 'teamId=' + encodeURIComponent(c.vercelEquipe) : ''; }
 
 // ---------------------------------------------------------------- opérations
@@ -550,5 +569,5 @@ function routes(req, res, allowWrite, send, opts) {
   return true;
 }
 
-module.exports = { routes, config, retirerDemo, orienterApi, configApi, construireExport, motifNonValidable, slug, DEPOTS, HEBERGEURS,
+module.exports = { choisirDomaine, routes, config, retirerDemo, orienterApi, configApi, construireExport, motifNonValidable, slug, DEPOTS, HEBERGEURS,
   enregistrerJeton, jeton, valider, publierGithub, deployerVercel, etatConnexions };

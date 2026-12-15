@@ -96,7 +96,10 @@ function fauxFournisseurs() {
       }
       if (u.pathname === '/v13/deployments') {
         const b = JSON.parse(o.body);
-        return rep(200, { id: 'dpl_1', projectId: 'prj_1', url: b.name + '-abc123.vercel.app', alias: [b.name + '.vercel.app'], readyState: 'QUEUED' });
+        return rep(200, { id: 'dpl_1', projectId: 'prj_1', url: b.name + '-abc123-equipe.vercel.app', alias: [b.name + '-equipe.vercel.app'], readyState: 'QUEUED' });
+      }
+      if (u.pathname === '/v9/projects/prj_1/domains') {
+        return rep(200, { domains: [{ name: 'bibliotheque-quartier.vercel.app' }] });
       }
     }
     return rep(500, {});
@@ -217,6 +220,12 @@ test('nom de dépôt proposé : court, sans accents ni sous-titre', () => {
   assert.strictEqual(Pub.slug('Bibliothèque de quartier — une petite application full stack'), 'bibliotheque-de-quartier');
   assert.strictEqual(Pub.slug('Réservation de salles'), 'reservation-de-salles');
   assert.ok(Pub.slug('a'.repeat(30) + ' ' + 'b'.repeat(30)).length <= 40);
+});
+
+test('domaine public Vercel : personnalisé, puis <nom>.vercel.app, jamais l’alias d’équipe', () => {
+  assert.strictEqual(Pub.choisirDomaine(['app-zaks-projects-f05d04ab.vercel.app', 'app.vercel.app'], 'app'), 'app.vercel.app');
+  assert.strictEqual(Pub.choisirDomaine(['app.vercel.app', 'biblio.client.ca'], 'app'), 'biblio.client.ca');
+  assert.strictEqual(Pub.choisirDomaine([], 'app'), '');
 });
 
 test('retrait du démo : bandeau marqué data-mondev-demo, texte long gardé et signalé', () => {
