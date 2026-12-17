@@ -7,7 +7,7 @@ Mon-Dev-Z12 est la plateforme ; Claudex Loop est son moteur ; Assistant Frontend
 
 ## Tâches réellement terminées (vérifiées)
 
-- Sources intégrées : Claudex Loop copié (identique au SHA `53cddc42e39346fb8c6d5d612281a3b1add14e66`), Assistant Frontend en sous-module sur `728aaf9d24378f5aebba3f81c523dd41f01657c1`.
+- Sources intégrées : Claudex Loop copié (identique au SHA `53cddc42e39346fb8c6d5d612281a3b1add14e66`), Assistant Frontend en sous-module sur `e080b8a5d9c0590d4c2241d1866c9c8c1f0e935b` (avant : `728aaf9`).
 - Licences vérifiées (`SOURCE_MANIFEST.md`) ; aucun secret dans l'historique ; aucun fichier d'Assistant Frontend dans l'arbre.
 - Tests natifs de Claudex : 37 OK sur une copie jetable, **hors VPS, CLI factices** : ce n'est pas une qualification M1.
 - Conditions officielles relevées : `NOT_VERIFIED` (`COMPLIANCE.md`).

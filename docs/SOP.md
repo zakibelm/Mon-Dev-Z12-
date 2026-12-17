@@ -581,7 +581,7 @@ Les informations précédemment rapportées sont :
 - Commit distant : `594fd74`.
 - Commits locaux : `3ee8be3` et `0310340`.
 - Claudex : `53cddc4`.
-- Assistant Frontend : `728aaf9`.
+- Assistant Frontend : `728aaf9` (épinglage avancé à `e080b8a` le 17 décembre 2026).
 - M0 : PARTIAL.
 - M1 : NOT_STARTED.
 - Conformité des abonnements : NOT_VERIFIED.

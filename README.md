@@ -23,7 +23,7 @@ Projet **claudex-fullstack-platform** — outil personnel de développement full
 | `docs/ARCHITECTURE.md`, `SECURITY.md`, `PLAN.md`, `DECISIONS.md`, `BENCHMARK.md` | Livrables M0 |
 | `docs/PLAN-REVIEW-LOG.md`, `PROJECT_HANDOFF.md` | Revue et passation |
 | `vendor/claudex-loop/` | [Claudex Loop](https://github.com/chaseai-yt/claudex-loop) (MIT), copie au SHA `53cddc4` |
-| `vendor/assistant-frontend` | Sous-module vers [Assistant-frontend-](https://github.com/zakibelm/Assistant-frontend-) (privé), SHA `728aaf9` |
+| `vendor/assistant-frontend` | Sous-module vers [Assistant-frontend-](https://github.com/zakibelm/Assistant-frontend-) (privé), SHA `e080b8a` (`main`, 17 décembre 2026) |
 
 ## Cloner
 
