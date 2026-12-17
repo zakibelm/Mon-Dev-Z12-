@@ -430,6 +430,14 @@ IFACE = re.compile(r'formulaire|page|site|interface|landing|vitrine|ecran|écran
 
 
 FRONT_PATHS = ('.claude', 'outils-front', 'AGENTS.md', 'CLAUDE.md', 'MOTIFS-UI.md')
+# Propres a l'atelier Assistant-frontend : ses hooks visent outils/garde-fous.cjs et impeccable,
+# absents d'un projet construit ; ses regles visent ses dossiers. Jamais copies dans un projet.
+FRONT_EXCLUS = ('.claude/settings.json', '.claude/settings.local.json', '.claude/hooks', '.claude/rules')
+
+
+def front_exclu(name, relative):
+    chemin = (Path(name) / relative).as_posix()
+    return any(chemin == e or chemin.startswith(e + '/') for e in FRONT_EXCLUS)
 
 
 def stage_frontend(d):
@@ -503,15 +511,16 @@ def stage_frontend(d):
             dest.mkdir()
             prepare_dir(dest)
             for directory, dirs, names in os.walk(src, followlinks=False):
-                dirs[:] = [n for n in dirs if not (Path(directory) / n).is_symlink()]
-                target = dest / Path(directory).relative_to(src)
+                rel = Path(directory).relative_to(src)
+                dirs[:] = [n for n in dirs if not (Path(directory) / n).is_symlink() and not front_exclu(name, rel / n)]
+                target = dest / rel
                 for child in dirs:
                     p = target / child
                     p.mkdir()
                     prepare_dir(p)
                 for child in names:
                     original = Path(directory) / child
-                    if original.is_symlink() or not original.is_file():
+                    if original.is_symlink() or not original.is_file() or front_exclu(name, rel / child):
                         continue
                     p = target / child
                     with original.open('rb') as inp, p.open('xb') as out:
