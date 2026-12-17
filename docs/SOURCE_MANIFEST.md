@@ -6,8 +6,8 @@ Date de relevé : 25 novembre 2026.
 |---|---|---|
 | Dépôt | https://github.com/chaseai-yt/claudex-loop | https://github.com/zakibelm/Assistant-frontend- |
 | Visibilité | public | **privé** |
-| Branche relevée | `main` | `ccr-9b5832cc-g65xj5` (branche par défaut du dépôt) |
-| SHA exact | `53cddc42e39346fb8c6d5d612281a3b1add14e66` (2026-10-14) | `728aaf9d24378f5aebba3f81c523dd41f01657c1` (2026-11-21) |
+| Branche relevée | `main` | `main` (branche par défaut du dépôt depuis le 17 décembre 2026 ; avant : `ccr-9b5832cc-g65xj5`) |
+| SHA exact | `53cddc42e39346fb8c6d5d612281a3b1add14e66` (2026-10-14) | `e080b8a5d9c0590d4c2241d1866c9c8c1f0e935b` (2026-12-17 ; avant : `728aaf9`, 2026-11-21) |
 | Licence | MIT (© 2026 Chase AI) | Dépôt sans fichier LICENSE propre ; `LICENCES.md` liste les licences des skills (voir ci-dessous) |
 | Mode d'intégration | **Copie** dans `vendor/claudex-loop/` (sans historique git) | **Sous-module** `vendor/assistant-frontend` épinglé au SHA ci-dessus |
 | Pourquoi ce mode | Public + MIT : copie autorisée, auditable dans ce dépôt | Dépôt privé, ce dépôt est public : copier les fichiers exposerait le code. Le sous-module n'expose que l'URL et le SHA |
@@ -16,7 +16,7 @@ Date de relevé : 25 novembre 2026.
 
 Seul fichier repris d'Assistant Frontend en clair : `.claude/rules/communes.md`, règles de travail écrites pour les deux projets (langue, honnêteté des résultats, décisions de l'utilisateur, garde-fous, façon de travailler). Il ne contient aucun code. La source est dans Assistant Frontend (`.claude/rules/communes.md`, fusionnée dans `main` au commit `21df9ef`) ; la copie est identique octet pour octet (vérifiée le 17 décembre 2026) et `ops/tests/regles-communes.test.cjs` la compare à la source quand le sous-module est présent.
 
-Le sous-module reste épinglé à `728aaf9` : `ops/mondev-turn` y lit l'agent `expert-frontend` et les skills, donc changer d'épinglage change les constructions et se décide comme un lot à part. `.gitmodules` suit désormais `main` (au lieu de `ccr-9b5832cc-g65xj5`) pour la prochaine mise à jour volontaire.
+Le sous-module est épinglé à `e080b8a` (`main` d'Assistant Frontend au 17 décembre 2026 ; avant : `728aaf9`, ancêtre de ce commit). `ops/mondev-turn` y lit l'agent `expert-frontend` et les skills et copie `.claude` dans chaque projet construit. Depuis que l'atelier versionne ses réglages, cette copie écarte `.claude/settings.json`, `.claude/settings.local.json`, `.claude/hooks` et `.claude/rules` (`FRONT_EXCLUS`, test `ops/tests/test_copie_front.py`) : leurs hooks visent `outils/garde-fous.cjs` et impeccable, absents d'un projet construit. Seuls `agents/` et `skills/` passent.
 
 ## Licence de Claudex Loop (vérifiée le 25 novembre 2026)
 
