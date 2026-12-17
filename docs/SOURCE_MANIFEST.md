@@ -12,6 +12,12 @@ Date de relevé : 25 novembre 2026.
 | Mode d'intégration | **Copie** dans `vendor/claudex-loop/` (sans historique git) | **Sous-module** `vendor/assistant-frontend` épinglé au SHA ci-dessus |
 | Pourquoi ce mode | Public + MIT : copie autorisée, auditable dans ce dépôt | Dépôt privé, ce dépôt est public : copier les fichiers exposerait le code. Le sous-module n'expose que l'URL et le SHA |
 
+## Exception : les règles communes (`.claude/rules/communes.md`)
+
+Seul fichier repris d'Assistant Frontend en clair : `.claude/rules/communes.md`, règles de travail écrites pour les deux projets (langue, honnêteté des résultats, décisions de l'utilisateur, garde-fous, façon de travailler). Il ne contient aucun code. La source est dans Assistant Frontend (`.claude/rules/communes.md`, fusionnée dans `main` au commit `21df9ef`) ; la copie est identique octet pour octet (vérifiée le 17 décembre 2026) et `ops/tests/regles-communes.test.cjs` la compare à la source quand le sous-module est présent.
+
+Le sous-module reste épinglé à `728aaf9` : `ops/mondev-turn` y lit l'agent `expert-frontend` et les skills, donc changer d'épinglage change les constructions et se décide comme un lot à part. `.gitmodules` suit désormais `main` (au lieu de `ccr-9b5832cc-g65xj5`) pour la prochaine mise à jour volontaire.
+
 ## Licence de Claudex Loop (vérifiée le 25 novembre 2026)
 
 MIT, © 2026 Chase AI. Des parties (acte 1 « grill » de deux skills hérités, `CONTEXT-FORMAT.md`, `ADR-FORMAT.md`) sont adaptées de https://github.com/mattpocock/skills (MIT, © 2026 Matt Pocock) ; garder le `LICENSE`, les `THIRD-PARTY-NOTICES.md` des skills et `ACKNOWLEDGMENTS.md` dans la copie. La copie `vendor/claudex-loop/` est identique octet pour octet au SHA `53cddc42…` (contrôlé par `diff -r`).
