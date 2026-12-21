@@ -61,3 +61,15 @@ Décisions laissées au propriétaire : autorisation des tests du constructeur (
 
 Décision existante respectée : pas de correction automatique en Front-end (`RETRYABLE_BY_MODE`), un test en échec arrête la construction ; la mission autonome la relance une fois.
 Contrôles : Python 208/208 (4 nouveaux tests), Node 141/141. Non vérifié : sur le VPS, que les tests de « Maison Saphir » (tests/ui/*.cjs) tournent dans le bac à sable du banc.
+
+## Retour du test de 18 h 40 : tests front qui tournent, Playwright, tests ignorés
+
+Vérifié par l'exécuteur : `✅ Tests du projet · 5 tests · 4 réussis · 1 ignoré` (la preuve `tests_front` tourne sur le VPS).
+
+| Problème | Action | Résultat |
+|---|---|---|
+| Le test navigateur du projet sautait (« Playwright introuvable ») : 5 vérifications jamais faites | Pour `tests_front`, le banc monte son navigateur (`/opt/mondev-browser`) avec `NODE_PATH` vers `playwright-core` et `PLAYWRIGHT_BROWSERS_PATH` ; délai 100 s (limite 120 s) ; consigne : `require('playwright-core')`, jamais de test sauté en silence | Les tests navigateur peuvent tourner dans le banc (résolution par NODE_PATH vérifiée en local ; lancement de chromium dans le banc non vérifié) |
+| ✅ affiché malgré un test ignoré | Un test ignoré donne ⚠️ (avertissement) pour `tests` et `tests_front` ; la fin de mission ajoute « n test(s) ignoré(s) » aux réserves | Plus de faux succès |
+| Carte : ancien « Mission terminée » après une reprise à la main | Mention « Ce résumé date de la mission… » quand le projet a été repris après la fin de la mission | Pas de confusion avec l'état actuel |
+
+Contrôles : Python 210/210, Node 141/141.

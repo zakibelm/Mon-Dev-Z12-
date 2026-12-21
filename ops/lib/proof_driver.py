@@ -21,7 +21,7 @@ CHECKS = {
                   'tests', 'contract', 'api', 'smoke', 'interface'),
 }
 LIMIT = {'nonempty': 5, 'html': 10, 'refs': 10, 'filler': 5, 'secrets': 15,
-         'tests': 45, 'tests_front': 45, 'contract': 10, 'api': 10, 'smoke': 45, 'frozen': 150,
+         'tests': 45, 'tests_front': 120, 'contract': 10, 'api': 10, 'smoke': 45, 'frozen': 150,
          'interface': 100}
 BANK = Path(__file__).resolve().parent
 # Navigateur du banc (playwright-core + chromium-headless-shell), monte en lecture seule
@@ -39,10 +39,13 @@ def run_check(project, name, frozen=None):
     cmd = (*BWRAP, '--ro-bind', str(BANK / 'etc'), '/etc',
            '--ro-bind', str(BANK), '/proof',
            '--ro-bind', str(project), '/proof/project', '--chdir', '/proof/project')
-    if name == 'interface' and BROWSER_DIR.is_dir() and not BROWSER_DIR.is_symlink():
+    if name in ('interface', 'tests_front') and BROWSER_DIR.is_dir() and not BROWSER_DIR.is_symlink():
         cmd += ('--ro-bind', str(BROWSER_DIR), str(BROWSER_DIR),
                 '--setenv', 'MONDEV_BROWSER_DIR', str(BROWSER_DIR),
                 '--setenv', 'PLAYWRIGHT_BROWSERS_PATH', str(BROWSER_DIR / 'browsers'))
+        if name == 'tests_front':
+            # Tests navigateur du projet : require('playwright-core') se résout dans le navigateur du banc.
+            cmd += ('--setenv', 'NODE_PATH', str(BROWSER_DIR / 'node_modules'))
     if name == 'frozen':
         cmd += ('--ro-bind', str(frozen), '/tmp/frozen/conformite.test.js',
                 '/usr/bin/prlimit', '--as=2147483648', '--nproc=256',

@@ -548,6 +548,8 @@
       var m = pr.mission || null, sec = el('div', 'at-mission'); box.appendChild(sec);
       if (m) {
         sec.appendChild(el('div', 'at-fort', MST[m.statut] || m.statut));
+        // Mission finie puis projet repris à la main : la carte le dit, l'ancien rapport ne passe plus pour l'état actuel.
+        if (m.statut !== 'en_cours' && m.fin && pr.debut && String(pr.debut) > String(m.fin)) { sec.appendChild(el('div', 'at-empty', 'Ce résumé date de la mission. Le projet a été repris depuis : l’état actuel est plus haut dans la carte.')); }
         (m.journal || []).slice(-8).forEach(function (l) { sec.appendChild(el('div', 'at-empty', l.texte)); });
         if (m.statut === 'en_cours') { sec.appendChild(el('div', 'at-empty', 'Étapes : ' + (m.etapes || 0) + ' / ' + (m.budget || '?') + '. Le moteur avance seul, design compris (thème donné à la création).')); }
         if (m.statut === 'terminee' && (pr.modeEff === 'fullstack' || pr.modeEff === 'front')) {

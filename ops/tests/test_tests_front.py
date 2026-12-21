@@ -54,6 +54,13 @@ class TestsFront(unittest.TestCase):
         self.assertEqual(PROVE.test_files(), ['src/heure.test.js', 'tests/ui/formulaire.cjs'])
         self.assertIn("'pass': 2", PROVE.front_tests())
 
+    def test_un_test_ignore_donne_un_avertissement(self):
+        self.ecrire('tests/ui/a.cjs', TEST_OK)
+        self.ecrire('tests/ui/nav.cjs', "require('node:test').test('nav', { skip: 'Playwright introuvable' }, () => {});\n")
+        statut, compteurs = PROVE.front_tests()
+        self.assertEqual(statut, 'warning')
+        self.assertIn("'skipped': 1", compteurs)
+
     def test_un_test_en_echec_fait_echouer_la_preuve(self):
         self.ecrire('tests/ui/a.cjs', TEST_OK)
         self.ecrire('tests/ui/b.cjs', TEST_KO)
@@ -64,7 +71,7 @@ class TestsFront(unittest.TestCase):
 class ProfilFront(unittest.TestCase):
     def test_profil_et_affichage(self):
         self.assertIn('tests_front', DRIVER.CHECKS['front'])
-        self.assertIn('tests_front', DRIVER.LIMIT)
+        self.assertGreaterEqual(DRIVER.LIMIT['tests_front'], 120)
         self.assertIn('tests_front', TURN.PROOF_NAMES)
         # Pas de correction automatique en Front-end (décision existante) : un test en échec arrête la construction.
         self.assertNotIn('front', TURN.RETRYABLE_BY_MODE)

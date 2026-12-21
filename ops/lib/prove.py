@@ -200,7 +200,7 @@ def node_tests():
     nums={key:int(n) for key,n in re.findall(r'^# (tests|pass|fail|skipped|cancelled) (\d+)$',text,re.M)}
     need(p.returncode==0 and nums.get('pass',0)>0 and nums.get('fail')==0 and nums.get('cancelled')==0,
          f'code={p.returncode}; compteurs={nums}')
-    return str(nums)
+    return ('warning', str(nums)) if nums.get('skipped') else str(nums)
 
 TEST_EXT = ('.js', '.cjs', '.mjs')
 TEST_SKIP = {'node_modules', '.git', 'sorties', 'bac-a-sable', 'lib', '.claude'}
@@ -228,12 +228,13 @@ def front_tests():
     files = test_files()
     if not files:
         return ('warning', "{'tests': 0, 'pass': 0}")
-    p = run(['node', '--test', '--test-reporter=tap', *files], cwd=P, timeout=40)
+    p = run(['node', '--test', '--test-reporter=tap', *files], cwd=P, timeout=100, env=dict(os.environ))
     text = p.stdout.decode('utf-8', 'replace')
     nums = {key: int(n) for key, n in re.findall(r'^# (tests|pass|fail|skipped|cancelled) (\d+)$', text, re.M)}
     need(p.returncode == 0 and nums.get('pass', 0) > 0 and nums.get('fail') == 0 and nums.get('cancelled') == 0,
          f'code={p.returncode}; compteurs={nums}')
-    return str(nums)
+    # Un test ignoré cache des vérifications jamais faites : avertissement, pas un succès.
+    return ('warning', str(nums)) if nums.get('skipped') else str(nums)
 
 FROZEN_WORDS = frozenset("""
 reçoit refuse renvoie répond retourne accepte exige avant après quand sur de du des dans le la

@@ -143,6 +143,15 @@ class Mission(unittest.TestCase):
         self.assertIn('Relecture [high] formulaire en GET', m['rapport']['points_faibles'])
         self.assertFalse(os.path.exists(TURN.FLAG))
 
+    def test_fin_avec_reserves_si_tests_ignores(self):
+        TURN.do_mission(self.j, self.p['id'])
+        TURN.enchainer(self.j); self.requete()
+        self.p.update(etat='construit', phase='complet', relecture={'statut': 'terminee', 'verdict': 'APPROVED', 'remarques': []},
+                      bilan=[{'controle': 'tests', 'statut': 'warning', 'compteurs': {'tests': 5, 'pass': 4, 'skipped': 1}}])
+        TURN.enchainer(self.j)
+        self.assertIn('1 test(s) ignoré(s)', self.p['mission']['raison'])
+        self.assertNotIn('aucun test', self.p['mission']['raison'])
+
     def test_design_autonome_direction_recommandee_puis_variante(self):
         d = Path(TURN.PROJ, self.p['id'])
         ui = d / 'bac-a-sable' / 'ui'; ui.mkdir(parents=True)

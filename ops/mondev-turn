@@ -374,8 +374,11 @@ def prochaine_etape(p):
         if str(rel.get('verdict') or '').upper() in ('REVISE', 'BLOCKED'):
             n = len(rel.get('remarques') or [])
             reserves.append('l\'auditeur demande des corrections (%s, %d remarque%s)' % (str(rel['verdict']).upper(), n, 's' if n > 1 else ''))
-        if not any(isinstance(b, dict) and str(b.get('controle') or b.get('nom')) == 'tests' and b.get('statut') == 'pass' for b in p.get('bilan') or []):
+        tests = [b for b in p.get('bilan') or [] if isinstance(b, dict) and str(b.get('controle') or b.get('nom')) == 'tests']
+        if not any(b.get('statut') in ('pass', 'warning') and (b.get('compteurs') or {}).get('pass', 1) for b in tests):
             reserves.append('aucun test automatique n\'a réussi')
+        elif any(isinstance(b.get('compteurs'), dict) and b['compteurs'].get('skipped') for b in tests):
+            reserves.append('%d test(s) ignoré(s)' % sum(b['compteurs'].get('skipped', 0) for b in tests if isinstance(b.get('compteurs'), dict)))
         if reserves:
             return None, ('terminee', 'le prototype est construit, avec réserves : ' + ' ; '.join(reserves) + '. Corrige-les avant de le montrer à un client.')
         return None, ('terminee', 'la solution est construite, ses preuves et la relecture sont passées. Lis le rapport.')
@@ -986,6 +989,7 @@ L'interface est toujours moderne et dynamique, jamais un gabarit sobre et statiq
 - Responsive reel : pense mobile d'abord, teste 360 px, 768 px et 1440 px ; navigation adaptee au pouce sur mobile, aucune barre de defilement horizontale.
 - Composition affirmee : hierarchie forte, typographie expressive (echelle marquee, police d'affichage soignee), profondeur (couches, ombres, degrades ou textures selon la direction), etats vides et chargements soignes.
 - Skills de l'assistant front-end : avant d'ecrire du code, lis le SKILL.md de chaque skill pertinent dans .claude/skills (au minimum ceux du mouvement, de la typographie, de la mise en page et de la direction artistique s'ils existent) et applique-les. Dans ton rapport (POINT1.md, POINT2.md ou le rapport de construction), ajoute une section exacte « ## Skills appliques » qui liste les noms des dossiers de skills que tu as appliques et, pour chacun, ce qu'il a change. Ne cite pas un skill que tu n'as pas lu ; le banc verifie que ces noms existent.
+- Tests navigateur (node:test dans tests/) : utilise require('playwright-core') (fourni par le banc de preuves, avec chromium) et sers la page par un petit serveur local ou par file://. Un test ne se saute jamais en silence : si playwright-core est introuvable, il echoue avec ce motif ; le banc signale tout test ignore.
 - Contenu de demonstration : par defaut au Quebec et en francais du Quebec : prix en dollars canadiens (12,50 $), adresses et numeros de telephone du Quebec (indicatifs 514, 438, 450, 418), dates et heures au format quebecois (2026-12-21, 14 h 30), sauf si la Demande dit autre chose. Les textes (horaires, pied de page, sections) restent coherents entre eux.
 - Si le plan contient une section « Theme de couleurs », toute la palette en derive ; sinon, la direction choisie la fixe.
 """
