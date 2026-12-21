@@ -58,6 +58,9 @@ test('la page du prototype reçoit la fenêtre de remarques', async () => {
 test('remarque du client enregistrée, vide refusée', async () => {
   const ok = await appel(base + '/__mondev/remarque', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texte: 'Le bouton est trop petit', nom: 'Karim' }) });
   assert.strictEqual(ok.status, 201);
+  const stockee = JSON.parse(fs.readFileSync(path.join(RUNTIME, 'remarques', PID + '.json'), 'utf8'))[0];
+  assert.strictEqual(stockee.categorie, 'design');
+  assert.ok(typeof stockee.version === 'string' && stockee.version.length > 0);
   const vide = await appel(base + '/__mondev/remarque', { method: 'POST', body: JSON.stringify({ texte: '  ' }) });
   assert.strictEqual(vide.status, 422);
 });

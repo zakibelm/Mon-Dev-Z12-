@@ -40,6 +40,8 @@ jobs:
           node --check apps/server/publication.cjs
           node --check apps/server/n8n.cjs
           node --check apps/server/prototypes.cjs
+          node --check apps/server/historique.cjs
+          node --check apps/web/historique.js
           node --check apps/prototype/suivi.cjs
           node --check apps/web/prototypes.js
           node --check apps/web/n8n.js

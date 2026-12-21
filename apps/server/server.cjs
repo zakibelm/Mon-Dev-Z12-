@@ -582,6 +582,8 @@ let N8n;
 try { N8n = require('./n8n.cjs'); } catch (e) { N8n = null; }
 let Prototypes;
 try { Prototypes = require('./prototypes.cjs'); } catch (e) { Prototypes = null; }
+let Historique;
+try { Historique = require('./historique.cjs'); } catch (e) { Historique = null; }
 function handler(allowWrite) {
   return (req, res) => {
     // Validation du prototype, export GitHub, déploiement Vercel (apps/server/publication.cjs).
@@ -591,6 +593,10 @@ function handler(allowWrite) {
     // Prototypes en cours : lien d'un mois, prolonger, retirer, remarques du client (apps/server/prototypes.cjs).
     if (Prototypes && Prototypes.routes(req, res, allowWrite, send, { projets: readTurnsRaw,
       ecrireNote: (pid, text) => writeTurnReq({ action: 'note', id: pid, text }) })) return;
+    // Historique d'un projet : plan de départ, remarques du client, parcours, constat (apps/server/historique.cjs).
+    if (Historique && Historique.routes(req, res, allowWrite, send, { projets: readTurnsRaw,
+      remarques: (pid) => (Prototypes ? Prototypes.remarques(pid) : Promise.resolve([])),
+      publication: (pid) => { try { const Pub = require('./publication.cjs'); return Pub.vueProjet(Pub.config(), pid); } catch (e) { return null; } } })) return;
     const lm = /^\/api\/subscriptions\/(chatgpt|claude)\/(login|start|code)$/.exec(req.url);
     if (lm) {
       const prov = lm[1], act = lm[2];

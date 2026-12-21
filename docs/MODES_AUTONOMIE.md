@@ -87,3 +87,9 @@ Le propriétaire juge sur un rapport séparé en deux colonnes : **vérifié** (
 - **Validé** : la validation fige le commit, et la version de production est créée à partir de ce commit (service mondev-production, base durable séparée qui ne reprend rien du prototype), puis livrée au client (GitHub, Vercel) à la demande du propriétaire (`docs/PUBLICATION.md`).
 - Données : un prototype partagé tourne avec des **données de démonstration** générées par l'exécuteur, jamais les vraies données du client ; la fenêtre de remarques le rappelle au client.
 - Technique : `apps/prototype/suivi.cjs` (durée, retrait, remarques), routes d'administration `/__admin/...` signées HMAC avec la clé du service ; `apps/server/prototypes.cjs` (API, socket seulement) ; `apps/web/prototypes.js` (page).
+
+## 9. Historique du projet (retour d'expérience)
+
+- Bouton **Historique** (page Projets) et **Historique du projet** (page Prototypes) : plan de départ (section « Demande » et précisions de PLAN.md), remarques du client classées automatiquement (bug, design, contenu, autre) avec la version du prototype commentée, parcours (revue, corrections, preuves, mission, validation, production) et **constat** écrit par le propriétaire (ce qui a marché, ce qui a coincé, l'erreur à ne plus refaire).
+- Les remarques restent après la suppression ou l'expiration du prototype ; le constat est gardé dans `/var/lib/mondev/historique/<projet>.json`. Données de clients : servies seulement sur le socket (derrière l'authentification).
+- Loi 25 : la fenêtre de remarques indique au client que ses remarques et son nom (facultatif) sont conservés par Z12 Web Solutions, et comment les consulter ou les faire supprimer.

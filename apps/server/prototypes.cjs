@@ -111,4 +111,12 @@ function routes(req, res, allowWrite, send, opts) {
   return true;
 }
 
-module.exports = { routes, liste, config, admin };
+// Remarques d'un projet (pour l'historique) : null si le service ne répond pas.
+async function remarques(pid, env) {
+  const c = config(env); const s = secret(c);
+  if (!s || !PID.test(pid)) return null;
+  const r = await admin(c, s, 'GET', '/__admin/remarques/' + pid);
+  return r.ok && Array.isArray(r.j) ? r.j : null;
+}
+
+module.exports = { routes, liste, config, admin, remarques };

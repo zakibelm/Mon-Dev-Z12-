@@ -584,7 +584,7 @@ function creerService(options) {
       if (req.method !== 'POST') return page(res, 405, 'Méthode refusée', '');
       lireCorps(req).then((b) => {
         let j; try { j = JSON.parse(b.toString('utf8')); } catch { j = null; }
-        const r = j && suivi.ajouterRemarque(m[1], j.texte, j.nom);
+        const r = j && suivi.ajouterRemarque(m[1], j.texte, j.nom, teteProjet(path.join(c.projets, m[1])));
         res.writeHead(r ? 201 : 422, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify(r ? { ok: true } : { error: 'remarque' }));
       }).catch(() => { if (!res.headersSent) { res.writeHead(413); res.end(); } });

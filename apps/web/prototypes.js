@@ -45,6 +45,7 @@
         try { localStorage.setItem('mondev.espace', p.espace); sessionStorage.setItem('mondev.ouvrir', p.id); } catch (e) { }
         location.hash = '#/atelier'; location.reload();
       });
+      bouton('Historique du projet', null, function () { if (window.mondevHistorique) { window.mondevHistorique.afficher(k, p.id); } });
       if (p.remarques) {
         bouton('Voir les remarques', null, function (b) {
           b.disabled = true;

@@ -15,6 +15,13 @@ const DUREE = 30 * JOUR;
 const PID = /^p-\d{8}-\d{6}-[0-9a-f]{4}$/;
 const MAX_REMARQUES = 200;
 const MAX_TEXTE = 2000;
+// Classement automatique d'une remarque (le propriétaire voit les erreurs qui reviennent d'un projet à l'autre).
+const CATEGORIES = [
+  ['bug', /marche pas|fonctionne pas|bug|erreur|plante|bloqu|impossible|ne charge|lent|cass/i],
+  ['design', /couleur|logo|police|taille|bouton|mise en page|design|image|photo|ic[oô]ne|espace|align|mobile|t[eé]l[eé]phone/i],
+  ['contenu', /texte|nom|faute|orthographe|prix|adresse|horaire|t[eé]l[eé]phone|courriel|description|titre|mot/i],
+];
+function categorie(texte) { for (const [c, re] of CATEGORIES) if (re.test(texte)) return c; return 'autre'; }
 
 function signature(secret, methode, chemin, ts) {
   return crypto.createHmac('sha256', secret).update('admin|' + methode + '|' + chemin + '|' + ts).digest('hex');
@@ -64,13 +71,13 @@ function creerSuivi(racine, horloge) {
   }
   const fichierRemarques = (pid) => path.join(dossierRemarques, pid + '.json');
   function remarques(pid) { const l = lire(fichierRemarques(pid), []); return Array.isArray(l) ? l : []; }
-  function ajouterRemarque(pid, texte, nom) {
+  function ajouterRemarque(pid, texte, nom, version) {
     const t = typeof texte === 'string' ? texte.trim().slice(0, MAX_TEXTE) : '';
     if (!t) return null;
     const l = remarques(pid);
     if (l.length >= MAX_REMARQUES) return null;
     const r = { id: crypto.randomBytes(4).toString('hex'), le: iso(now()), texte: t,
-      nom: typeof nom === 'string' ? nom.trim().slice(0, 80) : '', importee: false };
+      nom: typeof nom === 'string' ? nom.trim().slice(0, 80) : '', categorie: categorie(t), version: typeof version === 'string' ? version.slice(0, 80) : null, importee: false };
     l.push(r); ecrire(fichierRemarques(pid), l);
     return r;
   }
@@ -102,9 +109,9 @@ var s=h.attachShadow?h.attachShadow({mode:'open'}):h;
 s.innerHTML='<style>button{font:inherit;cursor:pointer;border:0;border-radius:999px;padding:10px 16px;background:#14181f;color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.25)}'+
 '.p{display:none;width:300px;background:#fff;color:#14181f;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.25);padding:14px;margin-bottom:10px}'+
 '.p.o{display:block}textarea,input{width:100%;box-sizing:border-box;font:inherit;border:1px solid #ccc;border-radius:8px;padding:8px;margin:6px 0}'+
-'.n{font-size:12px;color:#555}</style><div class="p" role="dialog" aria-label="Laisser une remarque"><b>Vos remarques sur ce prototype</b>'+
+'.n{font-size:12px;color:#555}.l{font-size:11px;color:#666;margin-top:6px}</style><div class="p" role="dialog" aria-label="Laisser une remarque"><b>Vos remarques sur ce prototype</b>'+
 '<input maxlength="80" placeholder="Votre nom (facultatif)" aria-label="Votre nom"><textarea rows="4" maxlength="2000" placeholder="Ce qui vous plaît, ce qu’il faut changer…" aria-label="Votre remarque"></textarea>'+
-'<button class="e" type="button">Envoyer</button><div class="n" role="status"></div><div class="n">Prototype de démonstration : n’entrez pas de données réelles.</div></div><button class="t" type="button">💬 Remarques</button>';
+'<button class="e" type="button">Envoyer</button><div class="n" role="status"></div><div class="n">Prototype de démonstration : n’entrez pas de données réelles.</div><div class="l">Vos remarques et votre nom (facultatif) sont conservés par Z12 Web Solutions pour suivre et améliorer ce projet. Pour les consulter ou les faire supprimer, écrivez à votre contact.</div></div><button class="t" type="button">💬 Remarques</button>';
 var q=function(x){return s.querySelector(x);};
 q('.t').onclick=function(){q('.p').classList.toggle('o');};
 q('.e').onclick=function(){var t=q('textarea').value.trim();if(!t)return;q('.e').disabled=true;
@@ -124,4 +131,4 @@ function injecter(html, prefixe) {
   return i >= 0 ? html.slice(0, i) + balise + html.slice(i) : html + balise;
 }
 
-module.exports = { creerSuivi, signature, signatureValide, scriptRemarques, injecter, DUREE };
+module.exports = { categorie, creerSuivi, signature, signatureValide, scriptRemarques, injecter, DUREE };
