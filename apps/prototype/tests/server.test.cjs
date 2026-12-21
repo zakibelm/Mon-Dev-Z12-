@@ -190,12 +190,12 @@ test('démarrage en échec : 502 avec les dernières lignes du journal, échapp�
   assert.ok(!r.body.includes('<b>base absente'));
 });
 
-test('nouvelle tête Git : la copie est refaite, les données restent', async () => {
+test('nouvelle tête Git : la copie est refaite, les données repartent à zéro (prototype jetable)', async () => {
   fs.writeFileSync(path.join(D1, 'index.html'), '<!doctype html><title>Version 2</title>');
   assert.match((await appel(base + '/')).body, /Bibliotheque/);
   fs.writeFileSync(path.join(D1, '.git/refs/heads/main'), '2'.repeat(40) + '\n');
   assert.match((await appel(base + '/')).body, /Version 2/);
-  assert.ok(JSON.parse((await appel(base + '/api/v1/livres')).body).some((l) => l.titre === 'Kamouraska'));
+  assert.ok(!JSON.parse((await appel(base + '/api/v1/livres')).body).some((l) => l.titre === 'Kamouraska'));
 });
 
 test('au plus N prototypes : le moins récent est arrêté', async () => {

@@ -273,6 +273,17 @@ function creerService(options) {
   function moissonner(maintenant) {
     const limite = (maintenant || Date.now()) - c.inactivite * 1000;
     for (const [pid, r] of actifs) if (r.dernier < limite && !r.requetes) arreter(pid);
+    if (!c.production) nettoyer();
+  }
+
+  // Prototype expiré ou retiré : son clone (interface + back-end + données) est supprimé du service.
+  // Le projet source reste dans Mon Dev ; « Prolonger » recrée le clone à la prochaine ouverture.
+  function nettoyer() {
+    for (const [pid, p] of Object.entries(suivi.liste())) {
+      if (p.statut === 'ouvert' || !/^p-\d{8}-\d{6}-[0-9a-f]{4}$/.test(pid)) continue;
+      if (actifs.has(pid)) arreter(pid);
+      fs.rmSync(path.join(c.racine, pid), { recursive: true, force: true });
+    }
   }
 
   async function allouerPort() {
@@ -349,6 +360,9 @@ function creerService(options) {
     const data = path.join(dossier, 'data');
     const meta = path.join(dossier, 'copie.json');
     fs.mkdirSync(dossier, { recursive: true, mode: 0o700 });
+    // Prototype : données jetables. À chaque démarrage (premier accès, réveil après la veille, nouvelle version),
+    // la base repart vide et le projet recrée ses données de démonstration. La production garde sa base.
+    if (!c.production) fs.rmSync(data, { recursive: true, force: true });
     fs.mkdirSync(data, { recursive: true, mode: 0o700 });
     let copie = null;
     try { copie = JSON.parse(fs.readFileSync(meta, 'utf8')).tete; } catch { copie = null; }
@@ -560,7 +574,7 @@ function creerService(options) {
     const prefixe = '/p/' + m[1] + '/' + m[2];
     const statut = suivi.ouvrir(m[1]);
     if (statut === 'retire') return page(res, 410, 'Prototype retiré', '<p>Ce prototype n’est plus disponible.</p>');
-    if (statut === 'expire') return page(res, 410, 'Prototype expiré', '<p>Ce lien a expiré. Demandez un nouveau lien à votre contact.</p>');
+    if (statut === 'expire') { nettoyer(); return page(res, 410, 'Prototype expiré', '<p>Ce lien a expiré. Demandez un nouveau lien à votre contact.</p>'); }
     if (m[3] === '/__mondev/remarques.js') {
       const js = Buffer.from(Suivi.scriptRemarques(prefixe));
       res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Content-Length': js.length, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
@@ -596,7 +610,7 @@ function creerService(options) {
     if (a[1] === 'remarques' && req.method === 'GET') return json(200, suivi.remarques(a[2]));
     if (req.method !== 'POST') return json(405, { error: 'method' });
     if (a[1] === 'prolonger') return json(200, suivi.prolonger(a[2]));
-    if (a[1] === 'retirer') { arreter(a[2]); return json(200, suivi.retirer(a[2])); }
+    if (a[1] === 'retirer') { arreter(a[2]); fs.rmSync(path.join(c.racine, a[2]), { recursive: true, force: true }); return json(200, suivi.retirer(a[2])); }
     lireCorps(req).then((b) => {
       let j; try { j = JSON.parse(b.toString('utf8')); } catch { j = null; }
       json(200, suivi.marquerImportees(a[2], j && Array.isArray(j.ids) ? j.ids : []));

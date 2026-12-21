@@ -67,7 +67,7 @@
       }
       if (p.statut !== 'retire') {
         bouton('Supprimer le prototype', 'at-btn2 at-discret', function (b) {
-          if (!confirm('Le lien de « ' + p.titre + ' » ne fonctionnera plus pour le client, et son back-end est arrêté. Le projet reste dans l’Atelier, et tu pourras remettre le prototype en ligne. Supprimer ?')) { return; }
+          if (!confirm('Le lien de « ' + p.titre + ' » ne fonctionnera plus pour le client, et son back-end est arrêté. Son clone (interface, back-end et données) est effacé. Le projet reste dans l’Atelier, et tu pourras remettre le prototype en ligne. Supprimer ?')) { return; }
           b.disabled = true; req('POST', '/api/prototypes/' + p.id + '/retirer').then(function (r) { b.disabled = false; if (r.ok) { charger(); } else { msg.textContent = (r.j && r.j.message) || 'Échec.'; } });
         });
       }

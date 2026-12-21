@@ -121,3 +121,20 @@ test('site sans back-end : servi en statique avec la bannière et la fenêtre de
   assert.ok(r.body.includes('<h1>Café</h1><script src="' + b + '/__mondev/remarques.js" defer></script>'));
   assert.strictEqual((await appel(b + '/absent.html')).status, 404);
 });
+
+test('données jetables : base effacée au redémarrage, clone effacé au retrait', async () => {
+  const PD = 'p-20261221-100002-cc33';
+  const APPD = `const fs=require('node:fs'),p=require('node:path');const f=p.join(process.env.DATA_DIR,'n.txt');
+require('node:http').createServer((q,r)=>{if(q.method==='POST'){fs.writeFileSync(f,'saisi');r.end('ok');return;}
+r.setHeader('Content-Type','text/plain');r.end(fs.existsSync(f)?fs.readFileSync(f,'utf8'):'vide');}).listen(Number(process.env.PORT),process.env.HOST);`;
+  fs.mkdirSync(path.join(PROJETS, PD, 'serveur'), { recursive: true });
+  fs.writeFileSync(path.join(PROJETS, PD, 'serveur', 'index.js'), APPD);
+  const b = '/p/' + PD + '/' + P.jeton(SECRET, PD);
+  await appel(b + '/x', { method: 'POST', body: '' });
+  assert.strictEqual((await appel(b + '/x')).body, 'saisi');
+  svc.arreterTout(); await new Promise((r) => setTimeout(r, 300));
+  assert.strictEqual((await appel(b + '/x')).body, 'vide');
+  await Api.admin(cfgApi, SECRET, 'POST', '/__admin/retirer/' + PD);
+  assert.strictEqual(fs.existsSync(path.join(RUNTIME, PD)), false);
+  assert.strictEqual(fs.existsSync(path.join(PROJETS, PD, 'serveur', 'index.js')), true);
+});
