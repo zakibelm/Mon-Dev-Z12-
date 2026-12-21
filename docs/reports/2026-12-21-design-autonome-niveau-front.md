@@ -52,3 +52,12 @@ La mission autonome est allée seule jusqu'au prototype : thème respecté, dire
 Contrôles : Node 141/141, Python 204/204 (dont le nouveau test de fin avec réserves), capture du bouton et de la bannière à 390 px.
 
 Décisions laissées au propriétaire : autorisation des tests du constructeur (refusés dans sa session : permissions d'orch-exec sur le VPS, hors dépôt), conservation des données du prototype pendant son mois, correction automatique après une relecture REVISE en Autonome, GSAP et Lenis absents du VPS.
+
+## Retour du test de 17 h 45 et correctif : tests des projets Front-end
+
+| Problème | Action | Résultat |
+|---|---|---|
+| Projet Front-end : 0 test au bilan ; le constructeur n'a pas le droit de lancer ses tests, et la seule preuve de construction était `test -s index.html` (le profil `front` du banc ne contenait aucun test) | Nouvelle preuve `tests_front` dans le profil `front` : le banc (bac à sable bwrap) lance lui-même `node --test` sur les fichiers de test du projet (dossiers test, tests, __tests__ ou noms *.test.*), sans élargir les droits du constructeur | « Tests du projet » apparaît dans la carte avec ses compteurs ; sans fichier de test : ⚠️ 0 test ; un test en échec fait échouer la construction |
+
+Décision existante respectée : pas de correction automatique en Front-end (`RETRYABLE_BY_MODE`), un test en échec arrête la construction ; la mission autonome la relance une fois.
+Contrôles : Python 208/208 (4 nouveaux tests), Node 141/141. Non vérifié : sur le VPS, que les tests de « Maison Saphir » (tests/ui/*.cjs) tournent dans le bac à sable du banc.

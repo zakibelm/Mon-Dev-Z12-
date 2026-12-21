@@ -24,7 +24,7 @@ TESTEUR_FLAG = '/etc/mondev/testeur-enabled'
 TESTEUR_MODES = ('code', 'fullstack')
 TESTEUR_MAX = 2
 TESTEUR_DELAI = 1000
-PROOF_NAMES = {'nonempty', 'html', 'refs', 'filler', 'secrets', 'tests', 'contract', 'api', 'smoke', 'frozen',
+PROOF_NAMES = {'nonempty', 'html', 'refs', 'filler', 'secrets', 'tests', 'tests_front', 'contract', 'api', 'smoke', 'frozen',
                'interface'}
 FROZEN_ROOT = '/var/lib/mondev-tests-figes'
 GATE = os.environ.get('MONDEV_GATE', '/usr/local/bin/mondev-credit-gate')
@@ -1793,6 +1793,8 @@ def proof_summary(pid, report, mode=None):
         if not isinstance(entry, dict):
             continue
         name, status = entry.get('name'), entry.get('status')
+        if name == 'tests_front':
+            name = 'tests'  # même ligne « Tests du projet » dans la carte, compteurs compris (0 test si aucun)
         if name not in allowed or name in seen or status not in ('pass', 'warning', 'fail', 'error'):
             continue
         seen.add(name)
@@ -2921,7 +2923,7 @@ def livrer_libs(d):
         shutil.copyfile(src, cible)
         copies.append(nom)
     if copies and not DRY:
-        subprocess.run(['chown', '-R', 'orch-exec:orch-exec', str(dest)], check=False)
+        subprocess.run(['chown', '-R', 'orch-exec:orch-exec', str(dest)], check=False, stderr=subprocess.DEVNULL)
     return copies
 
 

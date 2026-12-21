@@ -15,13 +15,13 @@ import time
 CHECKS = {
     'checkpoint': ('secrets',),
     'tests-figes': ('frozen',),
-    'front': ('nonempty', 'html', 'refs', 'filler', 'secrets'),
+    'front': ('nonempty', 'html', 'refs', 'filler', 'secrets', 'tests_front'),
     'code': ('tests', 'secrets'),
     'fullstack': ('nonempty', 'html', 'refs', 'filler', 'secrets',
                   'tests', 'contract', 'api', 'smoke', 'interface'),
 }
 LIMIT = {'nonempty': 5, 'html': 10, 'refs': 10, 'filler': 5, 'secrets': 15,
-         'tests': 45, 'contract': 10, 'api': 10, 'smoke': 45, 'frozen': 150,
+         'tests': 45, 'tests_front': 45, 'contract': 10, 'api': 10, 'smoke': 45, 'frozen': 150,
          'interface': 100}
 BANK = Path(__file__).resolve().parent
 # Navigateur du banc (playwright-core + chromium-headless-shell), monte en lecture seule

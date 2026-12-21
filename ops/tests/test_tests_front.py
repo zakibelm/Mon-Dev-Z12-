@@ -1,0 +1,75 @@
+"""Projet Front-end : le banc de preuves lance lui-même les tests écrits par le constructeur."""
+import importlib.machinery
+import importlib.util
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+OPS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(OPS / 'lib'))
+
+
+def charger(nom, fichier):
+    loader = importlib.machinery.SourceFileLoader(nom, str(OPS / fichier))
+    spec = importlib.util.spec_from_loader(nom, loader)
+    m = importlib.util.module_from_spec(spec)
+    loader.exec_module(m)
+    return m
+
+
+PROVE = charger('prove_front', 'lib/prove.py')
+DRIVER = charger('driver_front', 'lib/proof_driver.py')
+TURN = charger('turn_front', 'mondev-turn')
+TEST_OK = "const t = require('node:test'); const a = require('node:assert'); t.test('ok', () => a.ok(true));\n"
+TEST_KO = "const t = require('node:test'); const a = require('node:assert'); t.test('ko', () => a.ok(false));\n"
+
+
+@unittest.skipUnless(shutil.which('node'), 'node absent')
+class TestsFront(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.saved = PROVE.P
+        PROVE.P = self.d
+
+    def tearDown(self):
+        PROVE.P = self.saved
+        shutil.rmtree(self.d)
+
+    def ecrire(self, rel, texte):
+        f = self.d / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(texte)
+
+    def test_sans_fichier_de_test_avertit_a_zero(self):
+        self.ecrire('index.html', '<!doctype html>')
+        self.assertEqual(PROVE.front_tests(), ('warning', "{'tests': 0, 'pass': 0}"))
+
+    def test_tests_ui_cjs_lances_et_comptes(self):
+        self.ecrire('tests/ui/formulaire.cjs', TEST_OK)
+        self.ecrire('src/heure.test.js', TEST_OK)
+        self.ecrire('node_modules/x/test/ignore.js', TEST_KO)
+        self.ecrire('lib/tests/ignore.cjs', TEST_KO)
+        self.assertEqual(PROVE.test_files(), ['src/heure.test.js', 'tests/ui/formulaire.cjs'])
+        self.assertIn("'pass': 2", PROVE.front_tests())
+
+    def test_un_test_en_echec_fait_echouer_la_preuve(self):
+        self.ecrire('tests/ui/a.cjs', TEST_OK)
+        self.ecrire('tests/ui/b.cjs', TEST_KO)
+        with self.assertRaises(PROVE.ProofError):
+            PROVE.front_tests()
+
+
+class ProfilFront(unittest.TestCase):
+    def test_profil_et_affichage(self):
+        self.assertIn('tests_front', DRIVER.CHECKS['front'])
+        self.assertIn('tests_front', DRIVER.LIMIT)
+        self.assertIn('tests_front', TURN.PROOF_NAMES)
+        # Pas de correction automatique en Front-end (décision existante) : un test en échec arrête la construction.
+        self.assertNotIn('front', TURN.RETRYABLE_BY_MODE)
+        self.assertEqual(TURN.proof_details('tests', "{'tests': 0, 'pass': 0}")[0], {'tests': 0, 'pass': 0})
+
+
+if __name__ == '__main__':
+    unittest.main()

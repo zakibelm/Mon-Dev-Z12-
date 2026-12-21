@@ -202,6 +202,39 @@ def node_tests():
          f'code={p.returncode}; compteurs={nums}')
     return str(nums)
 
+TEST_EXT = ('.js', '.cjs', '.mjs')
+TEST_SKIP = {'node_modules', '.git', 'sorties', 'bac-a-sable', 'lib', '.claude'}
+
+
+def test_files(limit=200):
+    """Fichiers de test du projet : dossiers test, tests ou __tests__, ou noms *.test.*, *-test.*, *_test.*."""
+    found = []
+    for path in sorted(P.rglob('*')):
+        rel = path.relative_to(P)
+        if TEST_SKIP.intersection(rel.parts[:-1]) or path.is_symlink() or not path.is_file() or path.suffix not in TEST_EXT:
+            continue
+        stem = path.name[:-len(path.suffix)]
+        if ({'test', 'tests', '__tests__'}.intersection(rel.parts[:-1])
+                or stem.endswith(('.test', '-test', '_test')) or stem.startswith('test-')):
+            found.append(str(rel))
+            if len(found) >= limit:
+                break
+    return found
+
+
+def front_tests():
+    # Projet Front-end : le banc lance lui-même les tests écrits par le constructeur (avant : aucun
+    # test lancé, « tests refusés dans cette session »). Sans fichier de test : avertissement à 0 test.
+    files = test_files()
+    if not files:
+        return ('warning', "{'tests': 0, 'pass': 0}")
+    p = run(['node', '--test', '--test-reporter=tap', *files], cwd=P, timeout=40)
+    text = p.stdout.decode('utf-8', 'replace')
+    nums = {key: int(n) for key, n in re.findall(r'^# (tests|pass|fail|skipped|cancelled) (\d+)$', text, re.M)}
+    need(p.returncode == 0 and nums.get('pass', 0) > 0 and nums.get('fail') == 0 and nums.get('cancelled') == 0,
+         f'code={p.returncode}; compteurs={nums}')
+    return str(nums)
+
 FROZEN_WORDS = frozenset("""
 reçoit refuse renvoie répond retourne accepte exige avant après quand sur de du des dans le la
 les un une au aux sans avec et ou si est reste absent absente vide valide invalides incorrect
@@ -697,7 +730,7 @@ def interface():
             server.wait()
 
 checks={'nonempty':html_nonempty,'html':html_structure,'refs':html_refs,'filler':filler,
-        'secrets':scan,'tests':node_tests,'frozen':frozen_tests,'contract':contract_routes,'api':relative_api,'smoke':smoke,
+        'secrets':scan,'tests':node_tests,'tests_front':front_tests,'frozen':frozen_tests,'contract':contract_routes,'api':relative_api,'smoke':smoke,
         'interface':interface}
 if __name__ == '__main__':
     names = sys.argv[1:]
