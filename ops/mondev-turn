@@ -370,6 +370,8 @@ def prochaine_etape(p):
         return None, ('en_pause', 'choix de design : garde A ou B, puis relance la mission.')
     if ph == 'front1_choisi':
         return 'front2', None
+    if ph == 'front2' and et == 'construit' and p.get('variante'):
+        return 'build', None
     if et in ('plan_pret', 'revue_desactivee', 'revue_echec'):
         return 'review', None
     if et == 'revue_terminee' and v == 'BLOCKED':
@@ -450,6 +452,8 @@ def enchainer(j):
         return
     if os.path.exists(REQ):
         return  # une demande attend déjà : elle passe d'abord
+    if p.get('activite') is None and not str(p.get('etat')).endswith('_en_cours'):
+        design_autonome(j, p, m)
     if p.get('questions') and p.get('phase') != 'front1' and p.get('activite') is None:
         # Protocole v2.2 : les précisions du plan (hors design) prennent leur valeur par défaut, notée dans le plan.
         do_clarify(j, p['id'], [None] * len(p['questions']))
@@ -474,6 +478,44 @@ def enchainer(j):
     m['etapes'] = m.get('etapes', 0) + 1
     journal(m, 'Étape %d : %s.' % (m['etapes'], ETAPES_LIBELLE.get(action, action)))
     ecrire_requete({'action': action, 'id': p['id']})
+
+
+def variante_recommandee(d):
+    """La variante que l'expert recommande : celle dont index.html est la copie, sinon celle nommée dans POINT2.md."""
+    try:
+        idx = Path(d, 'index.html').read_bytes()
+        for v in ('A', 'B'):
+            if Path(d, 'variante-%s.html' % v.lower()).read_bytes() == idx:
+                return v
+    except OSError:
+        pass
+    try:
+        t = Path(d, 'sorties', 'ui', 'POINT2.md').read_text(encoding='utf-8', errors='replace')
+        mt = re.search(r'recommand[^\n]{0,80}?variante\s*([AB])\b', t, re.I)
+        if mt:
+            return mt.group(1).upper()
+    except OSError:
+        pass
+    return 'A'
+
+
+def design_autonome(j, p, m):
+    """Espace Autonome (décision de Zaki, D12) : le thème de couleurs est donné à la création ; ensuite
+    l'expert front-end choisit seul la direction et la variante qu'il recommande, sans pause."""
+    d = os.path.join(PROJ, p['id'])
+    if p.get('phase') == 'front1':
+        _q, ds = front_questions(d)
+        if not ds:
+            return
+        n = next((k for k, x in enumerate(ds) if isinstance(x, dict) and x.get('recommandee')), 0) + 1
+        do_direction(j, p['id'], n, 'choisie par l\'expert front-end, mission autonome')
+        if p.get('phase') == 'front1_choisi':
+            journal(m, 'Design : direction %d recommandée par l\'expert retenue (thème : %s).' % (n, p.get('theme') or 'non précisé'))
+    elif p.get('phase') == 'front2' and p.get('etat') == 'construit' and not p.get('variante'):
+        v = variante_recommandee(d)
+        do_choix(j, p['id'], v, 'choisie par l\'expert front-end, mission autonome')
+        if p.get('variante'):
+            journal(m, 'Design : variante %s recommandée par l\'expert retenue.' % v)
 
 
 ETAPES_LIBELLE = {'review': 'revue du plan par l\'auditeur', 'resolve': 'correction du plan', 'contrat': 'contrat front ↔ back',
@@ -505,14 +547,14 @@ def do_mode(j, pid, mode):
     p['mode_eff'] = classify(text) if mode == 'auto' else mode
     p['message'] = 'Mode : %s (effectif : %s).' % (mode, p['mode_eff'])
 
-def do_choix(j, pid, v):
+def do_choix(j, pid, v, auteur='decision de Zaki'):
     p = find(j, pid)
     if not p or p.get('phase') != 'front2' or v not in ('A', 'B'):
         return
     fn = 'variante-%s.html' % v.lower()
     try:
         with open(os.path.join(PROJ, pid, 'PLAN.md'), 'a', encoding='utf-8') as f:
-            f.write(chr(10) * 2 + '## Variante choisie (decision de Zaki)' + chr(10) + 'Variante %s (%s).' % (v, fn) + chr(10))
+            f.write(chr(10) * 2 + '## Variante choisie (' + auteur + ')' + chr(10) + 'Variante %s (%s).' % (v, fn) + chr(10))
     except OSError:
         pass
     p['variante'] = v
@@ -526,7 +568,7 @@ def do_choix(j, pid, v):
         pass
     p['message'] = 'Variante %s retenue (%s) et placee comme page principale. Etape suivante : Construire la solution complete (ce tour utilise ton abonnement). Tu peux aussi changer de variante.' % (v, fn)
 
-def do_direction(j, pid, n):
+def do_direction(j, pid, n, auteur='decision de Zaki'):
     p = find(j, pid)
     if not p or p.get('phase') not in ('front1', 'front1_choisi') or not isinstance(n, int) or isinstance(n, bool):
         return
@@ -548,14 +590,14 @@ def do_direction(j, pid, n):
         k = txt.find(NLX + '## ', i + 1)
         txt = txt[:i] + (txt[k:] if k >= 0 else '')
         i = txt.find(mark)
-    txt = txt.rstrip(NLX) + NLX * 2 + '## Direction choisie (decision de Zaki)' + NLX * 2 + json.dumps(dd, ensure_ascii=False, indent=1) + NLX
+    txt = txt.rstrip(NLX) + NLX * 2 + '## Direction choisie (' + auteur + ')' + NLX * 2 + json.dumps(dd, ensure_ascii=False, indent=1) + NLX
     with open(plan, 'w', encoding='utf-8') as f:
         f.write(txt)
     if not DRY:
         try:
             subprocess.run(['chown', 'orch-exec:orch-exec', plan], check=True)
             as_orch('git', '-C', d, 'add', 'PLAN.md')
-            as_orch('git', '-C', d, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Direction choisie par Zaki')
+            as_orch('git', '-C', d, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Direction choisie (' + auteur + ')')
         except Exception:
             pass
     p['direction'] = n
@@ -609,7 +651,14 @@ SUIVI_TACHES = ("Avant de terminer : coche dans TACHES.md chaque etape faite et 
                 "(premiere ligne `Progression : X/Y taches`, X = taches terminees) ; un suivi non tenu est signale.")
 
 
-def do_plan(j, text, mode='auto', espace='supervise', dossier=''):
+THEME_RE = re.compile(r'^[^\x00-\x1f\x7f<>`]{1,200}$')
+
+
+def theme_ok(t):
+    return isinstance(t, str) and bool(THEME_RE.match(t.strip())) and bool(t.strip())
+
+
+def do_plan(j, text, mode='auto', espace='supervise', dossier='', theme=''):
     pid = 'p-%s-%s' % (time.strftime('%Y%m%d-%H%M%S', time.gmtime()), secrets.token_hex(2))
     d = os.path.join(PROJ, pid)
     os.makedirs(PROJ, exist_ok=True)
@@ -619,7 +668,11 @@ def do_plan(j, text, mode='auto', espace='supervise', dossier=''):
     else:
         os.makedirs(d)
     title = (text.strip().splitlines() or ['Projet'])[0][:60]
-    body = '# Plan\n\n## Demande\n\n' + text.strip() + '\n' + METHODE
+    body = '# Plan\n\n## Demande\n\n' + text.strip() + '\n'
+    theme = theme.strip() if theme_ok(theme) else ''
+    if theme:
+        body += '\n## Theme de couleurs (choisi par Zaki)\n\n' + theme + '\nToutes les directions et les variantes de l\'interface respectent ce theme.\n'
+    body += METHODE
     plan = os.path.join(d, 'PLAN.md')
     with open(plan, 'w') as f:
         f.write(body)
@@ -628,7 +681,7 @@ def do_plan(j, text, mode='auto', espace='supervise', dossier=''):
     as_orch('git', '-C', d, 'init', '-q')
     as_orch('git', '-C', d, 'add', 'PLAN.md')
     as_orch('git', '-C', d, '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Plan initial')
-    j['projets'].append({'questions': make_questions(text), 'id': pid, 'mode': mode, 'mode_eff': (classify(text) if mode == 'auto' else mode), 'titre': title, 'espace': espace if espace in ESPACES else 'supervise', 'dossier': dossier if dossier_ok(dossier) else '', 'etat': 'plan_pret', 'tours_correction': 0, 'creee': iso(), 'message': 'Plan pret. Lance la revue quand tu veux.'})
+    j['projets'].append({'questions': make_questions(text), 'id': pid, 'mode': mode, 'mode_eff': (classify(text) if mode == 'auto' else mode), 'titre': title, 'espace': espace if espace in ESPACES else 'supervise', 'dossier': dossier if dossier_ok(dossier) else '', **({'theme': theme} if theme else {}), 'etat': 'plan_pret', 'tours_correction': 0, 'creee': iso(), 'message': 'Plan pret. Lance la revue quand tu veux.'})
 
 
 def do_apply(j, pid):
@@ -702,6 +755,7 @@ def stage_frontend(d):
                     if n.is_dir() and not n.is_symlink())
     body = ['# Consignes front-end (assistant-frontend)', '', "Tu es l'executeur de ce projet. Pour toute interface, applique le role expert-frontend ci-dessous et les skills du dossier .claude/skills avant d'ecrire du code. Lis le SKILL.md pertinent d'abord.", '', '## Role expert-frontend', '', agent, '', '## Skills disponibles', '']
     body += ['- %s : .claude/skills/%s/SKILL.md' % (n, n) for n in skills]
+    body += ['', NIVEAU_FRONT.strip(), '']
     body += ['', '## Outils de controle', '', 'Scripts Node dans outils-front/ (accessibilite, apercu, captures, lighthouse, motion-lint...). Lance ceux qui sont utiles sur le resultat avant de terminer.', '']
     body += ['', '## Environnement des outils', 'Avant tout script node de outils-front : export PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright NODE_PATH=' + FRONT + '/node_modules']
     body = '\n'.join(body)
@@ -902,6 +956,20 @@ def remove_tool_excludes(d):
     return rewrite_tool_excludes(d, strip_tool_excludes)
 
 
+NIVEAU_FRONT = """
+## Niveau front-end attendu (toujours, decision de Zaki)
+
+L'interface est toujours moderne et dynamique, jamais un gabarit sobre et statique. Toute l'interface est animee :
+- Mouvement partout : animation d'entree de chaque section et de chaque liste (apparition decalee des elements), transitions animees entre les ecrans, menus animes (ouverture, fermeture, indicateur de l'element actif qui glisse, menu mobile anime), micro-interactions sur chaque element cliquable (survol, appui, focus), champs de formulaire animes, retour visuel anime pour l'envoi, le succes et l'erreur, chargements animes. Aucun ecran ni composant ne reste fige. Le mouvement respecte prefers-reduced-motion (version sans mouvement fournie).
+- Glassmorphisme : surfaces en verre depoli (backdrop-filter: blur() avec repli -webkit-backdrop-filter, fond semi-transparent, bordure fine claire, ombre douce) pour les menus, les cartes, les fenetres et la barre de navigation, posees sur un fond vivant (degrade, formes floues ou animees). Le texte sur le verre garde un contraste AA ; prevois un repli opaque si backdrop-filter n'est pas pris en charge.
+- Adapte a la machine : au chargement, un petit script classe l'appareil en niveau de performance (navigator.hardwareConcurrency, navigator.deviceMemory, navigator.connection.saveData, prefers-reduced-motion, puis frequence d'images mesuree sur la premiere seconde) et pose une classe sur <html> (perf-haute, perf-moyenne, perf-basse). Niveau haut : tout le mouvement et le flou. Niveau moyen : flou reduit, moins d'animations simultanees. Niveau bas : verre remplace par un fond semi-opaque sans flou, animations courtes en transform et opacity seulement, aucun defilement doux ni effet de parallaxe. Le niveau baisse en cours de route si les images ralentissent. N'anime que transform et opacity (jamais width, height, top ou left) pour rester fluide.
+- Responsive reel : pense mobile d'abord, teste 360 px, 768 px et 1440 px ; navigation adaptee au pouce sur mobile, aucune barre de defilement horizontale.
+- Composition affirmee : hierarchie forte, typographie expressive (echelle marquee, police d'affichage soignee), profondeur (couches, ombres, degrades ou textures selon la direction), etats vides et chargements soignes.
+- Skills de l'assistant front-end : avant d'ecrire du code, lis le SKILL.md de chaque skill pertinent dans .claude/skills (au minimum ceux du mouvement, de la typographie, de la mise en page et de la direction artistique s'ils existent) et applique-les. Dans ton rapport (POINT1.md, POINT2.md ou le rapport de construction), ajoute une section exacte « ## Skills appliques » qui liste les noms des dossiers de skills que tu as appliques et, pour chacun, ce qu'il a change. Ne cite pas un skill que tu n'as pas lu ; le banc verifie que ces noms existent.
+- Si le plan contient une section « Theme de couleurs », toute la palette en derive ; sinon, la direction choisie la fixe.
+"""
+
+
 FRONT1 = '''## Etape front-end 1 : audit et directions (casquette expert-frontend)
 
 Tu changes de casquette : tu n'es plus le developpeur back-end, tu es l'agent expert-frontend. Suis .claude/agents/expert-frontend.md a la lettre, dans l'ordre. N'utilise aucun modele de design generique : rien que les skills de l'assistant (pas de violet par defaut).
@@ -913,7 +981,7 @@ Cette etape couvre uniquement : a) lire le brief, b) mesurer et auditer, c) poin
 - Ecris tes mesures et tes pages dans references/ui/, comme le guide l'indique.
 - Ecris ton rapport final, dans le format exact du Point 1 du guide (directions numerotees, Ma recommandation, Decisions a prendre, Pour valider), dans sorties/ui/POINT1.md.
 '''
-PROOF1 = 'test -s sorties/ui/POINT1.md && grep -q "Ma recommandation" sorties/ui/POINT1.md && grep -q "Pour valider" sorties/ui/POINT1.md && test -s bac-a-sable/ui/directions.json'
+PROOF1 = 'test -s sorties/ui/POINT1.md && grep -q "## Skills appliques" sorties/ui/POINT1.md && grep -q "Ma recommandation" sorties/ui/POINT1.md && grep -q "Pour valider" sorties/ui/POINT1.md && test -s bac-a-sable/ui/directions.json'
 FRONT2 = '''## Etape front-end 2 : variantes (casquette expert-frontend)
 
 Tu restes l'agent expert-frontend. Direction choisie par l'utilisateur : voir la section "Direction choisie" de ce plan (palette, typographie, ton, composition). Respecte-la exactement, aucune autre direction.
@@ -927,7 +995,7 @@ Tu restes l'agent expert-frontend. Direction choisie par l'utilisateur : voir la
 '''
 FRONT2 = FRONT2 + """
 
-REGLE IMPERATIVE DE DIVERGENCE (verifiee automatiquement apres ton tour, echec sinon) : dans les blocs :root, variante-a.html et variante-b.html doivent avoir une valeur DIFFERENTE pour --fond, --accent et --titres. A garde la palette et les polices de la direction choisie. B DOIT utiliser : un fond CLAIR (creme ou papier, ex. #f4ecdc), un accent vert profond ou terracotta (pas le laiton #e3a948), une police de titres a EMPATTEMENTS (ex. Fraunces ou DM Serif Display) et un corps different de Instrument Sans. Ne reprends pas #1b130e en fond pour B.
+REGLE IMPERATIVE DE DIVERGENCE (verifiee automatiquement apres ton tour, echec sinon) : dans les blocs :root, variante-a.html et variante-b.html doivent avoir une valeur DIFFERENTE pour --fond, --accent et --titres. A applique la direction choisie telle quelle. B en est une declinaison nettement differente (fond inverse clair ou sombre, autre accent, autre police d'affichage) qui reste dans la direction et dans le theme de couleurs du plan s'il y en a un. Aucune palette n'est imposee par l'Atelier : c'est la direction qui decide.
 """
 
 CONTRAT = """## Etape contrat (full stack)
@@ -937,16 +1005,19 @@ Tu es l'architecte du projet. Avant tout code, ecris d'abord SPEC.md a la racine
 FULLSTACK_REGLES = """
 ### Regles de construction full stack (pour l'etape de construction ; verifiees par le banc de preuves)
 
-- Donnees : persistance en SQLite avec le module integre de Node `node:sqlite` (`const { DatabaseSync } = require('node:sqlite')`), sans aucune dependance npm et sans stockage dans des fichiers JSON. Chemin de la base : `process.env.DATABASE_PATH`, sinon `serveur/donnees/app.db` (cree le dossier au demarrage). Au demarrage, cree les tables si elles n'existent pas (`CREATE TABLE IF NOT EXISTS`) puis, seulement si elles sont vides et si `process.env.MONDEV_SANS_DEMO` ne vaut pas `1`, insere des donnees de demonstration realistes (au moins 8 lignes dans la table principale ; noms, valeurs et dates plausibles, en francais, jamais de texte de remplissage). Chaque table a une date d'enregistrement automatique remplie par la base : colonne `created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP`, jamais saisie par l'utilisateur ni envoyee par l'interface. Toute mention visible des donnees de demonstration dans l'interface (bandeau, note) tient dans un seul element portant l'attribut `data-mondev-demo` : la version de production publiee le retire.
+- Donnees : persistance en SQLite avec le module integre de Node `node:sqlite` (`const { DatabaseSync } = require('node:sqlite')`), sans aucune dependance npm et sans stockage dans des fichiers JSON. Chemin de la base : `process.env.DATABASE_PATH`, sinon `serveur/donnees/app.db` (cree le dossier au demarrage). Au demarrage, cree les tables si elles n'existent pas (`CREATE TABLE IF NOT EXISTS`) puis, seulement si elles sont vides et si `process.env.MONDEV_SANS_DEMO` ne vaut pas `1`, insere des donnees de demonstration realistes (au moins 8 lignes dans la table principale ; noms, valeurs et dates plausibles, en francais, jamais de texte de remplissage). Chaque table a une date d'enregistrement automatique remplie par la base : colonne `created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP`, jamais saisie par l'utilisateur ni envoyee par l'interface. Toute mention visible des donnees de demonstration dans l'interface tient dans un seul element portant l'attribut `data-mondev-demo` : la version de production publiee le retire. Cette mention est une seule ligne courte, en gras et centree (par exemple « Prototype de démonstration · données fictives »), sans retour a la ligne (white-space: nowrap, texte tronque proprement sur mobile), jamais un encadre de plusieurs lignes ; elle reprend le style de l'interface (couleurs du theme, verre depoli) au lieu d'un jaune impose.
 - Serveur : le back-end est dans `serveur/` ; `serveur/package.json` a un script `start` de la forme `node <fichier>.js`. Le serveur ecoute sur `process.env.PORT` et `process.env.HOST` (par defaut 127.0.0.1) et sert aussi l'interface : `GET /` renvoie `index.html` de la racine du depot, et les fichiers de l'interface (CSS, JavaScript, images) sont servis par leur chemin, sans jamais sortir du depot.
 - Interface : `index.html` affiche au chargement les vraies donnees lues dans l'API (aucune donnee codee en dur a la place de l'API), propose une navigation entre au moins deux ecrans (routage par ancre `#/...`) et au moins un formulaire qui cree une donnee par l'API (POST, PUT ou PATCH sur un chemin relatif `api/...`) ; apres un ajout reussi, le formulaire se vide et la donnee creee s'affiche ; apres rechargement de la page, elle est toujours visible. Aucun faux magasin dans le navigateur : pas de localStorage, sessionStorage, IndexedDB ni tableau en memoire qui remplace ou simule l'API. Si l'API ne repond pas ou renvoie une erreur, l'interface affiche un message d'erreur clair en francais (element `role="alert"`, par exemple « Le serveur ne répond pas, réessayez. ») et n'affiche jamais la donnee comme enregistree. Le banc ouvre l'interface dans un vrai navigateur, coupe l'API pour verifier ce message, lit la base SQLite (tables, `created_at`, donnees de demonstration, ligne ajoutee par l'interface) et refuse une coquille vide.
 """
 CONTRAT = CONTRAT + FULLSTACK_REGLES
 PROOF0 = 'python3 /usr/local/lib/mondev/spec_kit.py check SPEC.md && test -s CONTRAT.md && grep -q "## Endpoints" CONTRAT.md && grep -q "## Modeles" CONTRAT.md && python3 -m json.tool contrat/exemples.json > /dev/null'
+FRONT1 = FRONT1 + NIVEAU_FRONT
+FRONT2 = FRONT2 + NIVEAU_FRONT
 FRONT1 = FRONT1 + "\n\nSi CONTRAT.md existe a la racine du depot, l'interface n'appelle que les endpoints qu'il decrit (memes chemins, memes champs) ; rien d'invente. Si SPEC.md existe, l'interface couvre ses recits utilisateur, en commencant par la priorite P1, et ses exigences FR-xxx ; elle ne modifie pas SPEC.md.\n"
 FRONT2 = FRONT2 + """
 
-REGLE IMPERATIVE HORS LIGNE (verifiee par le banc de preuves, echec sinon) : variante-a.html, variante-b.html et index.html ne chargent aucune ressource externe. Pas de Google Fonts ni de fonts.gstatic.com, pas de CDN (gsap, lenis, jsdelivr, cdnjs, unpkg), pas d'image ni de script distant : aucun attribut href ou src en http:// ou https://. Utilise des piles de polices systeme proches de la direction (ex. Georgia, "Iowan Old Style", Palatino pour un empattement ; system-ui, "Segoe UI", Roboto pour un baton) et du CSS et JavaScript en ligne.
+REGLE IMPERATIVE HORS LIGNE (verifiee par le banc de preuves, echec sinon) : variante-a.html, variante-b.html et index.html ne chargent aucune ressource externe. Pas de Google Fonts ni de fonts.gstatic.com, pas de CDN (jsdelivr, cdnjs, unpkg), pas d'image ni de script distant : aucun attribut href ou src en http:// ou https://.
+Pour le mouvement, des librairies sont livrees DANS le depot quand elles sont disponibles : regarde le dossier lib/ (lib/gsap.min.js, lib/ScrollTrigger.min.js, lib/lenis.min.js) et charge-les par un chemin relatif (<script src="lib/gsap.min.js"></script>). Des polices peuvent aussi y etre (lib/polices/*.woff2, a declarer en @font-face avec un chemin relatif). Si lib/ n'existe pas, fais le mouvement en CSS et JavaScript natifs (transitions, @keyframes, IntersectionObserver, View Transitions) avec des piles de polices systeme proches de la direction. Ne supprime pas lib/.
 Appels a l'API : chemins relatifs sans barre initiale (fetch('api/v1/reservations'), fetch('sante')), jamais '/api/...' ni une adresse http(s) : l'apercu de l'Atelier sert le projet sous un sous-chemin et le banc de preuves refuse les chemins absolus.
 """
 FRONT2 = FRONT2 + "\n\nSi CONTRAT.md existe a la racine du depot, les variantes n'appellent que les endpoints qu'il decrit (memes chemins, memes champs) ; rien d'invente. Si SPEC.md existe, les variantes couvrent ses recits utilisateur, en commencant par la priorite P1 ; elles ne modifient pas SPEC.md.\n"
@@ -1008,7 +1079,7 @@ def brand_notice(d, p):
     return (' Attention : ' + ', '.join(found) + " reprend la marque de l'Atelier (Mon Dev Z12)"
             ' au lieu du sujet de la demande. Refais les 2 variantes.')
 
-PROOF2 = 'test -s variante-a.html && test -s variante-b.html && test -s index.html && test -s sorties/ui/POINT2.md'
+PROOF2 = 'test -s variante-a.html && test -s variante-b.html && test -s index.html && test -s sorties/ui/POINT2.md && grep -q "## Skills appliques" sorties/ui/POINT2.md'
 
 
 def frozen_file_for(pid, folder=None):
@@ -2629,6 +2700,11 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
         else:
             files, directories, skipped = stage_frontend(d)
             p['outillage_conserve'] = skipped
+            if files:
+                try:
+                    livrer_libs(d)
+                except OSError:
+                    pass
         add_tool_excludes(d, list(files) + list(directories))
         h0 = as_orch('git', '-C', d, 'rev-parse', 'HEAD').stdout.strip()
         if stage is None and stale_frozen_plan(pid):
@@ -2786,16 +2862,86 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
             pass
         qs, ds = front_questions(d)
         if qs:
-            p.update(questions=qs, phase='front1', message='Point 1 pret : choisis une direction (proposee par l\'expert front-end).')
+            p.update(questions=qs, phase='front1', message='Point 1 pret : choisis une direction (proposee par l\'expert front-end).' + skills_notice(d, 'POINT1.md'))
     elif ok and stage == 2:
         bad = ab_check(d)
         if len(bad) >= 2:
             p.update(phase='front1_choisi', message='Variantes trop semblables (identiques sur : %s). Clique Refaire les 2 variantes.' % ', '.join(bad))
         else:
-            p.update(phase='front2', message='Variantes A et B pretes. Regarde l\'apercu.' + external_refs_notice(d) + brand_notice(d, p))
+            p.update(phase='front2', message='Variantes A et B pretes. Regarde l\'apercu.' + external_refs_notice(d) + brand_notice(d, p) + skills_notice(d, 'POINT2.md'))
 
     if notice:
         p['message'] += notice
+
+LIBS_FRONT = (('gsap/dist/gsap.min.js', 'gsap.min.js'), ('gsap/dist/ScrollTrigger.min.js', 'ScrollTrigger.min.js'),
+              ('lenis/dist/lenis.min.js', 'lenis.min.js'))
+
+
+def livrer_libs(d):
+    """Copie dans lib/ du projet les librairies de mouvement et les polices de l'assistant front-end, si elles y sont
+    installées : le prototype reste sans ressource externe tout en ayant ses animations. Rien n'est écrasé."""
+    nm = Path(FRONT) / 'node_modules'
+    dest = Path(d) / 'lib'
+    if os.path.lexists(dest) or not nm.is_dir():
+        return []
+    sources = [(nm / a, b) for a, b in LIBS_FRONT]
+    fs = nm / '@fontsource'
+    if fs.is_dir() and not fs.is_symlink():
+        for pkg in sorted(fs.iterdir())[:6]:
+            for w in ('400', '700'):
+                f = pkg / 'files' / ('%s-latin-%s-normal.woff2' % (pkg.name, w))
+                sources.append((f, 'polices/' + f.name))
+    copies = []
+    for src, nom in sources:
+        if src.is_symlink() or not src.is_file() or src.stat().st_size > 2_000_000:
+            continue
+        cible = dest / nom
+        cible.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, cible)
+        copies.append(nom)
+    if copies and not DRY:
+        subprocess.run(['chown', '-R', 'orch-exec:orch-exec', str(dest)], check=False)
+    return copies
+
+
+def skills_front():
+    racine = Path(FRONT) / '.claude' / 'skills'
+    try:
+        return {n.name for n in racine.iterdir() if n.is_dir() and not n.is_symlink()}
+    except OSError:
+        return set()
+
+
+def skills_appliques(rapport, connus=None):
+    """Noms de skills cités dans la section « ## Skills appliques » d'un rapport : (reconnus, inconnus)."""
+    connus = skills_front() if connus is None else connus
+    try:
+        t = Path(rapport).read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return [], []
+    i = t.find('## Skills appliques')
+    if i < 0:
+        return [], []
+    k = t.find('\n## ', i + 5)
+    section = t[i:k if k >= 0 else len(t)]
+    cites = set(re.findall(r'[a-z0-9][a-z0-9._-]{1,60}', section.lower()))
+    reconnus = sorted(c for c in cites if c in connus)
+    inconnus = sorted(c for c in re.findall(r'^\s*[-*]\s*`?([a-z0-9][a-z0-9._-]{2,60})`?', section.lower(), re.M) if c not in connus)
+    return reconnus, inconnus
+
+
+def skills_notice(d, nom):
+    connus = skills_front()
+    if not connus:
+        return ''
+    reconnus, inconnus = skills_appliques(os.path.join(d, 'sorties', 'ui', nom), connus)
+    if not reconnus:
+        return ' Attention : ' + nom + ' ne cite aucun skill de l\'assistant front-end : refais l\'etape.'
+    msg = ' Skills appliques : ' + ', '.join(reconnus) + '.'
+    if inconnus:
+        msg += ' Skills inconnus cites : ' + ', '.join(inconnus) + '.'
+    return msg
+
 
 def front_questions(d):
     try:
@@ -3603,10 +3749,11 @@ def main():
         save(j)
         if r.get('id') == active['id'] and r.get('action') in ETAPES_LIBELLE:
             return
-    if r.get('action') == 'plan' and set(r) <= {'action', 'text', 'mode', 'espace', 'dossier'} and isinstance(r.get('text'), str) and 1 <= len(r['text'].strip()) <= 4000:
+    if r.get('action') == 'plan' and set(r) <= {'action', 'text', 'mode', 'espace', 'dossier', 'theme'} and isinstance(r.get('text'), str) and 1 <= len(r['text'].strip()) <= 4000:
         do_plan(j, r['text'], r.get('mode') if r.get('mode') in MODES else 'auto',
                 r.get('espace') if r.get('espace') in ESPACES else 'supervise',
-                r.get('dossier') if dossier_ok(r.get('dossier')) else '')
+                r.get('dossier') if dossier_ok(r.get('dossier')) else '',
+                r.get('theme') if theme_ok(r.get('theme')) else '')
     elif r.get('action') == 'review' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
         do_review(j, r['id'])
     elif r.get('action') == 'build' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):

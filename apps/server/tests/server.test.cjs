@@ -378,8 +378,13 @@ test('fichiers sensibles: décision refusée pendant un travail en cours', async
 
 test('tours: plan transmet espace et dossier, refuse un dossier invalide', async () => {
   _fs.rmSync(TREQ, { force: true });
-  assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'Site', espace: 'autonome', dossier: ' H-Barber / Site vitrine ' }))).status, 202);
-  assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'plan', text: 'Site', mode: 'auto', espace: 'autonome', dossier: 'H-Barber/Site vitrine' });
+  assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'Site', espace: 'autonome', dossier: ' H-Barber / Site vitrine ', theme: ' bleu nuit et or ' }))).status, 202);
+  assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'plan', text: 'Site', mode: 'auto', espace: 'autonome', dossier: 'H-Barber/Site vitrine', theme: 'bleu nuit et or' });
+  _fs.rmSync(TREQ, { force: true });
+  // Autonome : le thème de couleurs est obligatoire à la création ; jamais de balise.
+  assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'Site', espace: 'autonome' }))).status, 422);
+  assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'Site', espace: 'autonome', theme: '<b>rouge</b>' }))).status, 422);
+  assert.strictEqual(_fs.existsSync(TREQ), false);
   _fs.rmSync(TREQ, { force: true });
   for (const dossier of ['../x', 'a/b/c', '<script>', 'a'.repeat(61)]) {
     assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'Site', dossier }))).status, 422, dossier);

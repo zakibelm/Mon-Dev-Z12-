@@ -1,0 +1,27 @@
+# Rapport du 21 décembre 2026 : design autonome et niveau front-end (D12)
+
+## Constat de départ
+
+Le prototype « Carnet » du test de bout en bout était propre mais basique. Trois causes ont été trouvées dans Mon Dev, pas dans Assistant Frontend :
+
+| Problème | Action | Résultat |
+|---|---|---|
+| Une règle imposait à la variante B un fond crème, des titres à empattements et un accent vert ou terracotta (reste d'un ancien projet) | Règle retirée ; la divergence A/B reste vérifiée, sans palette imposée | Le style vient de la direction et du thème, plus de l'Atelier |
+| La règle hors ligne interdisait GSAP, Lenis et les polices | `livrer_libs` copie GSAP, ScrollTrigger, Lenis et des polices `@fontsource` d'Assistant Frontend dans `lib/` du projet ; consignes mises à jour | Animations possibles, toujours sans ressource externe |
+| Les skills étaient copiés mais rien n'obligeait à les appliquer | Section « ## Skills appliques » exigée (preuves PROOF1 et PROOF2) ; noms comparés aux skills réels (`skills_notice`) | Application déclarée et contrôlée |
+| Aucun niveau visuel n'était exigé | Section `NIVEAU_FRONT` dans les étapes front et la construction : tout animé, menus animés, glassmorphisme, responsive réel, adaptation à la machine (perf-haute, moyenne, basse) | Interface moderne et dynamique dans les deux espaces |
+| En Autonome, la mission s'arrêtait pour la direction et le choix A/B ; et après le choix A/B, le moteur ne savait pas lancer la construction (état non prévu) | Thème de couleurs obligatoire à la création ; `design_autonome` retient la direction puis la variante recommandées ; `prochaine_etape` construit après une variante | La mission va seule jusqu'au prototype |
+| Bannière DÉMO jaune fixe ; note de démonstration de l'application en encadré | Bannière en verre dépoli aux couleurs du thème (`--accent`), une ligne centrée en gras, texte court sur mobile ; note de démonstration exigée sur une ligne centrée en gras | Plus de jaune imposé |
+
+## Contrôles
+
+- `node --test apps/web/tests/*.test.cjs apps/server/tests/*.test.cjs apps/prototype/tests/*.test.cjs ops/tests/*.test.cjs` : RÉUSSI (140 sur 140).
+- `python3 -m unittest discover -s ops/tests` : RÉUSSI (203 sur 203), dont 6 nouveaux tests (design autonome, thème, niveau front, skills, librairies).
+- Syntaxe des scripts `ops/mondev-*` et `ops/orch/*` : RÉUSSI.
+- Bannière : captures Chrome sans interface, thème clair et thème sombre, 900 px et 360 px : RÉUSSI.
+- Une attente de test de la bannière a été mise à jour pour le nouveau balisage ; elle vérifie en plus l'absence du jaune fixe.
+
+## Non vérifié
+
+- INCONNU : présence de GSAP, Lenis et `@fontsource` dans `vendor/assistant-frontend/node_modules` sur le VPS. Sans eux, les consignes demandent le mouvement en CSS et JavaScript natifs.
+- INCONNU : une vraie mission autonome de bout en bout sur le VPS. Prochain test recommandé : petite demande en Autonome, avec un thème de couleurs.

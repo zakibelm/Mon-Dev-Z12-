@@ -51,7 +51,9 @@ test('la page du prototype reçoit la fenêtre de remarques', async () => {
   assert.strictEqual(Number(r.headers['content-length']), Buffer.byteLength(r.body));
   const js = await appel(base + '/__mondev/remarques.js');
   assert.strictEqual(js.status, 200);
-  assert.ok(js.body.includes('DÉMO · Prototype de démonstration'));
+  assert.ok(js.body.includes('DÉMO · <span class="l">Prototype de démonstration, données fictives</span><span class="c">Données fictives</span>'));
+  // Couleurs reprises du thème de la page, verre dépoli, une seule ligne : plus de jaune imposé.
+  assert.ok(js.body.includes('color-mix(in srgb,') && js.body.includes('backdrop-filter') && js.body.includes('white-space:nowrap') && !js.body.includes('#fde68a'));
   assert.ok(js.body.includes("querySelector('[data-mondev-banniere]')") && !js.body.includes("setAttribute('data-mondev-demo'"));
   assert.ok(js.body.includes(JSON.stringify(base)) && js.body.includes("'/__mondev/remarque'"));
 });

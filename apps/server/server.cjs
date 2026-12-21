@@ -709,6 +709,11 @@ function handler(allowWrite) {
         if (dossier && (!DOSSIER_RE.test(dossier) || dossier.split('/').some((s) => !s || /^\.+$/.test(s)))) return send(res, 422, { error: 'bad_dossier' });
         const reqPlan = { action: 'plan', text: j.text, mode: ['auto', 'code', 'front', 'fullstack'].indexOf(j.mode) >= 0 ? j.mode : 'auto', espace };
         if (dossier) reqPlan.dossier = dossier;
+        // Thème de couleurs (demandé à la création en Autonome) : texte court, sans balise ni caractère de contrôle.
+        const theme = typeof j.theme === 'string' ? j.theme.trim() : '';
+        if (theme && (theme.length > 200 || /[\u0000-\u001f\u007f<>`]/.test(theme))) return send(res, 422, { error: 'bad_theme' });
+        if (espace === 'autonome' && !theme) return send(res, 422, { error: 'theme_requis' });
+        if (theme) reqPlan.theme = theme;
         if (!writeTurnReq(reqPlan)) return send(res, 409, { error: 'busy' });
         send(res, 202, { ok: true });
       });

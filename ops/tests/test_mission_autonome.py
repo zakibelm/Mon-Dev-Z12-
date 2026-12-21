@@ -68,7 +68,7 @@ class Mission(unittest.TestCase):
         self.assertEqual(m['rapport']['verifie'], ['tests'])
         self.assertIn('lighthouse (skip)', m['rapport']['non_verifie'])
 
-    def test_pause_pour_le_choix_de_design(self):
+    def test_pause_design_seulement_si_l_expert_n_a_rien_propose(self):
         self.p['mode_eff'] = 'front'
         TURN.do_mission(self.j, self.p['id'])
         self.p.update(etat='construit', phase='front1')
@@ -127,6 +127,68 @@ class Mission(unittest.TestCase):
         TURN.do_mission(self.j, self.p['id'])
         TURN.do_espace(self.j, self.p['id'], 'supervise')
         self.assertEqual(self.p['mission']['statut'], 'arretee')
+
+    def test_design_autonome_direction_recommandee_puis_variante(self):
+        d = Path(TURN.PROJ, self.p['id'])
+        ui = d / 'bac-a-sable' / 'ui'; ui.mkdir(parents=True)
+        (ui / 'directions.json').write_text(json.dumps({'directions': [{'titre': 'Calme'}, {'titre': 'Vif', 'recommandee': True}]}))
+        TURN.do_mission(self.j, self.p['id'])
+        self.p.update(etat='construit', phase='front1', mode_eff='front')
+        TURN.enchainer(self.j)
+        self.assertEqual(self.p['direction'], 2)
+        self.assertEqual(self.requete(), {'action': 'front2', 'id': self.p['id']})
+        self.assertIn('Direction choisie (choisie par l\'expert', (d / 'PLAN.md').read_text())
+        (d / 'variante-a.html').write_text('A'); (d / 'variante-b.html').write_text('B'); (d / 'index.html').write_text('B')
+        self.p.update(etat='construit', phase='front2', activite=None)
+        TURN.enchainer(self.j)
+        self.assertEqual(self.p['variante'], 'B')
+        self.assertEqual(self.p['mission']['statut'], 'en_cours')
+        self.assertEqual(self.requete(), {'action': 'build', 'id': self.p['id']})
+
+    def test_theme_de_couleurs_inscrit_dans_le_plan(self):
+        TURN.do_plan(self.j, 'Un site vitrine', 'front', 'autonome', 'Client', 'bleu nuit et or')
+        p = self.j['projets'][-1]
+        self.assertEqual(p['theme'], 'bleu nuit et or')
+        self.assertIn('## Theme de couleurs (choisi par Zaki)\n\nbleu nuit et or', Path(TURN.PROJ, p['id'], 'PLAN.md').read_text())
+        TURN.do_plan(self.j, 'Autre', 'front', 'autonome', 'Client', '<script>')
+        self.assertNotIn('theme', self.j['projets'][-1])
+
+
+class NiveauFront(unittest.TestCase):
+    def test_consignes_modernes_et_sans_palette_imposee(self):
+        for texte in (TURN.FRONT1, TURN.FRONT2):
+            self.assertIn('Niveau front-end attendu', texte)
+            self.assertIn('Glassmorphisme', texte)
+            self.assertIn('perf-basse', texte)
+            self.assertIn('## Skills appliques', texte)
+        self.assertNotIn('#f4ecdc', TURN.FRONT2)
+        self.assertNotIn('Fraunces', TURN.FRONT2)
+        self.assertIn('lib/gsap.min.js', TURN.FRONT2)
+        self.assertIn('Skills appliques', TURN.PROOF2)
+
+    def test_skills_appliques_reconnus_et_inconnus(self):
+        with tempfile.TemporaryDirectory() as t:
+            r = Path(t, 'POINT2.md')
+            r.write_text('# Point 2\n\n## Skills appliques\n\n- motion-design : entrees decalees\n- invente : rien\n\n## Suite\n- typographie\n')
+            ok, inconnus = TURN.skills_appliques(r, {'motion-design', 'typographie'})
+            self.assertEqual(ok, ['motion-design'])
+            self.assertEqual(inconnus, ['invente'])
+            self.assertEqual(TURN.skills_appliques(Path(t, 'absent.md'), {'x'}), ([], []))
+
+    def test_livrer_libs_copie_sans_ecraser(self):
+        with tempfile.TemporaryDirectory() as t:
+            front, d = Path(t, 'front'), Path(t, 'projet'); d.mkdir()
+            (front / 'node_modules/gsap/dist').mkdir(parents=True)
+            (front / 'node_modules/gsap/dist/gsap.min.js').write_text('gsap')
+            (front / 'node_modules/@fontsource/inter/files').mkdir(parents=True)
+            (front / 'node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2').write_bytes(b'w')
+            saved = TURN.FRONT; TURN.FRONT = str(front)
+            try:
+                self.assertEqual(TURN.livrer_libs(str(d)), ['gsap.min.js', 'polices/inter-latin-400-normal.woff2'])
+                self.assertEqual((d / 'lib/gsap.min.js').read_text(), 'gsap')
+                self.assertEqual(TURN.livrer_libs(str(d)), [])
+            finally:
+                TURN.FRONT = saved
 
 
 if __name__ == '__main__':

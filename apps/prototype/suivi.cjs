@@ -104,9 +104,13 @@ function creerSuivi(racine, horloge) {
 function scriptRemarques(prefixe) {
   return `(function(){if(window.__mondevRemarques)return;window.__mondevRemarques=1;
 var P=${JSON.stringify(prefixe)};
+// Couleurs reprises du thème de la page (variables --accent, --primaire ou --primary, sinon couleur du texte) : rien d'imposé.
+var C=function(v){return /^[#a-z0-9(),.% -]{1,60}$/i.test(v)?v:'';};
+var R=getComputedStyle(document.documentElement),B=document.body?getComputedStyle(document.body):R;
+var T=C(B.color)||'#14181f',A=C((R.getPropertyValue('--accent')||R.getPropertyValue('--primaire')||R.getPropertyValue('--primary')).trim())||T;
 var h=document.createElement('div');h.setAttribute('style','position:fixed;right:16px;bottom:16px;z-index:2147483647;font:14px/1.4 system-ui,sans-serif');
 var s=h.attachShadow?h.attachShadow({mode:'open'}):h;
-s.innerHTML='<style>button{font:inherit;cursor:pointer;border:0;border-radius:999px;padding:10px 16px;background:#14181f;color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.25)}'+
+s.innerHTML='<style>button{font:inherit;cursor:pointer;border:0;border-radius:999px;padding:10px 16px;background:#14181f;background:'+A+';color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.25)}'+
 '.p{display:none;width:300px;background:#fff;color:#14181f;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.25);padding:14px;margin-bottom:10px}'+
 '.p.o{display:block}textarea,input{width:100%;box-sizing:border-box;font:inherit;border:1px solid #ccc;border-radius:8px;padding:8px;margin:6px 0}'+
 '.n{font-size:12px;color:#555}.l{font-size:11px;color:#666;margin-top:6px}</style><div class="p" role="dialog" aria-label="Laisser une remarque"><b>Vos remarques sur ce prototype</b>'+
@@ -120,7 +124,12 @@ fetch(P+'/__mondev/remarque',{method:'POST',headers:{'Content-Type':'application
 .catch(function(){q('.e').disabled=false;q('.n').textContent='Envoi impossible, réessayez.';});};
 (document.body||document.documentElement).appendChild(h);
 if(!document.querySelector('[data-mondev-banniere]')){var d=document.createElement('div');d.setAttribute('data-mondev-banniere','');d.setAttribute('role','note');
-var ds=d.attachShadow?d.attachShadow({mode:'open'}):d;ds.innerHTML='<div style="font:600 13px/1.4 system-ui,sans-serif;background:#fde68a;color:#422006;text-align:center;padding:6px 12px;letter-spacing:.02em">DÉMO · Prototype de démonstration, données fictives</div>';
+d.setAttribute('style','position:sticky;top:0;z-index:2147483646');
+var ds=d.attachShadow?d.attachShadow({mode:'open'}):d;ds.innerHTML='<style>.b{font:700 13px/1.4 system-ui,sans-serif;text-align:center;padding:7px 14px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'+
+'color:'+T+';background:rgba(255,255,255,.6);background:color-mix(in srgb,'+A+' 16%,transparent);-webkit-backdrop-filter:blur(12px) saturate(1.4);backdrop-filter:blur(12px) saturate(1.4);'+
+'border-bottom:1px solid rgba(0,0,0,.12);border-bottom:1px solid color-mix(in srgb,'+A+' 45%,transparent);animation:e .5s ease-out both}'+
+'@keyframes e{from{opacity:0;transform:translateY(-100%)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){.b{animation:none}}.c{display:none}@media (max-width:480px){.l{display:none}.c{display:inline}}</style>'+
+'<div class="b">DÉMO · <span class="l">Prototype de démonstration, données fictives</span><span class="c">Données fictives</span></div>';
 var b=document.body||document.documentElement;b.insertBefore(d,b.firstChild);}})();`;
 }
 

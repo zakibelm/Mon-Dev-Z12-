@@ -87,7 +87,7 @@
       if (cur.pid && !newMode) { ctx.appendChild(document.createTextNode('Tu écris dans le projet ouvert : ' + t)); nbt.textContent = 'Nouveau projet'; ctx.appendChild(nbt); }
       else if (cur.pid) { ctx.appendChild(document.createTextNode('Nouvelle demande : elle crée un projet. ')); nbt.textContent = 'Revenir au projet ouvert'; ctx.appendChild(nbt); }
       else { ctx.appendChild(document.createTextNode('Nouvelle demande : elle crée un projet.')); }
-      if (ESPACE === 'autonome') { ctx.appendChild(el('div', 'at-empty', 'Espace Autonome : après la création du projet, clique « Lancer la mission autonome » dans sa carte.')); }
+      if (ESPACE === 'autonome') { ctx.appendChild(el('div', 'at-empty', 'Espace Autonome : indique le thème de couleurs, puis, après la création du projet, clique « Lancer la mission autonome » : elle choisit seule le design et va jusqu’au prototype.')); }
       if (typeof remplirDossiers === 'function' && dsel) { dSig = ''; remplirDossiers(); }
     }
     nbt.addEventListener('click', function () { newMode = !newMode; if (lastJ) { renderCards(lastJ); } else { updCtx(); } });
@@ -96,7 +96,10 @@
     var dsel = document.createElement('select'); dsel.id = 'at-dossier-choix'; var dlab = el('label', 'at-mode-lab', 'Dossier'); dlab.htmlFor = dsel.id;
     var dnew = document.createElement('input'); dnew.type = 'text'; dnew.maxLength = 121; dnew.placeholder = 'Client ou Client/Sous-dossier'; dnew.setAttribute('aria-label', 'Nom du nouveau dossier'); dnew.hidden = true;
     var psel = document.createElement('select'); psel.id = 'at-projet-choix'; var plab = el('label', 'at-mode-lab', 'Projet'); plab.htmlFor = psel.id;
-    [dlab, dsel, dnew, plab, psel].forEach(function (x) { drow.appendChild(x); });
+    // Espace Autonome : le thème de couleurs est demandé à la création ; ensuite la mission va seule jusqu'au prototype.
+    var tlab = el('label', 'at-mode-lab', 'Thème de couleurs'); var tin = document.createElement('input'); tin.type = 'text'; tin.id = 'at-theme'; tin.maxLength = 200;
+    tin.placeholder = 'ex. bleu nuit et or, ou #0b1f3a et #c9a227'; tlab.htmlFor = tin.id; tlab.hidden = tin.hidden = ESPACE !== 'autonome';
+    [dlab, dsel, dnew, plab, psel, tlab, tin].forEach(function (x) { drow.appendChild(x); });
     mrow.insertBefore(drow, ctx);
     var NOUV = '__nouveau', dSig = '';
     function opt(s, v, t) { var o = document.createElement('option'); o.value = v; o.textContent = t; s.appendChild(o); return o; }
@@ -149,11 +152,14 @@
       var dossier = tgt ? '' : dossierChoisi();
       if (!tgt && (dsel.value === '' || (dsel.value === NOUV && !dossier))) { msgs.appendChild(el('div', 'at-msg at-sys', 'Choisis d’abord le dossier du projet, ou crée un nouveau dossier.')); dsel.focus(); return; }
       if (!tgt && dossier && !/^[\p{L}\p{N}_ .'&-]{1,60}(?:\/[\p{L}\p{N}_ .'&-]{1,60})?$/u.test(dossier)) { msgs.appendChild(el('div', 'at-msg at-sys', 'Nom de dossier invalide : lettres, chiffres, espaces, tirets ; au plus un sous-dossier (Client/Sous-dossier).')); return; }
+      var theme = tin.value.trim();
+      if (!tgt && ESPACE === 'autonome' && !theme) { msgs.appendChild(el('div', 'at-msg at-sys', 'Espace Autonome : indique d’abord le thème de couleurs. Ensuite, la mission choisit seule le design, toujours moderne, animé et en verre dépoli.')); tin.focus(); return; }
+      if (theme && /[\u0000-\u001f\u007f<>`]/.test(theme)) { msgs.appendChild(el('div', 'at-msg at-sys', 'Thème de couleurs invalide : pas de balises ni de caractères spéciaux.')); return; }
       send.disabled = true;
       msgs.appendChild(el('div', 'at-msg at-me', v));
-      fetch(tgt ? '/api/turns/' + tgt + '/note' : '/api/turns/plan', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(tgt ? { text: v } : { text: v, mode: msel.value, espace: ESPACE, dossier: dossier }) }).then(function (r) {
+      fetch(tgt ? '/api/turns/' + tgt + '/note' : '/api/turns/plan', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(tgt ? { text: v } : Object.assign({ text: v, mode: msel.value, espace: ESPACE, dossier: dossier }, theme ? { theme: theme } : {})) }).then(function (r) {
         msgs.appendChild(el('div', 'at-msg at-sys', r.status === 202 && tgt ? "✓ Remarque ajoutée au plan du projet ouvert. Rien de payant ne tourne. Pour une autre demande, clique Nouveau projet." : r.status === 202 ? 'Projet créé : le plan est prêt. Clique sur « Lancer la revue » juste en dessous.' : r.status === 409 ? 'Une demande est déjà en cours, réessaie dans un instant.' : 'La demande n’a pas pu être enregistrée.'));
-        if (r.status === 202) { ta.value = ''; setTimeout(loadTurns, 2500); }
+        if (r.status === 202) { ta.value = ''; tin.value = ''; setTimeout(loadTurns, 2500); }
         send.disabled = false; msgs.scrollTop = msgs.scrollHeight;
       }).catch(function () { msgs.appendChild(el('div', 'at-msg at-sys', 'Erreur réseau.')); send.disabled = false; });
     }

@@ -5,6 +5,11 @@ Architecture fonctionnelle : validée (D9 figée). Rapport détaillé : `docs/re
 
 Mon-Dev-Z12 est la plateforme ; Claudex Loop est son moteur ; Assistant Frontend est une brique frontend utilisée telle quelle ; Claude Code et Codex développent et auditent l'ensemble.
 
+## Lot du 21 décembre 2026 : design autonome et niveau front-end (D12)
+
+- Fait et testé hors VPS (CI locale : Node 140/140, Python 203/203) : thème de couleurs obligatoire à la création en Autonome ; direction et variante recommandées retenues seules ; construction enchaînée après la variante ; niveau front-end (animations partout, menus animés, glassmorphisme, adaptation à la machine) dans les consignes ; skills déclarés et vérifiés ; palette imposée retirée ; librairies locales dans `lib/` ; bannière DÉMO aux couleurs du thème (captures vérifiées, thème clair et sombre, bureau et mobile).
+- Non vérifié : présence de GSAP, Lenis et des polices dans `node_modules` d'Assistant Frontend sur le VPS ; une vraie mission autonome de bout en bout. Rapport : `docs/reports/2026-12-21-design-autonome-niveau-front.md`.
+
 ## Tâches réellement terminées (vérifiées)
 
 - Sources intégrées : Claudex Loop copié (identique au SHA `53cddc42e39346fb8c6d5d612281a3b1add14e66`), Assistant Frontend en sous-module sur `e080b8a5d9c0590d4c2241d1866c9c8c1f0e935b` (avant : `728aaf9`).

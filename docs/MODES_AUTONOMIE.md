@@ -13,7 +13,8 @@ Décision D11 (21 décembre 2026). Complète le SOP sans le modifier.
 Réglages par défaut du mode « par phase » :
 
 - **Plan** : revu par l'auditeur ; pas de validation du propriétaire, sauf si la demande est floue (le résumé visuel suffit, section 3).
-- **Design** : pause. Les variantes passent par Assistant Frontend, le propriétaire choisit. Jamais tranché par un modèle seul.
+- **Design** : en Supervisé, pause : les variantes passent par Assistant Frontend et le propriétaire choisit. En Autonome (D12), le propriétaire donne le **thème de couleurs** à la création ; ensuite l'expert front-end choisit seul la direction et la variante qu'il recommande, sans pause.
+- **Niveau front-end, toujours** (D12) : interface moderne et dynamique, entièrement animée (entrées, transitions, menus animés, micro-interactions), glassmorphisme, responsive réel, et adaptée à la machine (niveaux perf-haute, perf-moyenne, perf-basse : moins de flou et d'animations sur un appareil modeste, prefers-reduced-motion respecté). Les skills d'Assistant Frontend sont lus et appliqués ; le rapport les liste dans « ## Skills appliques », vérifié par le banc. GSAP, ScrollTrigger, Lenis et les polices de l'assistant sont copiés dans `lib/` du projet quand ils y sont installés (aucune ressource externe). Aucune palette n'est imposée par l'Atelier.
 - **Code** : pas de pause. L'auditeur valide sur le diff et les tests, jamais sur le rapport de l'exécuteur.
 - **Fin** : le propriétaire juge le résultat fini sur le rapport (section 5).
 
@@ -72,7 +73,8 @@ Le propriétaire juge sur un rapport séparé en deux colonnes : **vérifié** (
 - Un projet ne passe dans l'autre espace qu'à la demande du propriétaire (bouton « Revoir dans Supervisé » / « Passer dans Autonome » de la page Projets), jamais pendant un tour. Les projets ne sont pas partagés par défaut.
 - Les anciens projets, sans espace ni dossier, apparaissent dans Supervisé sous « Sans dossier ».
 - **Moteur de mission** (`ops/mondev-turn`, fonctions `do_mission`, `enchainer`, `prochaine_etape`) : dans l'espace Autonome, « Lancer la mission autonome » vaut feu vert pour toute la mission (le moteur pose `/etc/mondev/turns-enabled` s'il est absent et le retire à la fin ; un feu vert déjà ouvert par le propriétaire n'est jamais retiré). Les étapes s'enchaînent seules : précisions du plan par défaut, revue, correction du plan (2 au plus), contrat front ↔ back, interface, variantes, construction (1 relance après échec).
-- Arrêts : choix de design (direction, A/B), fichiers sensibles à décider, crédit épuisé, verdict BLOCKED, corrections épuisées, étape sans effet, budget de 14 étapes, ou « Arrêter la mission » (pris en compte à la fin de l'étape en cours). Une seule mission à la fois ; passer le projet en Supervisé arrête la mission.
+- Design en Autonome : le thème de couleurs est obligatoire à la création (champ de l'Atelier, refus 422 sinon) et inscrit dans PLAN.md ; la direction recommandée par l'expert (`directions.json`) puis la variante recommandée (celle copiée en `index.html`) sont retenues seules et notées dans le plan et le journal. Une variante retenue enchaîne sur la construction.
+- Arrêts : design seulement si l'expert n'a rien proposé, fichiers sensibles à décider, crédit épuisé, verdict BLOCKED, corrections épuisées, étape sans effet, budget de 14 étapes, ou « Arrêter la mission » (pris en compte à la fin de l'étape en cours). Une seule mission à la fois ; passer le projet en Supervisé arrête la mission.
 - Tout s'affiche dans la carte du projet : journal des étapes, compteur, puis rapport (vérifié, non vérifié, points faibles, à revoir). Les boutons manuels sont masqués pendant une mission.
 - **Non vérifié** : un vrai passage de bout en bout sur le VPS (appels au modèle réels). Testé : la logique d'enchaînement (tests `ops/tests/test_mission_autonome.py`) et l'affichage dans Chrome sur des données de test.
 
