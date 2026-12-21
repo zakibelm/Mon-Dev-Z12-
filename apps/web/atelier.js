@@ -549,7 +549,7 @@
       if (m) {
         sec.appendChild(el('div', 'at-fort', MST[m.statut] || m.statut));
         (m.journal || []).slice(-8).forEach(function (l) { sec.appendChild(el('div', 'at-empty', l.texte)); });
-        if (m.statut === 'en_cours') { sec.appendChild(el('div', 'at-empty', 'Étapes : ' + (m.etapes || 0) + ' / ' + (m.budget || '?') + '. Le moteur avance seul ; il s’arrête pour les choix de design.')); }
+        if (m.statut === 'en_cours') { sec.appendChild(el('div', 'at-empty', 'Étapes : ' + (m.etapes || 0) + ' / ' + (m.budget || '?') + '. Le moteur avance seul, design compris (thème donné à la création).')); }
         if (m.statut === 'terminee' && (pr.modeEff === 'fullstack' || pr.modeEff === 'front')) {
           var lp = el('div', 'at-empty', 'Prototype temporaire sur Z12 Labs : '); sec.appendChild(lp);
           fetch('/api/projects/' + pr.id + '/prototype', { credentials: 'same-origin', cache: 'no-store' }).then(function (rr) { return rr.ok ? rr.json() : null; }).then(function (jj) {
@@ -579,7 +579,7 @@
       if (m && m.statut === 'en_cours') { box.missionActive = true; bouton('Arrêter la mission', 'mission-stop'); }
       else if (!(pr.etat === 'construit' && pr.phase === 'complet')) {
         bouton(m ? 'Relancer la mission' : 'Lancer la mission autonome', 'mission',
-          'Ce clic vaut feu vert pour toute la mission : les étapes s’enchaînent seules et utilisent ton abonnement. Elle s’arrête pour les choix de design, quand le budget d’étapes est atteint, ou quand tu l’arrêtes. Continuer ?');
+          'Ce clic vaut feu vert pour toute la mission : les étapes s’enchaînent seules et utilisent ton abonnement. Le design est choisi par l’expert front-end dans ton thème de couleurs. Elle s’arrête si une étape bloque, quand le budget d’étapes est atteint, ou quand tu l’arrêtes. Continuer ?');
       }
     }
     function actions(box) { if (!box.zoneActions) { box.zoneActions = el('div', 'at-actions'); box.appendChild(box.zoneActions); } return box.zoneActions; }
@@ -866,7 +866,7 @@
         j = Object.assign({}, j, { projets: j.projets.filter(dansEspace) });
         lastTurnsResponse = Date.now();
         updateTurnsConnection(lastTurnsResponse);
-        if (!j.projets.length) { if (!lb.__sig) { lb.__sig = 'vide'; lb.appendChild(el('div', 'at-empty at-vide', 'Aucun projet pour le moment.')); friseNom.textContent = 'Aucun projet ouvert'; if (hero) { heroProjet.textContent = 'Aucun projet ouvert'; heroEtape.textContent = 'Prêt'; heroCompte.textContent = 'Écris une demande pour commencer'; heroTon.textContent = ''; } } return; }
+        if (!j.projets.length) { if (!lb.__sig) { lb.__sig = 'vide'; lb.appendChild(el('div', 'at-empty at-vide', 'Aucun projet pour le moment.')); friseNom.textContent = 'Aucun projet ouvert'; if (hero) { heroProjet.textContent = 'Aucun projet ouvert'; heroEtape.textContent = 'Prêt'; heroCompte.textContent = 'Écris une demande pour commencer'; heroTon.textContent = ''; } } lastJ = j; remplirDossiers(); return; }
         lastJ = j; renderSide(j); renderCards(j); remplirDossiers(); tick();
         if (aOuvrir) { var o = aOuvrir; aOuvrir = null; if (j.projets.some(function (p) { return p.id === o; })) { openProject(o); } }
       }).catch(function () { });

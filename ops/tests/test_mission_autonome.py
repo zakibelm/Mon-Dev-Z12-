@@ -60,7 +60,8 @@ class Mission(unittest.TestCase):
         self.p.update(etat='revue_terminee', verdict='APPROVED', approval={'sha': 'x'})
         TURN.enchainer(self.j)
         self.assertEqual(self.requete()['action'], 'build')
-        self.p.update(etat='construit', phase='complet', bilan=[{'controle': 'tests', 'statut': 'pass'}, {'controle': 'lighthouse', 'statut': 'skip'}])
+        self.p.update(etat='construit', phase='complet', bilan=[{'controle': 'tests', 'statut': 'pass'}, {'controle': 'lighthouse', 'statut': 'skip'}],
+                      relecture={'statut': 'terminee', 'verdict': 'APPROVED', 'remarques': []})
         TURN.enchainer(self.j)
         m = self.p['mission']
         self.assertEqual(m['statut'], 'terminee')
@@ -128,6 +129,20 @@ class Mission(unittest.TestCase):
         TURN.do_espace(self.j, self.p['id'], 'supervise')
         self.assertEqual(self.p['mission']['statut'], 'arretee')
 
+    def test_fin_avec_reserves_si_relecture_revise_ou_aucun_test(self):
+        TURN.do_mission(self.j, self.p['id'])
+        TURN.enchainer(self.j); self.requete()
+        self.p.update(etat='construit', phase='complet', bilan=[{'controle': 'html', 'statut': 'pass'}],
+                      relecture={'statut': 'terminee', 'verdict': 'REVISE', 'remarques': [{'id': 'R-001', 'gravite': 'high', 'constat': 'formulaire en GET'}]})
+        TURN.enchainer(self.j)
+        m = self.p['mission']
+        self.assertEqual(m['statut'], 'terminee')
+        self.assertIn('avec réserves', m['raison'])
+        self.assertIn('REVISE, 1 remarque', m['raison'])
+        self.assertIn('aucun test automatique', m['raison'])
+        self.assertIn('Relecture [high] formulaire en GET', m['rapport']['points_faibles'])
+        self.assertFalse(os.path.exists(TURN.FLAG))
+
     def test_design_autonome_direction_recommandee_puis_variante(self):
         d = Path(TURN.PROJ, self.p['id'])
         ui = d / 'bac-a-sable' / 'ui'; ui.mkdir(parents=True)
@@ -160,6 +175,8 @@ class NiveauFront(unittest.TestCase):
             self.assertIn('Niveau front-end attendu', texte)
             self.assertIn('Glassmorphisme', texte)
             self.assertIn('perf-basse', texte)
+            self.assertIn('document.hidden', texte)
+            self.assertIn('dollars canadiens', texte)
             self.assertIn('## Skills appliques', texte)
         self.assertNotIn('#f4ecdc', TURN.FRONT2)
         self.assertNotIn('Fraunces', TURN.FRONT2)

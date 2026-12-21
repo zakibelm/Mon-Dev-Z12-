@@ -33,3 +33,22 @@ Le prototype « Carnet » du test de bout en bout était propre mais basique. Tr
 | Sur le lien du prototype, l'ajout d'un contact renvoyait 403 « origine non autorisée » (constaté par le propriétaire) : le relais présente l'hôte local `127.0.0.1:port` au serveur du projet, alors que la page envoie l'origine publique | Le relais (`entetesAmont`) traduit seulement l'origine publique exacte de la requête (et le Referer qui en découle) en origine locale, et transmet `X-Forwarded-Host` | Les ajouts depuis le lien passent ; une autre origine reste intacte, donc toujours refusée par le projet |
 
 Contrôle : test `relais : l'origine publique du lien devient locale, une autre origine reste intacte` RÉUSSI ; suites complètes RÉUSSIES. Non vérifié : l'ajout sur le vrai prototype après redéploiement (le correctif touche le service de prototypes, le carnet n'a pas à être reconstruit).
+
+## Retour du test de 17 h (mission autonome « Maison Saphir ») et correctifs
+
+La mission autonome est allée seule jusqu'au prototype : thème respecté, direction et variante retenues par l'expert, animations, menu, mobile. Défauts trouvés et corrigés :
+
+| Problème | Action | Résultat |
+|---|---|---|
+| Espace Autonome vide : la liste Dossier n'avait pas « + Nouveau dossier… » (`loadTurns` sortait avant `remplirDossiers`) | `remplirDossiers()` appelé aussi quand l'espace est vide | Premier projet Autonome créable sans contournement |
+| « Mission terminée » malgré une relecture REVISE et aucun test | `prochaine_etape` termine « avec réserves » (verdict, nombre de remarques, absence de test) ; le rapport liste les remarques de relecture | Plus de faux succès |
+| « Skills appliqués » écrasé dans la carte | Ligne ajoutée au journal de mission au choix de la variante | Trace durable |
+| Mode allégé (perf-basse) sur une machine puissante, page ouverte en arrière-plan | Consigne : mesure seulement page visible ; 4 cœurs et 4 Go jamais classés perf-basse par la seule mesure | Verre dépoli conservé |
+| Prix en euros, adresse à Lyon, horaires incohérents | Consigne : contenu de démonstration québécois (CAD, indicatifs, formats), textes cohérents | Démo adaptée aux clients |
+| Bannière collante sous laquelle glisse le menu du site | Bannière en position normale (défile avec la page) | Le menu collant du site reste visible |
+| Bouton « Remarques » sur le bouton « Réserver » au téléphone | Bouton rond compact, remonté à 88 px sur téléphone | Capture vérifiée à 390 px |
+| Texte de lancement périmé (« s'arrête pour les choix de design ») | Textes mis à jour | Conforme à D12 |
+
+Contrôles : Node 141/141, Python 204/204 (dont le nouveau test de fin avec réserves), capture du bouton et de la bannière à 390 px.
+
+Décisions laissées au propriétaire : autorisation des tests du constructeur (refusés dans sa session : permissions d'orch-exec sur le VPS, hors dépôt), conservation des données du prototype pendant son mois, correction automatique après une relecture REVISE en Autonome, GSAP et Lenis absents du VPS.

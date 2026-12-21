@@ -332,7 +332,13 @@ def rapport_mission(p):
     for r in p.get('remarques') or []:
         if isinstance(r, dict):
             faibles.append('[' + str(r.get('gravite', '?')) + '] ' + str(r.get('texte') or r.get('titre') or r.get('id') or '')[:200])
+    rel = p.get('relecture') if isinstance(p.get('relecture'), dict) else {}
+    for r in rel.get('remarques') or []:
+        if isinstance(r, dict):
+            faibles.append('Relecture [' + str(r.get('gravite', '?')) + '] ' + str(r.get('constat') or r.get('correctif') or r.get('id') or '')[:200])
     a_revoir = []
+    if str(rel.get('verdict') or '').upper() in ('REVISE', 'BLOCKED'):
+        a_revoir.append('Relecture du diff : ' + str(rel['verdict']).upper() + ', remarques à corriger.')
     if isinstance(p.get('sensibles'), dict) and p['sensibles'].get('decision') == 'acceptee':
         a_revoir.append('Fichiers sensibles modifiés (acceptés) : à relire.')
     if p.get('etat') != 'construit':
@@ -361,7 +367,18 @@ def prochaine_etape(p):
     if isinstance(p.get('sensibles'), dict) and p['sensibles'].get('decision') is None:
         return None, ('en_pause', 'des fichiers sensibles ont changé : décide dans la carte du projet, puis relance la mission.')
     if et == 'construit' and ph == 'complet':
-        return None, ('terminee', 'la solution est construite et ses preuves ont tourné. Lis le rapport.')
+        rel = p.get('relecture') if isinstance(p.get('relecture'), dict) else {}
+        if rel.get('statut') in ('en_cours', 'attente'):
+            return None, None
+        reserves = []
+        if str(rel.get('verdict') or '').upper() in ('REVISE', 'BLOCKED'):
+            n = len(rel.get('remarques') or [])
+            reserves.append('l\'auditeur demande des corrections (%s, %d remarque%s)' % (str(rel['verdict']).upper(), n, 's' if n > 1 else ''))
+        if not any(isinstance(b, dict) and str(b.get('controle') or b.get('nom')) == 'tests' and b.get('statut') == 'pass' for b in p.get('bilan') or []):
+            reserves.append('aucun test automatique n\'a réussi')
+        if reserves:
+            return None, ('terminee', 'le prototype est construit, avec réserves : ' + ' ; '.join(reserves) + '. Corrige-les avant de le montrer à un client.')
+        return None, ('terminee', 'la solution est construite, ses preuves et la relecture sont passées. Lis le rapport.')
     if et == 'pause':
         return None, ('en_pause', 'le crédit d\'un abonnement est épuisé. Relance la mission quand il revient.')
     if ph == 'front1':
@@ -516,6 +533,9 @@ def design_autonome(j, p, m):
         do_choix(j, p['id'], v, 'choisie par l\'expert front-end, mission autonome')
         if p.get('variante'):
             journal(m, 'Design : variante %s recommandée par l\'expert retenue.' % v)
+            note = skills_notice(d, 'POINT2.md').strip()
+            if note:
+                journal(m, 'Design : ' + note)
 
 
 ETAPES_LIBELLE = {'review': 'revue du plan par l\'auditeur', 'resolve': 'correction du plan', 'contrat': 'contrat front ↔ back',
@@ -962,10 +982,11 @@ NIVEAU_FRONT = """
 L'interface est toujours moderne et dynamique, jamais un gabarit sobre et statique. Toute l'interface est animee :
 - Mouvement partout : animation d'entree de chaque section et de chaque liste (apparition decalee des elements), transitions animees entre les ecrans, menus animes (ouverture, fermeture, indicateur de l'element actif qui glisse, menu mobile anime), micro-interactions sur chaque element cliquable (survol, appui, focus), champs de formulaire animes, retour visuel anime pour l'envoi, le succes et l'erreur, chargements animes. Aucun ecran ni composant ne reste fige. Le mouvement respecte prefers-reduced-motion (version sans mouvement fournie).
 - Glassmorphisme : surfaces en verre depoli (backdrop-filter: blur() avec repli -webkit-backdrop-filter, fond semi-transparent, bordure fine claire, ombre douce) pour les menus, les cartes, les fenetres et la barre de navigation, posees sur un fond vivant (degrade, formes floues ou animees). Le texte sur le verre garde un contraste AA ; prevois un repli opaque si backdrop-filter n'est pas pris en charge.
-- Adapte a la machine : au chargement, un petit script classe l'appareil en niveau de performance (navigator.hardwareConcurrency, navigator.deviceMemory, navigator.connection.saveData, prefers-reduced-motion, puis frequence d'images mesuree sur la premiere seconde) et pose une classe sur <html> (perf-haute, perf-moyenne, perf-basse). Niveau haut : tout le mouvement et le flou. Niveau moyen : flou reduit, moins d'animations simultanees. Niveau bas : verre remplace par un fond semi-opaque sans flou, animations courtes en transform et opacity seulement, aucun defilement doux ni effet de parallaxe. Le niveau baisse en cours de route si les images ralentissent. N'anime que transform et opacity (jamais width, height, top ou left) pour rester fluide.
+- Adapte a la machine : au chargement, un petit script classe l'appareil en niveau de performance (navigator.hardwareConcurrency, navigator.deviceMemory, navigator.connection.saveData, prefers-reduced-motion, puis frequence d'images mesuree pendant une seconde ou la page est VISIBLE : si document.hidden, attendre l'evenement visibilitychange avant de mesurer, car un onglet en arriere-plan ralentit requestAnimationFrame et fausserait la mesure) et pose une classe sur <html> (perf-haute, perf-moyenne, perf-basse). Une machine d'au moins 4 coeurs et 4 Go n'est jamais classee perf-basse par la seule mesure d'images. Niveau haut : tout le mouvement et le flou. Niveau moyen : flou reduit, moins d'animations simultanees. Niveau bas : verre remplace par un fond semi-opaque sans flou, animations courtes en transform et opacity seulement, aucun defilement doux ni effet de parallaxe. Le niveau baisse en cours de route seulement si les images ralentissent nettement pendant plusieurs secondes page visible ; il remonte quand elles redeviennent fluides. N'anime que transform et opacity (jamais width, height, top ou left) pour rester fluide.
 - Responsive reel : pense mobile d'abord, teste 360 px, 768 px et 1440 px ; navigation adaptee au pouce sur mobile, aucune barre de defilement horizontale.
 - Composition affirmee : hierarchie forte, typographie expressive (echelle marquee, police d'affichage soignee), profondeur (couches, ombres, degrades ou textures selon la direction), etats vides et chargements soignes.
 - Skills de l'assistant front-end : avant d'ecrire du code, lis le SKILL.md de chaque skill pertinent dans .claude/skills (au minimum ceux du mouvement, de la typographie, de la mise en page et de la direction artistique s'ils existent) et applique-les. Dans ton rapport (POINT1.md, POINT2.md ou le rapport de construction), ajoute une section exacte « ## Skills appliques » qui liste les noms des dossiers de skills que tu as appliques et, pour chacun, ce qu'il a change. Ne cite pas un skill que tu n'as pas lu ; le banc verifie que ces noms existent.
+- Contenu de demonstration : par defaut au Quebec et en francais du Quebec : prix en dollars canadiens (12,50 $), adresses et numeros de telephone du Quebec (indicatifs 514, 438, 450, 418), dates et heures au format quebecois (2026-12-21, 14 h 30), sauf si la Demande dit autre chose. Les textes (horaires, pied de page, sections) restent coherents entre eux.
 - Si le plan contient une section « Theme de couleurs », toute la palette en derive ; sinon, la direction choisie la fixe.
 """
 

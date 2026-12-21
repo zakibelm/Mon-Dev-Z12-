@@ -108,12 +108,12 @@ var P=${JSON.stringify(prefixe)};
 var C=function(v){return /^[#a-z0-9(),.% -]{1,60}$/i.test(v)?v:'';};
 var R=getComputedStyle(document.documentElement),B=document.body?getComputedStyle(document.body):R;
 var T=C(B.color)||'#14181f',A=C((R.getPropertyValue('--accent')||R.getPropertyValue('--primaire')||R.getPropertyValue('--primary')).trim())||T;
-var h=document.createElement('div');h.setAttribute('style','position:fixed;right:16px;bottom:16px;z-index:2147483647;font:14px/1.4 system-ui,sans-serif');
+var h=document.createElement('div');h.setAttribute('style','position:fixed;right:16px;bottom:'+(innerWidth<=640?'88px':'16px')+';z-index:2147483647;font:14px/1.4 system-ui,sans-serif');
 var s=h.attachShadow?h.attachShadow({mode:'open'}):h;
 s.innerHTML='<style>button{font:inherit;cursor:pointer;border:0;border-radius:999px;padding:10px 16px;background:#14181f;background:'+A+';color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.25)}'+
 '.p{display:none;width:300px;background:#fff;color:#14181f;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.25);padding:14px;margin-bottom:10px}'+
 '.p.o{display:block}textarea,input{width:100%;box-sizing:border-box;font:inherit;border:1px solid #ccc;border-radius:8px;padding:8px;margin:6px 0}'+
-'.n{font-size:12px;color:#555}.l{font-size:11px;color:#666;margin-top:6px}</style><div class="p" role="dialog" aria-label="Laisser une remarque"><b>Vos remarques sur ce prototype</b>'+
+'.n{font-size:12px;color:#555}.l{font-size:11px;color:#666;margin-top:6px}@media (max-width:640px){.t{width:42px;height:42px;padding:0;font-size:0;opacity:.85}.t::before{content:"💬";font-size:18px}.p{width:calc(100vw - 32px)}}</style><div class="p" role="dialog" aria-label="Laisser une remarque"><b>Vos remarques sur ce prototype</b>'+
 '<input maxlength="80" placeholder="Votre nom (facultatif)" aria-label="Votre nom"><textarea rows="4" maxlength="2000" placeholder="Ce qui vous plaît, ce qu’il faut changer…" aria-label="Votre remarque"></textarea>'+
 '<button class="e" type="button">Envoyer</button><div class="n" role="status"></div><div class="n">Prototype de démonstration : n’entrez pas de données réelles.</div><div class="l">Vos remarques et votre nom (facultatif) sont conservés par Z12 Web Solutions pour suivre et améliorer ce projet. Pour les consulter ou les faire supprimer, écrivez à votre contact.</div></div><button class="t" type="button">💬 Remarques</button>';
 var q=function(x){return s.querySelector(x);};
@@ -124,7 +124,7 @@ fetch(P+'/__mondev/remarque',{method:'POST',headers:{'Content-Type':'application
 .catch(function(){q('.e').disabled=false;q('.n').textContent='Envoi impossible, réessayez.';});};
 (document.body||document.documentElement).appendChild(h);
 if(!document.querySelector('[data-mondev-banniere]')){var d=document.createElement('div');d.setAttribute('data-mondev-banniere','');d.setAttribute('role','note');
-d.setAttribute('style','position:sticky;top:0;z-index:2147483646');
+d.setAttribute('style','position:relative;z-index:2147483646');
 var ds=d.attachShadow?d.attachShadow({mode:'open'}):d;ds.innerHTML='<style>.b{font:700 13px/1.4 system-ui,sans-serif;text-align:center;padding:7px 14px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'+
 'color:'+T+';background:rgba(255,255,255,.6);background:color-mix(in srgb,'+A+' 16%,transparent);-webkit-backdrop-filter:blur(12px) saturate(1.4);backdrop-filter:blur(12px) saturate(1.4);'+
 'border-bottom:1px solid rgba(0,0,0,.12);border-bottom:1px solid color-mix(in srgb,'+A+' 45%,transparent);animation:e .5s ease-out both}'+
