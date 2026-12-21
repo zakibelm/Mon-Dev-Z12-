@@ -580,12 +580,17 @@ try { Publication = require('./publication.cjs'); } catch (e) { Publication = nu
 const DOSSIER_RE = /^[\p{L}\p{N}_ .'&-]{1,60}(?:\/[\p{L}\p{N}_ .'&-]{1,60})?$/u;
 let N8n;
 try { N8n = require('./n8n.cjs'); } catch (e) { N8n = null; }
+let Prototypes;
+try { Prototypes = require('./prototypes.cjs'); } catch (e) { Prototypes = null; }
 function handler(allowWrite) {
   return (req, res) => {
     // Validation du prototype, export GitHub, déploiement Vercel (apps/server/publication.cjs).
     if (Publication && Publication.routes(req, res, allowWrite, send)) return;
     // Connexion à l'instance n8n : clé d'API et déclenchement de webhooks (apps/server/n8n.cjs).
     if (N8n && N8n.routes(req, res, allowWrite, send)) return;
+    // Prototypes en cours : lien d'un mois, prolonger, retirer, remarques du client (apps/server/prototypes.cjs).
+    if (Prototypes && Prototypes.routes(req, res, allowWrite, send, { projets: readTurnsRaw,
+      ecrireNote: (pid, text) => writeTurnReq({ action: 'note', id: pid, text }) })) return;
     const lm = /^\/api\/subscriptions\/(chatgpt|claude)\/(login|start|code)$/.exec(req.url);
     if (lm) {
       const prov = lm[1], act = lm[2];

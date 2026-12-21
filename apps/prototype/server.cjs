@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
+const Suivi = require('./suivi.cjs');
 
 const PID = /^p-\d{8}-\d{6}-[0-9a-f]{4}$/;
 const ROUTE = /^\/p\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/([0-9a-f]{32})(\/.*)?$/;
@@ -233,6 +234,7 @@ class VersionIndisponible extends Error {}
 
 function creerService(options) {
   const c = Object.assign(config(), options || {});
+  const suivi = Suivi.creerSuivi(c.racine, c.horloge);
   const actifs = new Map(); // pid -> {enfant, port, dernier, tete, arret}
   const enCours = new Map(); // pid -> Promise
   let secret = null;
@@ -407,8 +409,14 @@ function creerService(options) {
     });
   }
 
-  function servirFichier(req, res, fichier) {
+  function servirFichier(req, res, fichier, prefixe) {
     const type = TYPES[path.extname(fichier).toLowerCase()] || 'application/octet-stream';
+    if (prefixe && type.startsWith('text/html')) {
+      const html = Buffer.from(Suivi.injecter(fs.readFileSync(fichier, 'utf8'), prefixe));
+      res.writeHead(200, { 'Content-Type': type, 'Content-Length': html.length, 'Cache-Control': 'no-cache',
+        'X-Robots-Tag': 'noindex, nofollow', 'X-Content-Type-Options': 'nosniff' });
+      return res.end(req.method === 'HEAD' ? undefined : html);
+    }
     const st = fs.statSync(fichier);
     res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Cache-Control': 'no-cache',
       'X-Robots-Tag': 'noindex, nofollow', 'X-Content-Type-Options': 'nosniff' });
@@ -482,9 +490,22 @@ function creerService(options) {
       headers: entetesAmont(req, runtime.port, prefixe, corps.length), timeout: 60000 }, (r) => {
       if (!c.production && r.statusCode === 404 && (req.method === 'GET' || req.method === 'HEAD')) {
         const fichier = fichierStatique(runtime.app, reste.split('?')[0]);
-        if (fichier) { r.resume(); return servirFichier(req, res, fichier); }
+        if (fichier) { r.resume(); return servirFichier(req, res, fichier, prefixe); }
       }
-      res.writeHead(r.statusCode || 502, Object.assign(entetesAval(r.headers, prefixe, runtime.port), c.production ? CORS : {}));
+      const aval = Object.assign(entetesAval(r.headers, prefixe, runtime.port), c.production ? CORS : {});
+      // Prototype (pas la production) : la fenêtre de remarques du client est ajoutée aux pages HTML non compressées.
+      if (!c.production && req.method === 'GET' && /^text\/html/i.test(String(r.headers['content-type'] || '')) && !r.headers['content-encoding']) {
+        const morceaux = []; let total = 0;
+        r.on('data', (d) => { total += d.length; if (total <= 4 * 1024 * 1024) morceaux.push(d); });
+        r.on('end', () => {
+          const corpsHtml = total <= 4 * 1024 * 1024 ? Buffer.from(Suivi.injecter(Buffer.concat(morceaux).toString('utf8'), prefixe)) : null;
+          if (!corpsHtml) { res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Page trop volumineuse.'); }
+          delete aval['content-length']; aval['content-length'] = String(corpsHtml.length);
+          res.writeHead(r.statusCode || 200, aval); res.end(corpsHtml);
+        });
+        return;
+      }
+      res.writeHead(r.statusCode || 502, aval);
       r.pipe(res);
     });
     amont.on('timeout', () => amont.destroy(new Error('delai')));
@@ -524,12 +545,31 @@ function creerService(options) {
     if (chemin === '/') {
       return page(res, 200, 'Prototypes Mon Dev', '<p>Service de prototypes de Mon Dev Z12. Ouvrez le lien de votre prototype.</p>');
     }
+    if (chemin.startsWith('/__admin/')) return administrer(req, res, chemin);
     const m = ROUTE.exec(chemin);
     if (!m || !PID.test(m[1])) return page(res, 404, 'Prototype introuvable', '<p>Ce lien ne correspond a aucun prototype.</p>');
     const s = cle();
     if (!s) return page(res, 503, 'Service indisponible', '<p>Le service de prototypes n’est pas configure.</p>');
     if (!jetonValide(s, m[1], m[2])) return page(res, 404, 'Prototype introuvable', '<p>Ce lien ne correspond a aucun prototype.</p>');
     const prefixe = '/p/' + m[1] + '/' + m[2];
+    const statut = suivi.ouvrir(m[1]);
+    if (statut === 'retire') return page(res, 410, 'Prototype retiré', '<p>Ce prototype n’est plus disponible.</p>');
+    if (statut === 'expire') return page(res, 410, 'Prototype expiré', '<p>Ce lien a expiré. Demandez un nouveau lien à votre contact.</p>');
+    if (m[3] === '/__mondev/remarques.js') {
+      const js = Buffer.from(Suivi.scriptRemarques(prefixe));
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Content-Length': js.length, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+      return res.end(js);
+    }
+    if (m[3] === '/__mondev/remarque') {
+      if (req.method !== 'POST') return page(res, 405, 'Méthode refusée', '');
+      lireCorps(req).then((b) => {
+        let j; try { j = JSON.parse(b.toString('utf8')); } catch { j = null; }
+        const r = j && suivi.ajouterRemarque(m[1], j.texte, j.nom);
+        res.writeHead(r ? 201 : 422, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify(r ? { ok: true } : { error: 'remarque' }));
+      }).catch(() => { if (!res.headersSent) { res.writeHead(413); res.end(); } });
+      return;
+    }
     if (m[3] === undefined) {
       res.writeHead(301, { Location: prefixe + '/' + requete, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
       return res.end();
@@ -538,6 +578,23 @@ function creerService(options) {
       if (!res.headersSent) page(res, 500, 'Erreur du service', '<p>Erreur inattendue du service de prototypes.</p>');
       else res.destroy();
     });
+  }
+
+  // Administration signée (Mon Dev uniquement) : liste, prolonger, retirer, lire et marquer les remarques.
+  function administrer(req, res, chemin) {
+    const json = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+    if (!Suivi.signatureValide(cle(), req.method, chemin, req.headers['x-mondev-ts'], req.headers['x-mondev-admin'])) return json(404, { error: 'introuvable' });
+    if (chemin === '/__admin/prototypes' && req.method === 'GET') return json(200, suivi.liste());
+    const a = /^\/__admin\/(prolonger|retirer|remarques|importees)\/(p-\d{8}-\d{6}-[0-9a-f]{4})$/.exec(chemin);
+    if (!a) return json(404, { error: 'introuvable' });
+    if (a[1] === 'remarques' && req.method === 'GET') return json(200, suivi.remarques(a[2]));
+    if (req.method !== 'POST') return json(405, { error: 'method' });
+    if (a[1] === 'prolonger') return json(200, suivi.prolonger(a[2]));
+    if (a[1] === 'retirer') { arreter(a[2]); return json(200, suivi.retirer(a[2])); }
+    lireCorps(req).then((b) => {
+      let j; try { j = JSON.parse(b.toString('utf8')); } catch { j = null; }
+      json(200, suivi.marquerImportees(a[2], j && Array.isArray(j.ids) ? j.ids : []));
+    }).catch(() => json(413, { error: 'corps' }));
   }
 
   const serveur = http.createServer(gerer);

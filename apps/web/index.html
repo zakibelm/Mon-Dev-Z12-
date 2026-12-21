@@ -29,7 +29,8 @@
 <script src="bilan.js?v=1"></script>
 <script src="publication.js?v=1"></script>
 <script src="n8n.js?v=1"></script>
-<script src="atelier.js?v=47"></script>
+<script src="prototypes.js?v=1"></script>
+<script src="atelier.js?v=48"></script>
 <script>
 (function(){
   var KEY='mondev.roles.mode', app=document.getElementById('app'), nav=document.getElementById('nav');
@@ -232,6 +233,7 @@ function rolesPanel(c){
   var R={
     '/atelier':{t:'Atelier',top:'/atelier',f:function(c){window.mondevAtelier(c);}},
     '/projets':{t:'Projets',top:'/projets',f:projets},
+    '/prototypes':{t:'Prototypes en cours',top:'/prototypes',f:function(c){window.mondevPrototypes.page(c);}},
     '/parametres':{t:'Paramètres',top:'/parametres',f:settingsHome},
     '/parametres/roles':{t:'Rôles',top:'/parametres',up:true,f:rolesPanel},
     '/parametres/abonnements':{t:'Abonnements',top:'/parametres',up:true,f:abonnements},
@@ -239,7 +241,7 @@ function rolesPanel(c){
   };
   function render(){
     var h=location.hash.slice(1)||'/parametres', r=R[h]||R['/parametres'];
-    nav.textContent='';[['/projets','Projets'],['/atelier','Atelier'],['/parametres','Paramètres']].forEach(function(n){var a=el('a',n[0]===r.top?'on':'',n[1]);a.href='#'+n[0];nav.appendChild(a);});
+    nav.textContent='';[['/projets','Projets'],['/atelier','Atelier'],['/prototypes','Prototypes'],['/parametres','Paramètres']].forEach(function(n){var a=el('a',n[0]===r.top?'on':'',n[1]);a.href='#'+n[0];nav.appendChild(a);});
     app.textContent='';
     if(r.up){var b=el('a','back','← Paramètres');b.href='#/parametres';app.appendChild(b);}
     app.appendChild(el('h1',null,r.t));r.f(app);document.title=r.t+' — Mon-Dev-Z12';
