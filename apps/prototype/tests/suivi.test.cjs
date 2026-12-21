@@ -51,6 +51,7 @@ test('la page du prototype reçoit la fenêtre de remarques', async () => {
   assert.strictEqual(Number(r.headers['content-length']), Buffer.byteLength(r.body));
   const js = await appel(base + '/__mondev/remarques.js');
   assert.strictEqual(js.status, 200);
+  assert.ok(js.body.includes('DÉMO · Prototype de démonstration'));
   assert.ok(js.body.includes(JSON.stringify(base)) && js.body.includes("'/__mondev/remarque'"));
 });
 
@@ -108,4 +109,15 @@ test('API refuse hors du socket (liens secrets)', async () => {
     const req = require('node:stream').Readable.from([]); req.method = 'GET'; req.url = '/api/prototypes'; req.headers = {};
     Api.routes(req, {}, false, (_r, code) => { assert.strictEqual(code, 404); resolve(); }, { projets: () => [] });
   });
+});
+
+test('site sans back-end : servi en statique avec la bannière et la fenêtre de remarques', async () => {
+  const PF = 'p-20261221-100001-bb22';
+  fs.mkdirSync(path.join(PROJETS, PF), { recursive: true });
+  fs.writeFileSync(path.join(PROJETS, PF, 'index.html'), '<html><body><h1>Café</h1></body></html>');
+  const b = '/p/' + PF + '/' + P.jeton(SECRET, PF);
+  const r = await appel(b + '/');
+  assert.strictEqual(r.status, 200);
+  assert.ok(r.body.includes('<h1>Café</h1><script src="' + b + '/__mondev/remarques.js" defer></script>'));
+  assert.strictEqual((await appel(b + '/absent.html')).status, 404);
 });

@@ -42,7 +42,7 @@ async function liste(c, projets) {
   if (!s) return { disponible: false, prototypes: [] };
   const r = await admin(c, s, 'GET', '/__admin/prototypes');
   const etats = r.ok && r.j && typeof r.j === 'object' ? r.j : {};
-  const out = (projets || []).filter((p) => p && PID.test(p.id) && p.mode_eff === 'fullstack' && (p.etat === 'construit' || etats[p.id]))
+  const out = (projets || []).filter((p) => p && PID.test(p.id) && ['fullstack', 'front'].indexOf(p.mode_eff) >= 0 && (p.etat === 'construit' || etats[p.id]))
     .map((p) => Object.assign({ id: p.id, titre: p.titre, dossier: p.dossier || '', espace: p.espace === 'autonome' ? 'autonome' : 'supervise', lien: lien(c, s, p.id) },
       etats[p.id] || { statut: 'jamais_ouvert', remarques: 0, nouvelles: 0 }));
   return { disponible: r.ok, prototypes: out.reverse() };

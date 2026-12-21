@@ -558,7 +558,7 @@ function projetEnCours(pid) {
 // Lien secret du prototype vivant : jeton = 32 premiers hex de HMAC-SHA256(clé, pid).
 function prototypeUrl(pid) {
   const p = projetBrut(pid);
-  if (!p || p.mode_eff !== 'fullstack') return null;
+  if (!p || ['fullstack', 'front'].indexOf(p.mode_eff) < 0) return null;
   let secret;
   try { secret = fs.readFileSync(process.env.MONDEV_PROTO_SECRET_FILE || '/etc/mondev/prototype.key', 'utf8').trim(); } catch (e) { return null; }
   if (!secret) return null;

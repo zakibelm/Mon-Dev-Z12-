@@ -475,6 +475,12 @@ function creerService(options) {
       if (e instanceof Introuvable) return page(res, 404, 'Prototype introuvable', '<p>Ce lien ne correspond a aucun prototype.</p>', c.production ? CORS : undefined);
       if (e instanceof Sature) return page(res, 503, 'Prototypes occupes', '<p>Trop de prototypes tournent en ce moment. Reessayez dans une minute.</p>');
       if (e instanceof VersionIndisponible) return page(res, 409, 'Version validée indisponible', '<p>Le projet a changé depuis sa validation. Validez de nouveau le prototype dans Mon Dev.</p>', CORS);
+      // Site sans back-end (projet Front-end) : le prototype sert ses fichiers statiques, avec la bannière DÉMO.
+      if (!c.production && e instanceof ErreurDemarrage && e.message === 'point d entree serveur introuvable' && (req.method === 'GET' || req.method === 'HEAD')) {
+        const fichier = fichierStatique(path.join(c.racine, pid, 'app'), reste.split('?')[0]);
+        if (fichier) return servirFichier(req, res, fichier, prefixe);
+        return page(res, 404, 'Page introuvable', '<p>Cette page n’existe pas dans le prototype.</p>');
+      }
       const journal = e instanceof ErreurDemarrage ? e.journal : '';
       if (c.production) return page(res, 502, 'Service momentanément indisponible', '<p>Le back-end de ce projet n’a pas pu démarrer.</p>', CORS);
       return page(res, 502, 'Le prototype n’a pas pu démarrer',

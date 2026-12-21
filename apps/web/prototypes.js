@@ -10,7 +10,7 @@
   var ETAT = { ouvert: 'En ligne', expire: 'Expiré', retire: 'Retiré', jamais_ouvert: 'Pas encore ouvert (le mois commence à la première ouverture)' };
 
   function page(c) {
-    c.appendChild(el('p', 'sub', 'Chaque prototype full stack a son lien secret, valable un mois après sa première ouverture. Envoie-le au client : il teste et laisse ses remarques directement sur le prototype.'));
+    c.appendChild(el('p', 'sub', 'Chaque prototype (site web ou full stack) a son lien secret, valable un mois après sa première ouverture. Envoie-le au client : il teste et laisse ses remarques directement sur le prototype.'));
     var zone = el('div'); c.appendChild(zone);
     function charger() {
       zone.textContent = 'Chargement…';
