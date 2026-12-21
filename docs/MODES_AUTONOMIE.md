@@ -47,6 +47,7 @@ Mon-Dev-Z12 décide seul, selon cette règle, et note son choix dans le résumé
 - Un workflow qui accumule conditions et calculs doit revenir dans le code.
 - Architecture : interface sur Vercel, back-end et n8n sur le VPS. Le back-end appelle n8n par webhook interne ; l'interface ne parle jamais à n8n directement.
 - Prototype client : pas de n8n tant que la démo n'en a pas besoin.
+- Connexion : `apps/server/n8n.cjs`. Clé d'API saisie dans Paramètres > Abonnements (champ masqué, jamais réaffichée, fichier 0600) ou `MONDEV_N8N_API_KEY` dans `/etc/mondev/n8n.env`. Niveau 1 en place : vérification de la clé et déclenchement d'un workflow existant par webhook (`POST /api/n8n/declencher`). Niveau 2 (création de workflows désactivés, activation sur feu vert) : à construire.
 
 ## 5. Auto-correction à trois hypothèses
 

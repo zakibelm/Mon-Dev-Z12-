@@ -28,6 +28,7 @@
 <script src="vie.js"></script>
 <script src="bilan.js?v=1"></script>
 <script src="publication.js?v=1"></script>
+<script src="n8n.js?v=1"></script>
 <script src="atelier.js?v=44"></script>
 <script>
 (function(){
@@ -38,7 +39,7 @@
   function settingsHome(c){
     para(c,'Régler le fonctionnement de la plateforme.');
     c.appendChild(item('#/parametres/roles','Rôles','Choisir qui construit et qui audite.'));
-    c.appendChild(item('#/parametres/abonnements','Abonnements','Claude et ChatGPT utilisés par la plateforme.'));
+    c.appendChild(item('#/parametres/abonnements','Abonnements','Claude et ChatGPT utilisés par la plateforme, et la clé de ton instance n8n.'));
     c.appendChild(item('#/parametres/connexions','Connexions','GitHub et Vercel pour la mise en production.'));
     c.appendChild(item(null,'Général','Bientôt.'));
   }
@@ -117,6 +118,7 @@ function load(){loadCredit();fetch('/api/subscriptions',{credentials:'same-origi
 draw();load();
 var tm=setInterval(function(){if(!list.isConnected){clearInterval(tm);return;}load();},30000);
 c.appendChild(el('p','note','Si le crédit d\'un abonnement est épuisé, le travail est mis en pause et tu es prévenu.'));
+if(window.mondevN8n)window.mondevN8n.carte(c);
 }
 function rolesPanel(c){
     var mode=Roles.DEFAULT, testeur='claude', name={claude:'Claude',codex:'Codex'};

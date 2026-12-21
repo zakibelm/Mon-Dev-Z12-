@@ -24,7 +24,7 @@ put() { # put <source> <cible> [droits si nouveau fichier]
   echo "maj   : $t"
 }
 
-for f in server.cjs roles.js roles-cli.cjs publication.cjs; do put "$S/apps/server/$f" "/opt/mondev-api/$f"; done
+for f in server.cjs roles.js roles-cli.cjs publication.cjs n8n.cjs; do put "$S/apps/server/$f" "/opt/mondev-api/$f"; done
 put "$S/apps/server/mondev-api.service" /etc/systemd/system/mondev-api.service
 for f in "$S"/apps/web/*; do
   if [ -f "$f" ]; then put "$f" "/var/www/mondev-site/$(basename "$f")"; fi

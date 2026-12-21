@@ -576,10 +576,14 @@ function writeTurnReq(obj) {
 }
 let Publication;
 try { Publication = require('./publication.cjs'); } catch (e) { Publication = null; }
+let N8n;
+try { N8n = require('./n8n.cjs'); } catch (e) { N8n = null; }
 function handler(allowWrite) {
   return (req, res) => {
     // Validation du prototype, export GitHub, déploiement Vercel (apps/server/publication.cjs).
     if (Publication && Publication.routes(req, res, allowWrite, send)) return;
+    // Connexion à l'instance n8n : clé d'API et déclenchement de webhooks (apps/server/n8n.cjs).
+    if (N8n && N8n.routes(req, res, allowWrite, send)) return;
     const lm = /^\/api\/subscriptions\/(chatgpt|claude)\/(login|start|code)$/.exec(req.url);
     if (lm) {
       const prov = lm[1], act = lm[2];
