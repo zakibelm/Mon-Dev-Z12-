@@ -450,6 +450,18 @@ function creerService(options) {
     h.host = '127.0.0.1:' + port;
     h['x-forwarded-prefix'] = prefixe;
     if (!h['x-forwarded-proto']) h['x-forwarded-proto'] = 'https';
+    // Le serveur du projet voit l'hôte local : une page servie par ce même lien public envoie pourtant
+    // l'origine publique, et une vérification d'origine du projet la refusait (403 « origine non autorisée »).
+    // Seule l'origine publique exacte de cette requête est traduite en origine locale ; les autres sites
+    // gardent la leur et restent refusés par le projet.
+    const hotePublic = typeof req.headers.host === 'string' && /^[a-z0-9.-]{1,253}(:\d{1,5})?$/i.test(req.headers.host) ? req.headers.host.toLowerCase() : '';
+    if (hotePublic) {
+      const publique = (h['x-forwarded-proto'] === 'http' ? 'http' : 'https') + '://' + hotePublic;
+      const locale = 'http://127.0.0.1:' + port;
+      h['x-forwarded-host'] = hotePublic;
+      if (typeof h.origin === 'string' && h.origin.toLowerCase() === publique) h.origin = locale;
+      if (typeof h.referer === 'string' && h.referer.toLowerCase().startsWith(publique + '/')) h.referer = locale + h.referer.slice(publique.length);
+    }
     if (longueur > 0 || !['GET', 'HEAD', 'OPTIONS', 'DELETE'].includes(req.method)) h['content-length'] = String(longueur);
     return h;
   }

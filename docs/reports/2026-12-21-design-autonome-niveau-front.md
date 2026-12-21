@@ -25,3 +25,11 @@ Le prototype « Carnet » du test de bout en bout était propre mais basique. Tr
 
 - INCONNU : présence de GSAP, Lenis et `@fontsource` dans `vendor/assistant-frontend/node_modules` sur le VPS. Sans eux, les consignes demandent le mouvement en CSS et JavaScript natifs.
 - INCONNU : une vraie mission autonome de bout en bout sur le VPS. Prochain test recommandé : petite demande en Autonome, avec un thème de couleurs.
+
+## Correctif complémentaire : ajout refusé sur le prototype (403 « origine non autorisée »)
+
+| Problème | Action | Résultat |
+|---|---|---|
+| Sur le lien du prototype, l'ajout d'un contact renvoyait 403 « origine non autorisée » (constaté par le propriétaire) : le relais présente l'hôte local `127.0.0.1:port` au serveur du projet, alors que la page envoie l'origine publique | Le relais (`entetesAmont`) traduit seulement l'origine publique exacte de la requête (et le Referer qui en découle) en origine locale, et transmet `X-Forwarded-Host` | Les ajouts depuis le lien passent ; une autre origine reste intacte, donc toujours refusée par le projet |
+
+Contrôle : test `relais : l'origine publique du lien devient locale, une autre origine reste intacte` RÉUSSI ; suites complètes RÉUSSIES. Non vérifié : l'ajout sur le vrai prototype après redéploiement (le correctif touche le service de prototypes, le carnet n'a pas à être reconstruit).

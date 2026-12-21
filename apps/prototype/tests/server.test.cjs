@@ -41,7 +41,7 @@ http.createServer((req, res) => {
   }
   if (url.pathname === '/echo') {
     res.setHeader('Content-Type', 'application/json');
-    return res.end(JSON.stringify({ url: req.url, host: req.headers.host, prefixe: req.headers['x-forwarded-prefix'], connexion: req.headers['proxy-authorization'] || null }));
+    return res.end(JSON.stringify({ url: req.url, host: req.headers.host, prefixe: req.headers['x-forwarded-prefix'], connexion: req.headers['proxy-authorization'] || null, origin: req.headers.origin || null, referer: req.headers.referer || null, hotePublic: req.headers['x-forwarded-host'] || null }));
   }
   if (url.pathname === '/redir') { res.writeHead(302, { Location: '/cible', 'Set-Cookie': 's=1; Path=/; HttpOnly' }); return res.end(); }
   res.statusCode = 404; res.end('absent');
@@ -131,6 +131,22 @@ test('relais : préfixe retiré, en-têtes de saut retirés, préfixe transmis',
   assert.match(j.host, /^127\.0\.0\.1:181\d\d$/);
   assert.strictEqual(j.prefixe, base);
   assert.strictEqual(j.connexion, null);
+});
+
+test('relais : l\'origine publique du lien devient locale, une autre origine reste intacte', async () => {
+  // Page du prototype qui ajoute une donnée : le projet compare l'origine à son hôte local (403 sinon).
+  const h = { Host: 'prototype.z12labs.cloud', 'X-Forwarded-Proto': 'https' };
+  const r = await appel(base + '/echo', { method: 'POST', body: '{}', headers: Object.assign({ Origin: 'https://prototype.z12labs.cloud', Referer: 'https://prototype.z12labs.cloud' + base + '/', 'Content-Type': 'application/json' }, h) });
+  const j = JSON.parse(r.body);
+  assert.match(j.origin, /^http:\/\/127\.0\.0\.1:181\d\d$/);
+  assert.strictEqual(j.origin, 'http://' + j.host);
+  assert.strictEqual(j.referer, 'http://' + j.host + base + '/');
+  assert.strictEqual(j.hotePublic, 'prototype.z12labs.cloud');
+  // Un autre site garde son origine : le projet continue de le refuser.
+  for (const origine of ['https://evil.example', 'https://prototype.z12labs.cloud.evil.example', 'http://prototype.z12labs.cloud']) {
+    const x = JSON.parse((await appel(base + '/echo', { method: 'POST', body: '{}', headers: Object.assign({ Origin: origine }, h) })).body);
+    assert.strictEqual(x.origin, origine, origine);
+  }
 });
 
 test('API réelle : lecture, écriture, persistance dans le dossier data', async () => {
