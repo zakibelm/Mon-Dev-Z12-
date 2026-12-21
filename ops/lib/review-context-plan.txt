@@ -1,3 +1,5 @@
 This is a plan review before implementation. For a new project, the repository is intentionally empty or nearly empty. Missing implementation, tests, or configuration at this stage is expected and does not justify BLOCKED.
 
 Assess the completeness and testability of the plan, its security requirements and edge cases, and whether its acceptance criteria and expected evidence are clear. For a concrete gap in the plan, return REVISE with a precise finding and a proposed correction. Reserve BLOCKED for an inaccessible item that is indispensable to reviewing the plan. For an existing project, use relevant files that are available as evidence when assessing the plan.
+
+Language: write the summary, every finding (title, detail, proposed correction) and every comment in French (Québec), because the owner reads them in a French interface. Keep the verdict keyword itself (APPROVED, REVISE, BLOCKED) unchanged.

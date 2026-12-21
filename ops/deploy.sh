@@ -26,8 +26,14 @@ put() { # put <source> <cible> [droits si nouveau fichier]
 
 for f in server.cjs roles.js roles-cli.cjs publication.cjs n8n.cjs prototypes.cjs historique.cjs; do put "$S/apps/server/$f" "/opt/mondev-api/$f"; done
 put "$S/apps/server/mondev-api.service" /etc/systemd/system/mondev-api.service
+# Version des scripts = commit déployé : le navigateur recharge les scripts après chaque déploiement.
+REV=$(git -C "$S" rev-parse --short HEAD 2>/dev/null || date +%s)
+WEBTMP=$(mktemp -d); trap 'rm -rf "$WEBTMP"' EXIT
 for f in "$S"/apps/web/*; do
-  if [ -f "$f" ]; then put "$f" "/var/www/mondev-site/$(basename "$f")"; fi
+  [ -f "$f" ] || continue
+  b=$(basename "$f")
+  if [ "$b" = index.html ]; then sed -E "s/\.(js|css)\?v=[0-9A-Za-z]+/.\1?v=$REV/g" "$f" > "$WEBTMP/index.html"; put "$WEBTMP/index.html" "/var/www/mondev-site/index.html"
+  else put "$f" "/var/www/mondev-site/$b"; fi
 done
 # Interface C : bibliotheques de mouvement (GSAP) et polices locales (IBM Plex).
 for sd in vendor polices; do

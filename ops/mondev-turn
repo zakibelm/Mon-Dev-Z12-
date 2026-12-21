@@ -8,7 +8,7 @@ import hashlib
 from pathlib import Path
 import pwd
 import shutil
-import glob, grp, json, os, re, secrets, selectors, signal, stat, subprocess, sys, tempfile, time
+import atexit, glob, grp, json, os, re, secrets, selectors, signal, stat, subprocess, sys, tempfile, time
 sys.path.insert(0, '/usr/local/lib/mondev')
 import spec_kit  # noqa: E402  (format de spec Spec Kit)
 
@@ -2059,6 +2059,20 @@ def run_build_rounds(j, pid, stage=None):
             return
 
 
+def consignes_etape(pid, texte):
+    """Fichier temporaire (lisible par orch-exec) des consignes d'une étape de préparation, hors du plan approuvé."""
+    temp = tempfile.mkdtemp(prefix='mondev-etape-')
+    atexit.register(shutil.rmtree, temp, True)
+    fichier = os.path.join(temp, 'etape.md')
+    with open(fichier, 'w', encoding='utf-8') as f:
+        f.write('CONSIGNES DE CETTE ETAPE (fournies par Mon Dev, a appliquer en plus du plan approuve, qui reste la reference) :\n\n' + texte)
+    if not DRY:
+        group = grp.getgrnam('orch-exec').gr_gid
+        os.chown(temp, 0, group); os.chmod(temp, 0o750)
+        os.chown(fichier, 0, group); os.chmod(fichier, 0o640)
+    return fichier
+
+
 @contextmanager
 def correction_feedback(pid, report, failed):
     group = grp.getgrnam('orch-exec').gr_gid
@@ -2595,11 +2609,9 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
     save(j)
     out = os.path.join(ART, pid + '-build')
     subprocess.run(['chgrp', 'mondev-work', d])
-    if stage == 0:
-        append_plan(p, 'Etape contrat', CONTRAT)
-        os.chmod(d, 0o2775)
-    if stage in (1, 2):
-        append_plan(p, 'Etape front-end %d' % stage, FRONT1 if stage == 1 else FRONT2)
+    # Etapes contrat et front-end : leurs consignes vont au constructeur à part (--feedback), sans toucher PLAN.md.
+    # Modifier le plan après la revue cassait l'approbation (« Plan changed after approval ») et bloquait le Full stack.
+    stage_file = consignes_etape(pid, {0: CONTRAT, 1: FRONT1, 2: FRONT2}[stage]) if stage in (0, 1, 2) else None
     os.chmod(d, 0o2775)
     if feedback is not None and pid in SENSITIVE_ROUND:
         sensitive_before = SENSITIVE_ROUND[pid]
@@ -2632,7 +2644,7 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
                 if round_seconds is None:
                     exhausted_budget(p)
                 return
-        extra = ['--feedback', str(feedback)] if feedback is not None else []
+        extra = ['--feedback', str(feedback)] if feedback is not None else (['--feedback', stage_file] if stage_file else [])
         r = as_orch(RUN, 'build', '--host', bld, '--builder', bld, '--provider', bld, '--cli', WRAP[bld], '--repo', d,
                     '--plan', os.path.join(d, 'PLAN.md'), *approval_args(p), *extra, '--proof', {0: PROOF0, 1: PROOF1, 2: PROOF2}.get(stage, p.get('preuve') or 'test -s index.html'), '--artifacts', out, '--timeout', str(round_seconds), timeout=round_seconds+120)
         code = r.returncode; open('/var/lib/mondev-turns/last-build.log','w').write('OUT:'+str(r.stdout)[-1500:]+' ERR:'+str(r.stderr)[-1500:])
@@ -3026,7 +3038,9 @@ def make_questions(text):
     t = (text or '').lower()
     qs = []
     if re.search(r'formulaire|contact|inscription|newsletter', t):
-        qs.append({'id': 'envoi', 'q': 'Que doit faire le formulaire une fois rempli ?', 'options': ['Maquette de démonstration, sans envoi (le plus simple)', 'Envoi par courriel', 'Enregistrement dans une base de données'], 'defaut': 0})
+        # Le choix par défaut suit la demande : base de données ou courriel s'ils y sont nommés.
+        defaut = 2 if re.search(r'sqlite|base de donn|enregistr|stock|persist|back-?end|full ?stack', t) else 1 if re.search(r'courriel|e-?mail|envoi', t) else 0
+        qs.append({'id': 'envoi', 'q': 'Que doit faire le formulaire une fois rempli ?', 'options': ['Maquette de démonstration, sans envoi (le plus simple)', 'Envoi par courriel', 'Enregistrement dans une base de données'], 'defaut': defaut})
     if not re.search(r'couleur|glass|style|thème|theme|design|minimal|sombre|clair|blanc|rouge|noir|bleu|vert|orange|violet', t):
         qs.append({'id': 'design', 'q': 'Quelle direction de design te parle le plus ?', 'options': ['Sobre et professionnel (clair, épuré)', 'Moderne et audacieux (sombre, contrastes forts)', 'Chaleureux et doux (couleurs douces, arrondis)'], 'defaut': 0})
     if not re.search(r'anglais|english|bilingue|français|francais', t):

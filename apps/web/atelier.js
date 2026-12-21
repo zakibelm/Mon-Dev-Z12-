@@ -828,7 +828,7 @@
         if (pr.etat === 'revue_terminee' && pr.verdict && !shown[vk]) { shown[vk] = 1; showVerdict(pr); }
         var existing = cards[pr.id];
         if (!(idx === 0 || running || pr.id === cur.pid || (existing && (existing.running || existing.modeWasEditable || existing.zipWasAdvertised)))) { return; }
-        var sg = [modeEditable(pr), pr.zip_disponible === true, pr.etat, pr.phase, pr.message, JSON.stringify(pr.activite), JSON.stringify(pr.bilan), JSON.stringify(pr.diagnostic_echec), JSON.stringify(pr.sensibles), JSON.stringify(pr.relecture), pr.rapport_preuves, pr.dernier_refus && pr.dernier_refus.date, pr.dernier_refus && pr.dernier_refus.motif, pr.contrat, pr.verdict, pr.mode, pr.modeEff, pr.variante, pr.direction, JSON.stringify(pr.mission)].join('|');
+        var sg = [modeEditable(pr), pr.zip_disponible === true, pr.etat, pr.phase, pr.message, JSON.stringify(pr.activite), JSON.stringify(pr.bilan), JSON.stringify(pr.diagnostic_echec), JSON.stringify(pr.sensibles), JSON.stringify(pr.relecture), pr.rapport_preuves, pr.dernier_refus && pr.dernier_refus.date, pr.dernier_refus && pr.dernier_refus.motif, pr.contrat, pr.verdict, pr.mode, pr.modeEff, pr.variante, pr.direction, JSON.stringify(pr.mission), pr.fin, pr.debut].join('|');
         if (cards[pr.id] && cards[pr.id].sig === sg) { return; }
         var nb = renderCard(pr); nb.sig = sg;
         var avant = cards[pr.id];
