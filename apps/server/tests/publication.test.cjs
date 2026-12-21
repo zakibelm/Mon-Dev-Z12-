@@ -259,3 +259,18 @@ test('routes : écriture refusée sur TCP, lecture de l’état sans jeton expos
     assert.strictEqual((await get('/api/publication/xx')).status, 404);
   } finally { ro.close(); }
 });
+
+test('vérification de la production : prête, absente, en panne', async () => {
+  await Pub.valider(c(), PID);
+  const repond = (status, corps) => async () => ({ status, text: async () => corps || '' });
+  let r = await Pub.verifierProduction(c(), repond(200, '<p>ok</p>'), PID);
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.url, 'https://api.z12labs.cloud/a/' + PID + '/');
+  assert.deepStrictEqual(Pub.vueProjet(c(), PID).production.ok, true);
+  r = await Pub.verifierProduction(c(), repond(404, 'Aucun projet de production a cette adresse.'), PID);
+  assert.strictEqual(r.ok, false); assert.match(r.raison, /ne connaît pas/);
+  r = await Pub.verifierProduction(c(), repond(502, 'panne'), PID);
+  assert.strictEqual(r.ok, false); assert.match(r.raison, /HTTP 502/);
+  r = await Pub.verifierProduction(c(), async () => { throw new Error('ECONNREFUSED'); }, PID);
+  assert.strictEqual(r.ok, false); assert.match(r.raison, /ne répond pas/);
+});

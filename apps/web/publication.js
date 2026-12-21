@@ -48,6 +48,13 @@
         return;
       }
       corps.appendChild(el('div', 'at-empty at-fort', 'Prototype validé le ' + date(v.valide_le) + '.'));
+      if (v.production) {
+        var pv = v.production;
+        corps.appendChild(el('div', 'at-empty at-fort', pv.ok ? 'Production prête ✓ : elle répond (HTTP ' + pv.statut + ', vérifié le ' + date(pv.le) + ').' : 'Production pas prête : ' + (pv.raison || 'vérification en échec') + ' (vérifié le ' + date(pv.le) + ').'));
+        var rv = el('button', 'at-btn2', 'Revérifier la production'); rv.type = 'button';
+        rv.addEventListener('click', function () { action('Vérification…', 'POST', base + '/verifier', {}); });
+        var ra = el('div', 'at-actions'); ra.appendChild(rv); corps.appendChild(ra);
+      }
       if (v.api) { corps.appendChild(el('div', 'at-empty', 'API de production (SQLite sur le VPS) : ' + v.api)); }
 
       // Choix du back-end livré avec le dépôt (par défaut : rester sur le SQLite du VPS).

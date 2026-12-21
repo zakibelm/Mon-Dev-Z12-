@@ -434,6 +434,7 @@ function vueProjet(c, pid) {
     api: p.valide ? urlApiProduction(c, pid) + '/api/' : null, github: null, vercel: null };
   if (p.github) v.github = { depot: p.github.depot, url: p.github.url, commit: p.github.commit, le: p.github.le, tete: p.github.tete };
   if (p.vercel) v.vercel = { projet: p.vercel.projet, url: p.vercel.url, le: p.vercel.le, etat: p.vercel.etat, tete: p.vercel.tete };
+  if (p.production) v.production = p.production;
   v.nom_propose = p.github && p.github.depot ? p.github.depot.split('/')[1] : slug((projetBrut(c, pid) || {}).titre);
   return v;
 }
@@ -445,6 +446,20 @@ async function valider(c, pid) {
   const tete = await teteGit(path.join(c.projets, pid));
   majProjet(c, pid, (p) => Object.assign(p, { valide: true, valide_le: ISO(), tete }));
   return vueProjet(c, pid);
+}
+// Preuve que la version de production répond vraiment (service mondev-production) après la validation.
+async function verifierProduction(c, fetchFn, pid) {
+  const url = urlApiProduction(c, pid) + '/';
+  let res = { ok: false, url, le: ISO(), statut: null, raison: '' };
+  try {
+    const r = await fetchFn(url, { signal: AbortSignal.timeout(20000), redirect: 'manual' });
+    const corps = (await r.text()).slice(0, 4000);
+    const absent = r.status === 404 && /Aucun projet de production/.test(corps);
+    res = Object.assign(res, { statut: r.status, ok: r.status < 500 && r.status !== 409 && !absent,
+      raison: absent ? 'le service de production ne connaît pas encore ce projet' : r.status >= 500 || r.status === 409 ? 'le back-end de production ne démarre pas (HTTP ' + r.status + ')' : '' });
+  } catch (e) { res.raison = 'le service de production ne répond pas'; }
+  majProjet(c, pid, (p) => Object.assign(p, { production: res }));
+  return res;
 }
 function retirerValidation(c, pid) {
   majProjet(c, pid, (p) => Object.assign(p, { valide: false }));
@@ -550,15 +565,22 @@ function routes(req, res, allowWrite, send, opts) {
       if (err) return send(res, 422, { error: 'jeton_format', message: 'Ce jeton n’a pas le format attendu.' });
       return send(res, 200, await etatConnexions(c, fetchFn, true));
     }
-    const m = /^\/api\/publication\/(p-\d{8}-\d{6}-[0-9a-f]{4})(?:\/(valider|github|vercel|export))?(\?choix=(?:vps|client))?$/.exec(u);
+    const m = /^\/api\/publication\/(p-\d{8}-\d{6}-[0-9a-f]{4})(?:\/(valider|verifier|github|vercel|export))?(\?choix=(?:vps|client))?$/.exec(u);
     if (!m) return send(res, 404, { error: 'not_found' });
     const [, pid, action, q] = m;
     if (!action) return req.method === 'GET' ? send(res, 200, vueProjet(c, pid)) : send(res, 405, { error: 'method' });
     if (action === 'export') return req.method === 'GET' ? send(res, 200, await apercuExport(c, pid, q && q.endsWith('client') ? 'client' : 'vps')) : send(res, 405, { error: 'method' });
+    if (action === 'verifier') {
+      if (req.method !== 'POST') return send(res, 405, { error: 'method' });
+      await verifierProduction(c, fetchFn, pid);
+      return send(res, 200, vueProjet(c, pid));
+    }
     if (action === 'valider') {
       if (req.method === 'DELETE') return send(res, 200, retirerValidation(c, pid));
       if (req.method !== 'POST') return send(res, 405, { error: 'method' });
-      return send(res, 200, await valider(c, pid));
+      await valider(c, pid);
+      await verifierProduction(c, fetchFn, pid);
+      return send(res, 200, vueProjet(c, pid));
     }
     if (req.method !== 'POST') return send(res, 405, { error: 'method' });
     const corps = await lireCorps(req, 2048);
@@ -570,4 +592,4 @@ function routes(req, res, allowWrite, send, opts) {
 }
 
 module.exports = { choisirDomaine, routes, config, retirerDemo, orienterApi, configApi, construireExport, motifNonValidable, slug, DEPOTS, HEBERGEURS,
-  enregistrerJeton, jeton, valider, publierGithub, deployerVercel, etatConnexions };
+  enregistrerJeton, jeton, valider, verifierProduction, vueProjet, publierGithub, deployerVercel, etatConnexions, ERREURS };

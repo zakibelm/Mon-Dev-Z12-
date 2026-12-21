@@ -65,8 +65,20 @@
           });
         });
       }
+      if (p.statut !== 'retire' && p.mode === 'fullstack') {
+        bouton('Valider (le client est d’accord)', 'btn', function (b) {
+          if (!confirm('La version de production de « ' + p.titre + ' » va être créée à partir de cette version, avec une base propre, puis vérifiée. Le prototype de démonstration sera ensuite effacé. Continuer ?')) { return; }
+          b.disabled = true; msg.textContent = 'Création et vérification de la production…';
+          req('POST', '/api/prototypes/' + p.id + '/valider').then(function (r) {
+            b.disabled = false;
+            if (!r.ok) { msg.textContent = (r.j && r.j.message) || 'Validation impossible.'; return; }
+            try { localStorage.setItem('mondev.espace', p.espace); sessionStorage.setItem('mondev.ouvrir', p.id); } catch (e) { }
+            location.hash = '#/atelier'; location.reload();
+          });
+        });
+      }
       if (p.statut !== 'retire') {
-        bouton('Supprimer le prototype', 'at-btn2 at-discret', function (b) {
+        bouton('Refuser et supprimer', 'at-btn2 at-discret', function (b) {
           if (!confirm('Le lien de « ' + p.titre + ' » ne fonctionnera plus pour le client, et son back-end est arrêté. Son clone (interface, back-end et données) est effacé. Le projet reste dans l’Atelier, et tu pourras remettre le prototype en ligne. Supprimer ?')) { return; }
           b.disabled = true; req('POST', '/api/prototypes/' + p.id + '/retirer').then(function (r) { b.disabled = false; if (r.ok) { charger(); } else { msg.textContent = (r.j && r.j.message) || 'Échec.'; } });
         });

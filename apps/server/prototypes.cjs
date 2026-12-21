@@ -5,6 +5,8 @@
 const fs = require('node:fs');
 const http = require('node:http');
 const crypto = require('node:crypto');
+let Publication = null;
+try { Publication = require('./publication.cjs'); } catch (e) { Publication = null; }
 
 const PID = /^p-\d{8}-\d{6}-[0-9a-f]{4}$/;
 
@@ -43,7 +45,7 @@ async function liste(c, projets) {
   const r = await admin(c, s, 'GET', '/__admin/prototypes');
   const etats = r.ok && r.j && typeof r.j === 'object' ? r.j : {};
   const out = (projets || []).filter((p) => p && PID.test(p.id) && ['fullstack', 'front'].indexOf(p.mode_eff) >= 0 && (p.etat === 'construit' || etats[p.id]))
-    .map((p) => Object.assign({ id: p.id, titre: p.titre, dossier: p.dossier || '', espace: p.espace === 'autonome' ? 'autonome' : 'supervise', lien: lien(c, s, p.id) },
+    .map((p) => Object.assign({ id: p.id, titre: p.titre, mode: p.mode_eff, dossier: p.dossier || '', espace: p.espace === 'autonome' ? 'autonome' : 'supervise', lien: lien(c, s, p.id) },
       etats[p.id] || { statut: 'jamais_ouvert', remarques: 0, nouvelles: 0 }));
   return { disponible: r.ok, prototypes: out.reverse() };
 }
@@ -68,7 +70,7 @@ function routes(req, res, allowWrite, send, opts) {
       if (req.method !== 'GET') return send(res, 405, { error: 'method' });
       return send(res, 200, await liste(c, opts.projets()));
     }
-    const m = /^\/api\/prototypes\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/(prolonger|retirer|remarques|ajouter-remarques)$/.exec(u);
+    const m = /^\/api\/prototypes\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/(prolonger|retirer|remarques|ajouter-remarques|valider)$/.exec(u);
     if (!m) return send(res, 404, { error: 'not_found' });
     const [, pid, action] = m;
     const s = secret(c);
@@ -79,6 +81,17 @@ function routes(req, res, allowWrite, send, opts) {
       return r.ok ? send(res, 200, r.j) : send(res, 502, { error: 'injoignable', message: 'Le service de prototypes ne répond pas.' });
     }
     if (req.method !== 'POST') return send(res, 405, { error: 'method' });
+    if (action === 'valider') {
+      // Client d'accord : version de production créée à partir du commit validé, vérifiée, puis clone du prototype effacé.
+      if (req.method !== 'POST' || !Publication) return send(res, 405, { error: 'method' });
+      const pc = Publication.config((opts && opts.env) || process.env);
+      try { await Publication.valider(pc, pid); } catch (e) {
+        return send(res, Number.isInteger(e.status) ? e.status : 500, { error: e.message, message: Publication.ERREURS[e.message] || 'Validation impossible.' });
+      }
+      const production = await Publication.verifierProduction(pc, (opts && opts.fetch) || globalThis.fetch, pid);
+      if (production.ok) await admin(c, s, 'POST', '/__admin/retirer/' + pid);
+      return send(res, 200, Object.assign(Publication.vueProjet(pc, pid), { production }));
+    }
     if (action === 'prolonger' || action === 'retirer') {
       const r = await admin(c, s, 'POST', '/__admin/' + action + '/' + pid);
       return r.ok ? send(res, 200, r.j) : send(res, 502, { error: 'injoignable', message: 'Le service de prototypes ne répond pas.' });
