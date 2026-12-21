@@ -64,3 +64,11 @@ Chaque hypothèse et son résultat sont notés dans le rapport du lot.
 ## 6. Rapport de fin
 
 Le propriétaire juge sur un rapport séparé en deux colonnes : **vérifié** (avec la preuve : sortie de tests, URL du prototype, verdict de l'auditeur) et **non vérifié**. Un test non exécuté n'est jamais un test réussi.
+
+## 7. Espaces et dossiers
+
+- Deux espaces séparés, **Supervisé** et **Autonome**, choisis en haut de la liste des projets (Atelier et page Projets). Chaque espace a sa propre liste et son propre historique.
+- Avant une nouvelle demande, deux niveaux : le **dossier** (client existant, ou nouveau dossier « Client » ou « Client/Sous-dossier »), puis le **projet** (existant dans ce dossier, ou nouveau). Pas de nouveau projet sans dossier.
+- Un projet ne passe dans l'autre espace qu'à la demande du propriétaire (bouton « Revoir dans Supervisé » / « Passer dans Autonome » de la page Projets), jamais pendant un tour. Les projets ne sont pas partagés par défaut.
+- Les anciens projets, sans espace ni dossier, apparaissent dans Supervisé sous « Sans dossier ».
+- **État** : l'espace Autonome range et sépare les projets, mais son moteur (mission jusqu'au but sans pause, protocole v2.2) reste **à construire**. Pour l'instant, un projet de l'espace Autonome suit les mêmes étapes que dans Supervisé, et l'interface l'affiche.

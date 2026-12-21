@@ -50,6 +50,13 @@
 
     var left = el('section', 'at-col at-projets'); left.setAttribute('aria-label', 'Projets');
     var lh = el('div', 'at-h'); lh.appendChild(el('h2', 'at-titre', 'Projets')); left.appendChild(lh);
+    // Espaces Supervisé / Autonome : chacun a sa propre liste de projets (docs/MODES_AUTONOMIE.md, section 7).
+    var ESPACE = 'supervise'; try { ESPACE = localStorage.getItem('mondev.espace') === 'autonome' ? 'autonome' : 'supervise'; } catch (e) { }
+    function dansEspace(p) { return (p && p.espace === 'autonome' ? 'autonome' : 'supervise') === ESPACE; }
+    var esel = document.createElement('select'); esel.id = 'at-espace'; esel.className = 'at-espace'; esel.setAttribute('aria-label', 'Espace de travail');
+    [['supervise', 'Supervisé'], ['autonome', 'Autonome']].forEach(function (o) { var oe = document.createElement('option'); oe.value = o[0]; oe.textContent = o[1]; esel.appendChild(oe); });
+    esel.value = ESPACE; esel.addEventListener('change', function () { try { localStorage.setItem('mondev.espace', esel.value); sessionStorage.removeItem('mondev.ouvrir'); } catch (e) { } location.reload(); });
+    lh.appendChild(esel);
     var lb = el('div', 'at-b at-liste'); left.appendChild(lb);
 
     var mid = el('section', 'at-col at-fil'); mid.setAttribute('aria-label', 'Discussion');
@@ -80,8 +87,48 @@
       if (cur.pid && !newMode) { ctx.appendChild(document.createTextNode('Tu écris dans le projet ouvert : ' + t)); nbt.textContent = 'Nouveau projet'; ctx.appendChild(nbt); }
       else if (cur.pid) { ctx.appendChild(document.createTextNode('Nouvelle demande : elle crée un projet. ')); nbt.textContent = 'Revenir au projet ouvert'; ctx.appendChild(nbt); }
       else { ctx.appendChild(document.createTextNode('Nouvelle demande : elle crée un projet.')); }
+      if (ESPACE === 'autonome') { ctx.appendChild(el('div', 'at-empty', 'Espace Autonome : le moteur autonome est en construction. Pour l’instant, un projet créé ici suit les mêmes étapes que dans Supervisé.')); }
+      if (typeof remplirDossiers === 'function' && dsel) { dSig = ''; remplirDossiers(); }
     }
     nbt.addEventListener('click', function () { newMode = !newMode; if (lastJ) { renderCards(lastJ); } else { updCtx(); } });
+    // Deux niveaux avant d'écrire : le dossier (client, existant ou nouveau), puis le projet (existant ou nouveau).
+    var drow = el('div', 'at-dossier');
+    var dsel = document.createElement('select'); dsel.id = 'at-dossier-choix'; var dlab = el('label', 'at-mode-lab', 'Dossier'); dlab.htmlFor = dsel.id;
+    var dnew = document.createElement('input'); dnew.type = 'text'; dnew.maxLength = 121; dnew.placeholder = 'Client ou Client/Sous-dossier'; dnew.setAttribute('aria-label', 'Nom du nouveau dossier'); dnew.hidden = true;
+    var psel = document.createElement('select'); psel.id = 'at-projet-choix'; var plab = el('label', 'at-mode-lab', 'Projet'); plab.htmlFor = psel.id;
+    [dlab, dsel, dnew, plab, psel].forEach(function (x) { drow.appendChild(x); });
+    mrow.insertBefore(drow, ctx);
+    var NOUV = '__nouveau', dSig = '';
+    function opt(s, v, t) { var o = document.createElement('option'); o.value = v; o.textContent = t; s.appendChild(o); return o; }
+    function projetsDuDossier(d) { return lastJ ? lastJ.projets.filter(function (p) { return (p.dossier || '') === d; }) : []; }
+    function remplirProjets() {
+      var d = dsel.value === NOUV ? null : dsel.value; psel.textContent = '';
+      opt(psel, NOUV, '+ Nouveau projet');
+      (d === null ? [] : projetsDuDossier(d)).slice().reverse().forEach(function (p) { opt(psel, p.id, p.titre); });
+      psel.value = (cur.pid && !newMode && d !== null && projetsDuDossier(d).some(function (p) { return p.id === cur.pid; })) ? cur.pid : NOUV;
+    }
+    function remplirDossiers() {
+      var ds = []; if (lastJ) { lastJ.projets.forEach(function (p) { if (ds.indexOf(p.dossier || '') < 0) { ds.push(p.dossier || ''); } }); }
+      ds.sort(function (a, b) { return a.localeCompare(b, 'fr'); });
+      var ouvert = null; if (cur.pid && lastJ) { lastJ.projets.forEach(function (p) { if (p.id === cur.pid) { ouvert = p.dossier || ''; } }); }
+      var sig = JSON.stringify(ds) + '|' + ouvert + '|' + newMode + '|' + (lastJ ? lastJ.projets.length : 0);
+      if (sig === dSig) { return; } dSig = sig;
+      var avant = dsel.value; dsel.textContent = '';
+      var vide = opt(dsel, '', 'Choisir un dossier…'); vide.disabled = true;
+      ds.forEach(function (d) { opt(dsel, d, d || 'Sans dossier (anciens projets)'); });
+      opt(dsel, NOUV, '+ Nouveau dossier…');
+      dsel.value = ouvert !== null && !newMode ? ouvert : (avant && (avant === NOUV || ds.indexOf(avant) >= 0) ? avant : '');
+      if (!dsel.value && dsel.selectedIndex < 0) { dsel.value = ''; }
+      dnew.hidden = dsel.value !== NOUV; remplirProjets();
+    }
+    dsel.addEventListener('change', function () {
+      dnew.hidden = dsel.value !== NOUV; if (!dnew.hidden) { dnew.focus(); }
+      remplirProjets(); if (psel.value === NOUV && !newMode) { newMode = true; updCtx(); }
+    });
+    psel.addEventListener('change', function () {
+      if (psel.value === NOUV) { newMode = true; updCtx(); if (lastJ) { renderCards(lastJ); } } else { openProject(psel.value); }
+    });
+    function dossierChoisi() { return dsel.value === NOUV ? dnew.value.split('/').map(function (s) { return s.trim(); }).filter(Boolean).join('/') : dsel.value; }
     function busyBar(txt) {
       var w = el('div', 'at-occupe');
       var l = el('div', 'at-occupe-l');
@@ -99,9 +146,12 @@
     var lastTurnsResponse = Date.now();
     function post() {
       var v = ta.value.trim(); if (!v) return; var tgt = (cur.pid && !newMode) ? cur.pid : null;
+      var dossier = tgt ? '' : dossierChoisi();
+      if (!tgt && (dsel.value === '' || (dsel.value === NOUV && !dossier))) { msgs.appendChild(el('div', 'at-msg at-sys', 'Choisis d’abord le dossier du projet, ou crée un nouveau dossier.')); dsel.focus(); return; }
+      if (!tgt && dossier && !/^[\p{L}\p{N}_ .'&-]{1,60}(?:\/[\p{L}\p{N}_ .'&-]{1,60})?$/u.test(dossier)) { msgs.appendChild(el('div', 'at-msg at-sys', 'Nom de dossier invalide : lettres, chiffres, espaces, tirets ; au plus un sous-dossier (Client/Sous-dossier).')); return; }
       send.disabled = true;
       msgs.appendChild(el('div', 'at-msg at-me', v));
-      fetch(tgt ? '/api/turns/' + tgt + '/note' : '/api/turns/plan', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(tgt ? { text: v } : { text: v, mode: msel.value }) }).then(function (r) {
+      fetch(tgt ? '/api/turns/' + tgt + '/note' : '/api/turns/plan', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(tgt ? { text: v } : { text: v, mode: msel.value, espace: ESPACE, dossier: dossier }) }).then(function (r) {
         msgs.appendChild(el('div', 'at-msg at-sys', r.status === 202 && tgt ? "✓ Remarque ajoutée au plan du projet ouvert. Rien de payant ne tourne. Pour une autre demande, clique Nouveau projet." : r.status === 202 ? 'Projet créé : le plan est prêt. Clique sur « Lancer la revue » juste en dessous.' : r.status === 409 ? 'Une demande est déjà en cours, réessaie dans un instant.' : 'La demande n’a pas pu être enregistrée.'));
         if (r.status === 202) { ta.value = ''; setTimeout(loadTurns, 2500); }
         send.disabled = false; msgs.scrollTop = msgs.scrollHeight;
@@ -763,10 +813,11 @@
     function loadTurns() {
       fetch('/api/turns', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
         if (!j || !Array.isArray(j.projets)) { return; }
+        j = Object.assign({}, j, { projets: j.projets.filter(dansEspace) });
         lastTurnsResponse = Date.now();
         updateTurnsConnection(lastTurnsResponse);
         if (!j.projets.length) { if (!lb.__sig) { lb.__sig = 'vide'; lb.appendChild(el('div', 'at-empty at-vide', 'Aucun projet pour le moment.')); friseNom.textContent = 'Aucun projet ouvert'; if (hero) { heroProjet.textContent = 'Aucun projet ouvert'; heroEtape.textContent = 'Prêt'; heroCompte.textContent = 'Écris une demande pour commencer'; heroTon.textContent = ''; } } return; }
-        lastJ = j; renderSide(j); renderCards(j); tick();
+        lastJ = j; renderSide(j); renderCards(j); remplirDossiers(); tick();
         if (aOuvrir) { var o = aOuvrir; aOuvrir = null; if (j.projets.some(function (p) { return p.id === o; })) { openProject(o); } }
       }).catch(function () { });
     }

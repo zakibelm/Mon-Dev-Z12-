@@ -29,7 +29,7 @@
 <script src="bilan.js?v=1"></script>
 <script src="publication.js?v=1"></script>
 <script src="n8n.js?v=1"></script>
-<script src="atelier.js?v=44"></script>
+<script src="atelier.js?v=45"></script>
 <script>
 (function(){
   var KEY='mondev.roles.mode', app=document.getElementById('app'), nav=document.getElementById('nav');
@@ -196,17 +196,36 @@ function rolesPanel(c){
   }
   // Projets : la même liste que l'Atelier (GET /api/turns), du plus récent au plus ancien.
   function projets(c){
+    // Deux espaces séparés (Supervisé / Autonome), projets rangés par dossier. Un projet ne passe dans l'autre espace qu'à la demande.
+    var esp='supervise';try{esp=localStorage.getItem('mondev.espace')==='autonome'?'autonome':'supervise';}catch(e){}
+    var NOM={supervise:'Supervisé',autonome:'Autonome'},AUTRE={supervise:'autonome',autonome:'supervise'};
+    var bar=el('div','espaces');bar.setAttribute('role','group');bar.setAttribute('aria-label','Espace de travail');c.appendChild(bar);
+    ['supervise','autonome'].forEach(function(k){var b=el('button',k===esp?'btn':'at-btn2',NOM[k]);b.type='button';b.setAttribute('aria-pressed',k===esp?'true':'false');
+      b.addEventListener('click',function(){try{localStorage.setItem('mondev.espace',k);}catch(e){}esp=k;c.textContent='';projets(c);});bar.appendChild(b);});
     var zone=el('div');c.appendChild(zone);para(zone,'Chargement des projets…');
     fetch('/api/turns',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){
       zone.textContent='';
       if(!j||!Array.isArray(j.projets)){para(zone,'La liste des projets n\'a pas pu être lue. Recharge la page.');return;}
-      if(!j.projets.length){para(zone,'Aucun projet pour le moment. Écris une demande dans l\'Atelier pour en créer un.');return;}
-      para(zone,j.projets.length+(j.projets.length>1?' projets':' projet')+' · ouvre-en un pour le voir dans l\'Atelier.');
-      j.projets.slice().reverse().forEach(function(pr){
-        var libelle=window.mondevLibelle?window.mondevLibelle(pr):pr.etat;
-        var a=item('#/atelier',pr.titre,libelle);a.setAttribute('data-projet',pr.id);
-        a.addEventListener('click',function(){try{sessionStorage.setItem('mondev.ouvrir',pr.id);}catch(e){}});
-        zone.appendChild(a);
+      var l=j.projets.filter(function(p){return (p.espace==='autonome'?'autonome':'supervise')===esp;});
+      if(!l.length){para(zone,'Aucun projet dans l\'espace '+NOM[esp]+'. Écris une demande dans l\'Atelier pour en créer un.');return;}
+      para(zone,l.length+(l.length>1?' projets':' projet')+' dans l\'espace '+NOM[esp]+' · ouvre-en un pour le voir dans l\'Atelier.');
+      var groupes={};l.forEach(function(p){var d=p.dossier||'';(groupes[d]=groupes[d]||[]).push(p);});
+      Object.keys(groupes).sort(function(x,y){return x.localeCompare(y,'fr');}).forEach(function(d){
+        zone.appendChild(el('h3','dossier',d?'📁 '+d:'📁 Sans dossier (anciens projets)'));
+        groupes[d].slice().reverse().forEach(function(pr){
+          var libelle=window.mondevLibelle?window.mondevLibelle(pr):pr.etat;
+          var a=item('#/atelier',pr.titre,libelle);a.setAttribute('data-projet',pr.id);
+          a.addEventListener('click',function(){try{sessionStorage.setItem('mondev.ouvrir',pr.id);}catch(e){}});
+          zone.appendChild(a);
+          var mv=el('button','at-btn2 at-petit',esp==='autonome'?'Revoir dans Supervisé':'Passer dans Autonome');mv.type='button';
+          var st=el('span','note');st.setAttribute('role','status');
+          mv.addEventListener('click',function(){mv.disabled=true;st.textContent='Déplacement…';
+            fetch('/api/turns/'+pr.id+'/espace',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({espace:AUTRE[esp]})}).then(function(r){
+              if(r.status===202){st.textContent='Fait : le projet passe dans '+NOM[AUTRE[esp]]+'.';setTimeout(function(){c.textContent='';projets(c);},2500);return;}
+              mv.disabled=false;st.textContent=r.status===409?'Un tour est en cours sur ce projet, réessaie quand il est fini.':'Le déplacement a échoué.';
+            }).catch(function(){mv.disabled=false;st.textContent='Le serveur ne répond pas.';});});
+          var ligne=el('div','projet-actions');ligne.appendChild(mv);ligne.appendChild(st);zone.appendChild(ligne);
+        });
       });
     }).catch(function(){zone.textContent='';para(zone,'Le serveur ne répond pas. Réessaie dans un instant.');});
   }

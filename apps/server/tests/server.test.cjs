@@ -227,7 +227,7 @@ test('tours: plan accepte sur le socket, refuse sur TCP, texte invalide 422, occ
   assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'a'.repeat(4001) }))).status, 422);
   assert.strictEqual(_fs.existsSync(TREQ), false);
   assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'Une page vitrine' }))).status, 202);
-  assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'plan', text: 'Une page vitrine', mode: 'auto' });
+  assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'plan', text: 'Une page vitrine', mode: 'auto', espace: 'supervise' });
   assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'autre' }))).status, 409);
 });
 test('tours: plan garde un mode connu, remplace un mode inconnu par auto', async () => {
@@ -374,4 +374,26 @@ test('fichiers sensibles: décision refusée pendant un travail en cours', async
       activite: { etape: 'relecture' }, sensibles: { fichiers: [{ chemin: '.env', type: 'secret', etat: 'A' }], decision: null } }] }));
   assert.strictEqual((await postU('/api/turns/' + PIDF + '/sensibles/accepter')).status, 409);
   assert.strictEqual(_fs.existsSync(TREQ), false);
+});
+
+test('tours: plan transmet espace et dossier, refuse un dossier invalide', async () => {
+  _fs.rmSync(TREQ, { force: true });
+  assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'Site', espace: 'autonome', dossier: ' H-Barber / Site vitrine ' }))).status, 202);
+  assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'plan', text: 'Site', mode: 'auto', espace: 'autonome', dossier: 'H-Barber/Site vitrine' });
+  _fs.rmSync(TREQ, { force: true });
+  for (const dossier of ['../x', 'a/b/c', '<script>', 'a'.repeat(61)]) {
+    assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'Site', dossier }))).status, 422, dossier);
+  }
+  assert.strictEqual((await postU('/api/turns/plan', JSON.stringify({ text: 'Site', espace: 'partage' }))).status, 202);
+  assert.strictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')).espace, 'supervise');
+  _fs.rmSync(TREQ, { force: true });
+});
+test('tours: passage dans l\'autre espace seulement sur le socket, espace inconnu 422', async () => {
+  _fs.rmSync(TREQ, { force: true });
+  const id = 'p-20261221-120000-ab12';
+  assert.strictEqual((await postT('/api/turns/' + id + '/espace', JSON.stringify({ espace: 'supervise' }))).status, 405);
+  assert.strictEqual((await postU('/api/turns/' + id + '/espace', JSON.stringify({ espace: 'partage' }))).status, 422);
+  assert.strictEqual((await postU('/api/turns/' + id + '/espace', JSON.stringify({ espace: 'supervise' }))).status, 202);
+  assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'espace', id, espace: 'supervise' });
+  _fs.rmSync(TREQ, { force: true });
 });

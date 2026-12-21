@@ -576,6 +576,8 @@ function writeTurnReq(obj) {
 }
 let Publication;
 try { Publication = require('./publication.cjs'); } catch (e) { Publication = null; }
+// Dossier d'un projet : « Client » ou « Client/Sous-dossier » (même règle que ops/mondev-turn).
+const DOSSIER_RE = /^[\p{L}\p{N}_ .'&-]{1,60}(?:\/[\p{L}\p{N}_ .'&-]{1,60})?$/u;
 let N8n;
 try { N8n = require('./n8n.cjs'); } catch (e) { N8n = null; }
 function handler(allowWrite) {
@@ -679,7 +681,28 @@ function handler(allowWrite) {
         let j;
         try { j = JSON.parse(body); } catch (e) { return send(res, 400, { error: 'bad_json' }); }
         if (!j || typeof j.text !== 'string' || !j.text.trim() || j.text.length > 4000) return send(res, 422, { error: 'bad_text' });
-        if (!writeTurnReq({ action: 'plan', text: j.text, mode: ['auto', 'code', 'front', 'fullstack'].indexOf(j.mode) >= 0 ? j.mode : 'auto' })) return send(res, 409, { error: 'busy' });
+        const espace = j.espace === 'autonome' ? 'autonome' : 'supervise';
+        const dossier = typeof j.dossier === 'string' ? j.dossier.split('/').map((s) => s.trim()).join('/') : '';
+        if (dossier && (!DOSSIER_RE.test(dossier) || dossier.split('/').some((s) => !s || /^\.+$/.test(s)))) return send(res, 422, { error: 'bad_dossier' });
+        const reqPlan = { action: 'plan', text: j.text, mode: ['auto', 'code', 'front', 'fullstack'].indexOf(j.mode) >= 0 ? j.mode : 'auto', espace };
+        if (dossier) reqPlan.dossier = dossier;
+        if (!writeTurnReq(reqPlan)) return send(res, 409, { error: 'busy' });
+        send(res, 202, { ok: true });
+      });
+      return;
+    }
+    // Passage d'un projet dans l'autre espace (Supervisé / Autonome), seulement à la demande.
+    const tes = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/espace$/.exec(req.url);
+    if (tes) {
+      if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
+      let eb = '';
+      req.on('data', (d) => { eb += d; if (eb.length > 256) req.destroy(); });
+      req.on('end', () => {
+        let ej;
+        try { ej = JSON.parse(eb); } catch (e) { return send(res, 400, { error: 'bad_json' }); }
+        if (!ej || ['supervise', 'autonome'].indexOf(ej.espace) < 0) return send(res, 422, { error: 'bad_espace' });
+        if (projetEnCours(tes[1])) return send(res, 409, { error: 'en_cours' });
+        if (!writeTurnReq({ action: 'espace', id: tes[1], espace: ej.espace })) return send(res, 409, { error: 'busy' });
         send(res, 202, { ok: true });
       });
       return;
