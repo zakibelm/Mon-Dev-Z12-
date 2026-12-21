@@ -544,6 +544,13 @@
         sec.appendChild(el('div', 'at-fort', MST[m.statut] || m.statut));
         (m.journal || []).slice(-8).forEach(function (l) { sec.appendChild(el('div', 'at-empty', l.texte)); });
         if (m.statut === 'en_cours') { sec.appendChild(el('div', 'at-empty', 'Étapes : ' + (m.etapes || 0) + ' / ' + (m.budget || '?') + '. Le moteur avance seul ; il s’arrête pour les choix de design.')); }
+        if (m.statut === 'terminee' && pr.modeEff === 'fullstack') {
+          var lp = el('div', 'at-empty', 'Prototype temporaire sur Z12 Labs : '); sec.appendChild(lp);
+          fetch('/api/projects/' + pr.id + '/prototype', { credentials: 'same-origin', cache: 'no-store' }).then(function (rr) { return rr.ok ? rr.json() : null; }).then(function (jj) {
+            if (jj && jj.url) { var a = el('a', '', 'ouvrir le prototype'); a.href = jj.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; lp.appendChild(a); } else { lp.appendChild(document.createTextNode('pas encore disponible (voir l’aperçu à droite).')); }
+          }).catch(function () { });
+          sec.appendChild(el('div', 'at-empty', 'Juge-le là. GitHub et Vercel seulement après ta validation, à ta demande.'));
+        }
         if (m.rapport && m.statut !== 'en_cours') {
           var r = m.rapport; var rp = el('div', 'at-rapport'); rp.appendChild(el('div', 'at-fort', 'Rapport de mission'));
           rp.appendChild(liste('Vérifié', r.verifie)); rp.appendChild(liste('Non vérifié', r.non_verifie));

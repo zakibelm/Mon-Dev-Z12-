@@ -17,7 +17,7 @@ Réglages par défaut du mode « par phase » :
 - **Code** : pas de pause. L'auditeur valide sur le diff et les tests, jamais sur le rapport de l'exécuteur.
 - **Fin** : le propriétaire juge le résultat fini sur le rapport (section 5).
 
-La mission s'arrête au déploiement du prototype sur Vercel. Le branchement d'un domaine client (ajout dans Vercel, préparation des enregistrements DNS) se fait seulement à la demande du propriétaire, jamais automatiquement.
+La mission s'arrête au prototype : l'aperçu dans le bac à sable et le prototype vivant temporaire sur `prototype.z12labs.cloud` (projets Full stack). Le propriétaire le juge là. Après sa validation seulement, et à sa demande : envoi sur GitHub et déploiement sur Vercel (Paramètres > Connexions), puis, à sa demande, branchement d'un domaine client (ajout dans Vercel, enregistrements DNS préparés en brouillon). Rien de tout cela n'est automatique.
 
 ## 2. Pauses toujours actives (tous modes)
 
