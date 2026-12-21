@@ -26,6 +26,7 @@ Les règles communes avec Assistant-frontend sont dans `.claude/rules/communes.m
 - **Audit contradictoire** : les propositions importantes et les livrables significatifs passent par l'auditeur, qui juge sur le diff et les fichiers, jamais sur le rapport de l'exécuteur.
 - **EVV** (exécuter, vérifier, valider), proportionné au risque. Gravités : critique (bloque), significative (corriger ou compromis documenté), mineure, préférence (décision de l'utilisateur).
 - **Abonnements seulement** : mécanismes officiels des abonnements personnels, aucune clé d'API IA supplémentaire. Les appels au modèle ne partent qu'avec le feu vert explicite (`/etc/mondev/turns-enabled`), retiré après chaque passage.
+- **Modes d'autonomie** (manuel, par phase, automatique), résumé visuel du plan, règle n8n et auto-correction à trois hypothèses : `docs/MODES_AUTONOMIE.md`. Les commandes destructrices sont bloquées par le hook `.claude/hooks/garde-destructif.py` dans tous les modes.
 - **Traçabilité** : historique, décisions (`docs/DECISIONS.md`), preuves et checkpoints conservés ; rapport après chaque lot dans `docs/reports/`, `docs/PROJECT_HANDOFF.md` mis à jour.
 
 ## Contrôles

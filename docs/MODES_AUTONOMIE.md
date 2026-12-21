@@ -1,0 +1,65 @@
+# Modes d'autonomie, plan visuel, règle n8n et auto-correction
+
+Décision D11 (21 décembre 2026). Complète le SOP sans le modifier.
+
+## 1. Trois modes, choisis au début de chaque mission
+
+| Mode | Comportement | Pauses du propriétaire |
+|---|---|---|
+| **Manuel** | Comportement actuel : feu vert à chaque étape | Toutes |
+| **Par phase** (défaut) | Avance seul à l'intérieur d'une phase | Celles cochées (par défaut : choix du design, puis le jugement final) |
+| **Automatique** | Va jusqu'au but sans s'arrêter | Seulement les pauses toujours actives (section 2) |
+
+Réglages par défaut du mode « par phase » :
+
+- **Plan** : revu par l'auditeur ; pas de validation du propriétaire, sauf si la demande est floue (le résumé visuel suffit, section 3).
+- **Design** : pause. Les variantes passent par Assistant Frontend, le propriétaire choisit. Jamais tranché par un modèle seul.
+- **Code** : pas de pause. L'auditeur valide sur le diff et les tests, jamais sur le rapport de l'exécuteur.
+- **Fin** : le propriétaire juge le résultat fini sur le rapport (section 5).
+
+La mission s'arrête au déploiement du prototype sur Vercel. Le branchement d'un domaine client (ajout dans Vercel, préparation des enregistrements DNS) se fait seulement à la demande du propriétaire, jamais automatiquement.
+
+## 2. Pauses toujours actives (tous modes)
+
+- Commandes destructrices : bloquées techniquement par `.claude/hooks/garde-destructif.py` (DROP, TRUNCATE, DELETE sans WHERE, rm -rf hors projet, push forcé, chmod 777, `ops/deploy.sh`, `vercel --prod`).
+- Déploiement en production, modification du VPS, activation d'un workflow n8n en production.
+- Tout message envoyé au nom du propriétaire (courriel, DNS au client…) : brouillon, envoi après sa validation.
+- Fichiers sensibles : règle de `FICHIERS_SENSIBLES_ET_RELECTURE.md` inchangée.
+
+Le feu vert des appels au modèle (`/etc/mondev/turns-enabled`) reste en place. Cible pour les modes « par phase » et « automatique » : un seul feu vert donné au lancement de la mission, valable jusqu'à sa fin, au lieu d'un par passage. **À implémenter et tester** avant d'activer ces modes (lot à planifier ; la commande `/goal` de Claude Code n'est pas vérifiée et n'est pas une dépendance).
+
+## 3. Résumé visuel en tête du plan
+
+Au-dessus du plan technique, une page pour un non-spécialiste :
+
+1. **Schéma du chemin**, dans l'ordre : utilisateur → page → serveur → données ou IA → retour à l'écran. Une boîte par étape, un mot simple, des flèches. La partie modifiée par ce plan est en couleur.
+2. **Trois ou quatre phrases sans jargon** : ce que l'utilisateur va obtenir, ce qui change, ce qui pourrait coincer.
+3. **Choix d'automatisation** : n8n ou code, avec la raison en une ligne (section 4).
+
+Le plan technique complet reste en dessous, pour l'auditeur.
+
+## 4. Règle n8n : la colle, pas le cerveau
+
+Mon-Dev-Z12 décide seul, selon cette règle, et note son choix dans le résumé visuel.
+
+- **n8n** pour ce qui relie, déclenche ou planifie : webhook entrant, tâche récurrente, transfert de données entre services externes.
+- **Code** pour ce qui calcule, décide ou touche aux données importantes, avec ses tests.
+- Un workflow qui accumule conditions et calculs doit revenir dans le code.
+- Architecture : interface sur Vercel, back-end et n8n sur le VPS. Le back-end appelle n8n par webhook interne ; l'interface ne parle jamais à n8n directement.
+- Prototype client : pas de n8n tant que la démo n'en a pas besoin.
+
+## 5. Auto-correction à trois hypothèses
+
+Quand un test ou l'audit échoue, avant tout retour en arrière :
+
+1. Lire l'erreur en entier (trace, journaux, sortie).
+2. Formuler trois hypothèses de cause **distinctes** (probable, adjacente, structurelle).
+3. Appliquer un correctif minimal pour la première, relancer les tests ; sinon la deuxième, puis la troisième.
+4. Si les trois échouent : retour au dernier état vert, nouveau plan avec une approche différente, une seule tentative.
+5. Échec à nouveau : arrêt, rapport dans `docs/reports/`, `PROJECT_HANDOFF.md` mis à jour.
+
+Chaque hypothèse et son résultat sont notés dans le rapport du lot.
+
+## 6. Rapport de fin
+
+Le propriétaire juge sur un rapport séparé en deux colonnes : **vérifié** (avec la preuve : sortie de tests, URL du prototype, verdict de l'auditeur) et **non vérifié**. Un test non exécuté n'est jamais un test réussi.
