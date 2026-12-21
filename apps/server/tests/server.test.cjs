@@ -397,3 +397,16 @@ test('tours: passage dans l\'autre espace seulement sur le socket, espace inconn
   assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'espace', id, espace: 'supervise' });
   _fs.rmSync(TREQ, { force: true });
 });
+test('mission autonome : lancement et arrêt seulement sur le socket', async () => {
+  _fs.rmSync(TREQ, { force: true });
+  const id = 'p-20261221-130000-cd34';
+  const stop = require('node:path').join(require('node:path').dirname(TREQ), 'mission-stop');
+  _fs.rmSync(stop, { force: true });
+  assert.strictEqual((await postT('/api/turns/' + id + '/mission', '{}')).status, 405);
+  assert.strictEqual((await postU('/api/turns/' + id + '/mission', '{}')).status, 202);
+  assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'mission', id });
+  assert.strictEqual((await postU('/api/turns/' + id + '/mission', '{}')).status, 409);
+  assert.strictEqual((await postU('/api/turns/' + id + '/mission-stop', '{}')).status, 202);
+  assert.strictEqual(_fs.readFileSync(stop, 'utf8').trim(), id);
+  _fs.rmSync(TREQ, { force: true }); _fs.rmSync(stop, { force: true });
+});

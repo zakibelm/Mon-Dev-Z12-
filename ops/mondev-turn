@@ -271,11 +271,223 @@ def classify(text):
         return 'front'
     return 'code'
 
+# ---------------------------------------------------------------- missions autonomes (protocole v2.2)
+# Espace Autonome : le clic « Lancer la mission » vaut feu vert pour toute la mission. Le moteur enchaîne
+# seul les étapes (revue, correction du plan, contrat, interface, construction), s'arrête pour les choix
+# de design, les questions, les fichiers sensibles, un crédit épuisé, un blocage ou le budget, et retire
+# le feu vert qu'il a posé à la fin. Le hook garde-destructif et l'arrêt avant la production restent actifs.
+STOP_MISSION = os.environ.get('MONDEV_MISSION_STOP', os.path.join(os.path.dirname(REQ), 'mission-stop'))
+MISSION_BUDGET = 14          # étapes au plus par mission
+MISSION_RELANCES = 1         # relances de construction après un échec
+MARQUE_FEU = 'mission '
+
+
+def mission_active(j):
+    for p in j['projets']:
+        m = p.get('mission') if isinstance(p, dict) else None
+        if isinstance(m, dict) and m.get('statut') == 'en_cours':
+            return p
+    return None
+
+
+def journal(m, texte):
+    m.setdefault('journal', []).append({'le': iso(), 'texte': texte})
+    m['journal'] = m['journal'][-40:]
+
+
+def poser_feu(pid):
+    if os.path.exists(FLAG):
+        return False
+    with open(FLAG, 'w') as f:
+        f.write(MARQUE_FEU + pid + '\n')
+    return True
+
+
+def retirer_feu(pid, m):
+    if not m.get('feu_pose'):
+        return
+    contenu = (readsafe(FLAG, 256) or b'').decode('utf-8', 'replace')
+    if contenu.strip() == (MARQUE_FEU + pid):
+        try:
+            os.unlink(FLAG)
+        except OSError:
+            pass
+    m['feu_pose'] = False
+
+
+def rapport_mission(p):
+    """Rapport de fin : vérifié (avec preuve), non vérifié, points faibles, à revoir."""
+    verifie, non_verifie, faibles = [], [], []
+    for b in p.get('bilan') or []:
+        if not isinstance(b, dict):
+            continue
+        nom = str(b.get('controle') or b.get('nom') or 'contrôle')
+        st = b.get('statut')
+        if st == 'pass':
+            verifie.append(nom)
+        elif st in ('fail', 'error'):
+            faibles.append(nom + ' : en échec')
+        else:
+            non_verifie.append(nom + (' (' + str(st) + ')' if st else ''))
+    for r in p.get('remarques') or []:
+        if isinstance(r, dict):
+            faibles.append('[' + str(r.get('gravite', '?')) + '] ' + str(r.get('texte') or r.get('titre') or r.get('id') or '')[:200])
+    a_revoir = []
+    if isinstance(p.get('sensibles'), dict) and p['sensibles'].get('decision') == 'acceptee':
+        a_revoir.append('Fichiers sensibles modifiés (acceptés) : à relire.')
+    if p.get('etat') != 'construit':
+        a_revoir.append('La solution n\'est pas construite jusqu\'au bout : voir la raison d\'arrêt.')
+    if not verifie:
+        non_verifie.append('Aucune preuve automatique réussie enregistrée.')
+    return {'verifie': verifie, 'non_verifie': non_verifie, 'points_faibles': faibles[:20], 'a_revoir': a_revoir}
+
+
+def terminer_mission(j, p, statut, raison):
+    m = p['mission']
+    m.update(statut=statut, raison=raison, fin=iso())
+    retirer_feu(p['id'], m)
+    m['rapport'] = rapport_mission(p)
+    journal(m, raison)
+    p['message'] = 'Mission ' + {'terminee': 'terminée', 'arretee': 'arrêtée', 'en_pause': 'en pause', 'bloquee': 'bloquée'}.get(statut, statut) + ' : ' + raison
+
+
+def prochaine_etape(p):
+    """Même logique que les boutons de l'Atelier. Renvoie (action, None), (None, (statut, raison)) ou (None, None)."""
+    et, ph, v = p.get('etat'), p.get('phase'), str(p.get('verdict') or '').upper()
+    mode = p.get('mode_eff')
+    m = p['mission']
+    if p.get('activite') is not None or str(et).endswith('_en_cours'):
+        return None, None
+    if isinstance(p.get('sensibles'), dict) and p['sensibles'].get('decision') is None:
+        return None, ('en_pause', 'des fichiers sensibles ont changé : décide dans la carte du projet, puis relance la mission.')
+    if et == 'construit' and ph == 'complet':
+        return None, ('terminee', 'la solution est construite et ses preuves ont tourné. Lis le rapport.')
+    if et == 'pause':
+        return None, ('en_pause', 'le crédit d\'un abonnement est épuisé. Relance la mission quand il revient.')
+    if ph == 'front1':
+        return None, ('en_pause', 'choix de design : choisis une direction, puis relance la mission.')
+    if ph == 'front2' and et == 'construit' and not p.get('variante'):
+        return None, ('en_pause', 'choix de design : garde A ou B, puis relance la mission.')
+    if ph == 'front1_choisi':
+        return 'front2', None
+    if et in ('plan_pret', 'revue_desactivee', 'revue_echec'):
+        return 'review', None
+    if et == 'revue_terminee' and v == 'BLOCKED':
+        return None, ('bloquee', 'la revue bloque le plan (verdict BLOCKED). Revois la demande.')
+    if mode == 'fullstack' and not p.get('contrat') and et in ('revue_terminee', 'construction_echec'):
+        return 'contrat', None
+    if et == 'revue_terminee' and mode != 'code' and v.startswith(('APPROVE', 'REVISE')) and not p.get('variante') and ph not in ('front2', 'complet'):
+        return 'front', None
+    if et == 'revue_terminee' and (p.get('variante') or (v.startswith('APPROVE') and p.get('approval'))):
+        return 'build', None
+    if et == 'revue_terminee' and v.startswith('REVISE') and p.get('remarques'):
+        if (p.get('tours_correction') or 0) < 2:
+            return 'resolve', None
+        if mode == 'code' and all(str(r.get('gravite', '')).strip().lower() in ('low', 'medium') for r in p['remarques'] if isinstance(r, dict)):
+            journal(m, 'Corrections épuisées, réserves mineures : construction en acceptant les réserves.')
+            return 'accept_build', None
+        return None, ('bloquee', 'deux corrections du plan n\'ont pas suffi : relis les remarques de la revue.')
+    if et == 'construction_echec':
+        if m.get('relances', 0) < MISSION_RELANCES and (p.get('variante') or mode == 'code'):
+            m['relances'] = m.get('relances', 0) + 1
+            return 'build', None
+        return None, ('bloquee', 'la construction a échoué après relance : lis le diagnostic dans la carte.')
+    if et == 'correction_echec':
+        return None, ('bloquee', 'la correction du plan a échoué : lis le message de la carte.')
+    return None, ('bloquee', 'état non prévu par le moteur (' + str(et) + ' / ' + str(ph) + ').')
+
+
+def do_mission(j, pid):
+    p = find(j, pid)
+    if not p:
+        return
+    if p.get('espace') != 'autonome':
+        p['message'] = 'Les missions autonomes se lancent depuis l\'espace Autonome.'
+        return
+    autre = mission_active(j)
+    if autre and autre is not p:
+        p['message'] = 'Une autre mission est en cours (' + str(autre.get('titre')) + ') : attends sa fin ou arrête-la.'
+        return
+    if autre is p:
+        return
+    try:
+        os.unlink(STOP_MISSION)
+    except OSError:
+        pass
+    m = {'statut': 'en_cours', 'debut': iso(), 'etapes': 0, 'relances': 0, 'budget': MISSION_BUDGET,
+         'journal': (p.get('mission') or {}).get('journal', [])[-10:] if isinstance(p.get('mission'), dict) else []}
+    m['feu_pose'] = poser_feu(pid)
+    p['mission'] = m
+    journal(m, 'Mission lancée : feu vert pour toute la mission' + ('.' if m['feu_pose'] else ' (feu vert déjà ouvert).'))
+
+
+def do_mission_stop(j, pid):
+    p = find(j, pid)
+    if p and isinstance(p.get('mission'), dict) and p['mission'].get('statut') == 'en_cours':
+        terminer_mission(j, p, 'arretee', 'arrêtée à ta demande.')
+
+
+def ecrire_requete(obj):
+    t = REQ + '.mission.tmp'
+    with open(t, 'w') as f:
+        json.dump(obj, f)
+    os.chmod(t, 0o640)
+    os.replace(t, REQ)
+
+
+def enchainer(j):
+    """Après chaque étape : planifie la suivante de la mission en cours, ou la termine."""
+    p = mission_active(j)
+    if not p:
+        return
+    m = p['mission']
+    if os.path.exists(STOP_MISSION):
+        try:
+            os.unlink(STOP_MISSION)
+        except OSError:
+            pass
+        terminer_mission(j, p, 'arretee', 'arrêtée à ta demande.')
+        return
+    if os.path.exists(REQ):
+        return  # une demande attend déjà : elle passe d'abord
+    if p.get('questions') and p.get('phase') != 'front1' and p.get('activite') is None:
+        # Protocole v2.2 : les précisions du plan (hors design) prennent leur valeur par défaut, notée dans le plan.
+        do_clarify(j, p['id'], [None] * len(p['questions']))
+        if p.get('questions'):
+            terminer_mission(j, p, 'en_pause', 'le plan pose des questions sans réponse par défaut : réponds-y, puis relance la mission.')
+            return
+        journal(m, 'Précisions du plan : choix par défaut appliqués (notés dans le plan).')
+    action, fin = prochaine_etape(p)
+    if fin:
+        terminer_mission(j, p, fin[0], fin[1])
+        return
+    if not action:
+        return
+    if m.get('etapes', 0) >= m.get('budget', MISSION_BUDGET):
+        terminer_mission(j, p, 'en_pause', 'budget de %d étapes atteint. Relance la mission pour continuer.' % m.get('budget', MISSION_BUDGET))
+        return
+    signature = [action, p.get('etat'), p.get('phase'), p.get('verdict'), p.get('tours_correction'), m.get('relances')]
+    if m.get('derniere') == signature:
+        terminer_mission(j, p, 'bloquee', 'la dernière étape n\'a rien changé (' + ETAPES_LIBELLE.get(action, action) + ') : lis le message de la carte.')
+        return
+    m['derniere'] = signature
+    m['etapes'] = m.get('etapes', 0) + 1
+    journal(m, 'Étape %d : %s.' % (m['etapes'], ETAPES_LIBELLE.get(action, action)))
+    ecrire_requete({'action': action, 'id': p['id']})
+
+
+ETAPES_LIBELLE = {'review': 'revue du plan par l\'auditeur', 'resolve': 'correction du plan', 'contrat': 'contrat front ↔ back',
+                  'front': 'conception de l\'interface (expert front-end)', 'front2': 'construction des 2 variantes',
+                  'build': 'construction de la solution', 'accept_build': 'construction en acceptant les réserves'}
+
+
 def do_espace(j, pid, espace):
     """Passe un projet dans l'autre espace, à la demande du propriétaire seulement (jamais partagé par défaut)."""
     p = find(j, pid)
     if not p or espace not in ESPACES or p.get('activite') is not None:
         return
+    if isinstance(p.get('mission'), dict) and p['mission'].get('statut') == 'en_cours':
+        terminer_mission(j, p, 'arretee', 'projet passé dans un autre espace.')
     p['espace'] = espace
     p['message'] = 'Projet passé dans l\'espace ' + ('Autonome' if espace == 'autonome' else 'Supervisé') + '.'
 
@@ -3360,6 +3572,16 @@ def main():
         return
     if isinstance(r.get('id'), str) and r['id'] in renewals_blocked:
         return
+    active = mission_active(j)
+    if active and os.path.exists(STOP_MISSION):
+        try:
+            os.unlink(STOP_MISSION)
+        except OSError:
+            pass
+        terminer_mission(j, active, 'arretee', 'arrêtée à ta demande.')
+        save(j)
+        if r.get('id') == active['id'] and r.get('action') in ETAPES_LIBELLE:
+            return
     if r.get('action') == 'plan' and set(r) <= {'action', 'text', 'mode', 'espace', 'dossier'} and isinstance(r.get('text'), str) and 1 <= len(r['text'].strip()) <= 4000:
         do_plan(j, r['text'], r.get('mode') if r.get('mode') in MODES else 'auto',
                 r.get('espace') if r.get('espace') in ESPACES else 'supervise',
@@ -3380,6 +3602,10 @@ def main():
         do_apply(j, r['id'])
     elif r.get('action') == 'clarify' and set(r) == {'action', 'id', 'answers'} and isinstance(r['id'], str) and IDRE.match(r['id']) and isinstance(r['answers'], list):
         do_clarify(j, r['id'], r['answers'])
+    elif r.get('action') == 'mission' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
+        do_mission(j, r['id'])
+    elif r.get('action') == 'mission_stop' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
+        do_mission_stop(j, r['id'])
     elif r.get('action') == 'espace' and set(r) == {'action', 'id', 'espace'} and isinstance(r['id'], str) and IDRE.match(r['id']) and r['espace'] in ESPACES:
         do_espace(j, r['id'], r['espace'])
     elif r.get('action') == 'mode' and set(r) == {'action', 'id', 'mode'} and isinstance(r['id'], str) and IDRE.match(r['id']) and r['mode'] in MODES:
@@ -3396,6 +3622,7 @@ def main():
         do_build(j, r['id'], 1)
     elif r.get('action') == 'front2' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
         do_build(j, r['id'], 2)
+    enchainer(j)
     save(j)
 
 

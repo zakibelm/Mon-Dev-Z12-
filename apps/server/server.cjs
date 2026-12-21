@@ -691,6 +691,20 @@ function handler(allowWrite) {
       });
       return;
     }
+    // Mission autonome : lancement (feu vert pour toute la mission) et arrêt (pris en compte à la fin de l'étape en cours).
+    const tmi = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/(mission|mission-stop)$/.exec(req.url);
+    if (tmi) {
+      if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
+      if (tmi[2] === 'mission-stop') {
+        const f = process.env.MONDEV_MISSION_STOP || path.join(path.dirname(process.env.MONDEV_TURN_REQ || '/var/lib/mondev/turn-request.json'), 'mission-stop');
+        fs.writeFileSync(f, tmi[1] + '\n', { mode: 0o640 });
+        writeTurnReq({ action: 'mission_stop', id: tmi[1] });
+        return send(res, 202, { ok: true });
+      }
+      if (projetEnCours(tmi[1])) return send(res, 409, { error: 'en_cours' });
+      if (!writeTurnReq({ action: 'mission', id: tmi[1] })) return send(res, 409, { error: 'busy' });
+      return send(res, 202, { ok: true });
+    }
     // Passage d'un projet dans l'autre espace (Supervisé / Autonome), seulement à la demande.
     const tes = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/espace$/.exec(req.url);
     if (tes) {

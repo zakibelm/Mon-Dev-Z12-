@@ -87,7 +87,7 @@
       if (cur.pid && !newMode) { ctx.appendChild(document.createTextNode('Tu écris dans le projet ouvert : ' + t)); nbt.textContent = 'Nouveau projet'; ctx.appendChild(nbt); }
       else if (cur.pid) { ctx.appendChild(document.createTextNode('Nouvelle demande : elle crée un projet. ')); nbt.textContent = 'Revenir au projet ouvert'; ctx.appendChild(nbt); }
       else { ctx.appendChild(document.createTextNode('Nouvelle demande : elle crée un projet.')); }
-      if (ESPACE === 'autonome') { ctx.appendChild(el('div', 'at-empty', 'Espace Autonome : le moteur autonome est en construction. Pour l’instant, un projet créé ici suit les mêmes étapes que dans Supervisé.')); }
+      if (ESPACE === 'autonome') { ctx.appendChild(el('div', 'at-empty', 'Espace Autonome : après la création du projet, clique « Lancer la mission autonome » dans sa carte.')); }
       if (typeof remplirDossiers === 'function' && dsel) { dSig = ''; remplirDossiers(); }
     }
     nbt.addEventListener('click', function () { newMode = !newMode; if (lastJ) { renderCards(lastJ); } else { updCtx(); } });
@@ -483,6 +483,7 @@
 
     var cards = {}; var t0 = {}; var lastJ = null;
     function act(box, label, path, pr, body, confirmation) {
+      if (box.missionActive) { return el('span'); } // mission autonome en cours : le moteur enchaîne, pas de bouton manuel
       var b = el('button', 'at-btn2' + (PRIMAIRES.indexOf(path) >= 0 ? ' at-primaire' : ''), label); b.type = 'button';
       b.disabled = box.running && ['resolve', 'build', 'accept-build', 'front2'].includes(path);
       b.addEventListener('click', function () {
@@ -532,6 +533,41 @@
         box.appendChild(el('div', 'at-empty', 'Relecture du diff par ' + qui + ' ' + (rl.statut === 'echec' ? 'échouée' : 'non lancée') + (rl.motif ? ' : ' + rl.motif : '') + '.'));
       }
       if (rl.relancable) { act(box, 'Relancer la relecture du diff', 'relecture', pr); }
+    }
+    // Mission autonome (protocole v2.2) : lancement, suivi dans la conversation, arrêt, rapport de fin.
+    var MST = { en_cours: 'Mission en cours', terminee: 'Mission terminée', arretee: 'Mission arrêtée', en_pause: 'Mission en pause', bloquee: 'Mission bloquée' };
+    function liste(titre, items) { var d = el('div', 'at-rapport-bloc'); d.appendChild(el('div', 'at-fort', titre)); var ul = el('ul'); (items && items.length ? items : ['—']).forEach(function (t) { ul.appendChild(el('li', '', t)); }); d.appendChild(ul); return d; }
+    function missionBlock(box, pr) {
+      if (pr.espace !== 'autonome') { return; }
+      var m = pr.mission || null, sec = el('div', 'at-mission'); box.appendChild(sec);
+      if (m) {
+        sec.appendChild(el('div', 'at-fort', MST[m.statut] || m.statut));
+        (m.journal || []).slice(-8).forEach(function (l) { sec.appendChild(el('div', 'at-empty', l.texte)); });
+        if (m.statut === 'en_cours') { sec.appendChild(el('div', 'at-empty', 'Étapes : ' + (m.etapes || 0) + ' / ' + (m.budget || '?') + '. Le moteur avance seul ; il s’arrête pour les choix de design.')); }
+        if (m.rapport && m.statut !== 'en_cours') {
+          var r = m.rapport; var rp = el('div', 'at-rapport'); rp.appendChild(el('div', 'at-fort', 'Rapport de mission'));
+          rp.appendChild(liste('Vérifié', r.verifie)); rp.appendChild(liste('Non vérifié', r.non_verifie));
+          rp.appendChild(liste('Points faibles', r.points_faibles)); rp.appendChild(liste('À revoir', r.a_revoir)); sec.appendChild(rp);
+        }
+      }
+      var zone = el('div', 'at-actions'); sec.appendChild(zone);
+      function bouton(txt, chemin, conf) {
+        var b = el('button', 'at-btn2 at-primaire', txt); b.type = 'button';
+        b.addEventListener('click', function () {
+          if (conf && !confirm(conf)) { return; } b.disabled = true;
+          fetch('/api/turns/' + pr.id + '/' + chemin, { method: 'POST', credentials: 'same-origin' }).then(function (rr) {
+            if (rr.status !== 202) { b.disabled = false; sec.appendChild(el('div', 'at-empty', rr.status === 409 ? 'Un tour est en cours, réessaie quand il est fini.' : 'Échec (' + rr.status + ').')); }
+            else if (chemin === 'mission-stop') { sec.appendChild(el('div', 'at-empty', 'Arrêt demandé : il prend effet à la fin de l’étape en cours.')); }
+            setTimeout(loadTurns, 1500);
+          });
+        });
+        zone.appendChild(b);
+      }
+      if (m && m.statut === 'en_cours') { box.missionActive = true; bouton('Arrêter la mission', 'mission-stop'); }
+      else if (!(pr.etat === 'construit' && pr.phase === 'complet')) {
+        bouton(m ? 'Relancer la mission' : 'Lancer la mission autonome', 'mission',
+          'Ce clic vaut feu vert pour toute la mission : les étapes s’enchaînent seules et utilisent ton abonnement. Elle s’arrête pour les choix de design, quand le budget d’étapes est atteint, ou quand tu l’arrêtes. Continuer ?');
+      }
     }
     function actions(box) { if (!box.zoneActions) { box.zoneActions = el('div', 'at-actions'); box.appendChild(box.zoneActions); } return box.zoneActions; }
     function dirBlock(box, pr) {
@@ -632,6 +668,7 @@
       } else if (running) {
         var ch = el('div', 'at-empty at-fort', ''); ch.setAttribute('data-chrono', '1'); box.appendChild(busyBar('Le modèle travaille…')); box.appendChild(ch);
       }
+      missionBlock(box, pr);
       if (/desactiv/.test(pr.message || '')) { box.appendChild(el('div', 'at-empty', 'Les appels au modèle sont fermés. Dis « Go » à Claude : il ouvre la fenêtre payante, puis tu cliques à nouveau.')); }
       if (pr.etat === 'plan_pret' || pr.etat === 'revue_desactivee' || pr.etat === 'pause' || pr.etat === 'revue_echec' || (pr.etat === 'revue_terminee' && pr.verdict === 'BLOCKED')) { act(box, 'Lancer la revue', 'review', pr); }
       if (pr.modeEff === 'fullstack' && !pr.contrat && (pr.etat === 'revue_terminee' || pr.etat === 'construction_echec')) { act(box, 'Définir le contrat front ↔ back', 'contrat', pr); }
@@ -784,7 +821,7 @@
         if (pr.etat === 'revue_terminee' && pr.verdict && !shown[vk]) { shown[vk] = 1; showVerdict(pr); }
         var existing = cards[pr.id];
         if (!(idx === 0 || running || pr.id === cur.pid || (existing && (existing.running || existing.modeWasEditable || existing.zipWasAdvertised)))) { return; }
-        var sg = [modeEditable(pr), pr.zip_disponible === true, pr.etat, pr.phase, pr.message, JSON.stringify(pr.activite), JSON.stringify(pr.bilan), JSON.stringify(pr.diagnostic_echec), JSON.stringify(pr.sensibles), JSON.stringify(pr.relecture), pr.rapport_preuves, pr.dernier_refus && pr.dernier_refus.date, pr.dernier_refus && pr.dernier_refus.motif, pr.contrat, pr.verdict, pr.mode, pr.modeEff, pr.variante, pr.direction].join('|');
+        var sg = [modeEditable(pr), pr.zip_disponible === true, pr.etat, pr.phase, pr.message, JSON.stringify(pr.activite), JSON.stringify(pr.bilan), JSON.stringify(pr.diagnostic_echec), JSON.stringify(pr.sensibles), JSON.stringify(pr.relecture), pr.rapport_preuves, pr.dernier_refus && pr.dernier_refus.date, pr.dernier_refus && pr.dernier_refus.motif, pr.contrat, pr.verdict, pr.mode, pr.modeEff, pr.variante, pr.direction, JSON.stringify(pr.mission)].join('|');
         if (cards[pr.id] && cards[pr.id].sig === sg) { return; }
         var nb = renderCard(pr); nb.sig = sg;
         var avant = cards[pr.id];
