@@ -503,6 +503,17 @@ async function sendProjectZip(res, pid, checkOnly) {
   }
 }
 
+// Mission autonome : seulement ce que la carte affiche (statut, compteur, journal, rapport), bornes comprises.
+function cleanMission(m) {
+  if (!m || typeof m !== 'object') return null;
+  const t = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+  const liste = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string').slice(0, 20).map((x) => x.slice(0, 300)) : []);
+  const r = m.rapport && typeof m.rapport === 'object' ? m.rapport : null;
+  return { statut: t(m.statut, 20), etapes: Number.isInteger(m.etapes) ? m.etapes : 0, budget: Number.isInteger(m.budget) ? m.budget : 0,
+    raison: t(m.raison, 300), journal: Array.isArray(m.journal) ? m.journal.slice(-8).map((l) => ({ texte: t(l && l.texte, 300) })) : [],
+    rapport: r ? { verifie: liste(r.verifie), non_verifie: liste(r.non_verifie), points_faibles: liste(r.points_faibles), a_revoir: liste(r.a_revoir) } : null };
+}
+
 function readTurns() {
   const out = { projets: [] };
   try {
@@ -514,7 +525,8 @@ function readTurns() {
     for (const o of j.projets.slice(-30)) {
       if (!o || typeof o.id !== 'string' || !PID.test(o.id) || !TETAT.includes(o.etat)) continue;
       const s = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
-      out.projets.push({ id: o.id, titre: s(o.titre, 60) || 'Projet', etat: o.etat, creee: s(o.creee, 20), message: s(o.message, 400) || '', statut: s(o.statut, 30), phase: s(o.phase, 20), variante: s(o.variante, 2), direction: (Number.isInteger(o.direction) ? o.direction : 0), mode: s(o.mode, 12), modeEff: s(o.mode_eff, 12), contrat: !!o.contrat, questions: cleanQ(o.questions), verdict: s(o.verdict, 20), approval: typeof o.approval === 'string' && o.approval.length > 0, tours_correction: Number.isInteger(o.tours_correction) ? o.tours_correction : 0, remarques_a_appliquer: Number.isInteger(o.remarques_a_appliquer) && o.remarques_a_appliquer > 0 ? Math.min(o.remarques_a_appliquer, 99) : 0, reprise: o.reprise === true, reserves_acceptees: Array.isArray(o.reserves_acceptees) ? o.reserves_acceptees.filter((x) => typeof x === 'string').slice(0, 10).map((x) => x.slice(0, 40)) : [], resume: s(o.resume, 600), remarques: Array.isArray(o.remarques) ? o.remarques.slice(0, 10).map((x) => ({ id: s(x && x.id, 40), gravite: s(x && x.gravite, 20), constat: s(x && x.constat, 400), correctif: s(x && x.correctif, 400) })) : [] });
+      out.projets.push({ id: o.id, titre: s(o.titre, 60) || 'Projet', etat: o.etat, creee: s(o.creee, 20), message: s(o.message, 400) || '', statut: s(o.statut, 30), phase: s(o.phase, 20), variante: s(o.variante, 2), direction: (Number.isInteger(o.direction) ? o.direction : 0), mode: s(o.mode, 12), modeEff: s(o.mode_eff, 12), contrat: !!o.contrat, questions: cleanQ(o.questions), verdict: s(o.verdict, 20), approval: typeof o.approval === 'string' && o.approval.length > 0, tours_correction: Number.isInteger(o.tours_correction) ? o.tours_correction : 0, remarques_a_appliquer: Number.isInteger(o.remarques_a_appliquer) && o.remarques_a_appliquer > 0 ? Math.min(o.remarques_a_appliquer, 99) : 0, reprise: o.reprise === true, reserves_acceptees: Array.isArray(o.reserves_acceptees) ? o.reserves_acceptees.filter((x) => typeof x === 'string').slice(0, 10).map((x) => x.slice(0, 40)) : [], resume: s(o.resume, 600), remarques: Array.isArray(o.remarques) ? o.remarques.slice(0, 10).map((x) => ({ id: s(x && x.id, 40), gravite: s(x && x.gravite, 20), constat: s(x && x.constat, 400), correctif: s(x && x.correctif, 400) })) : [],
+        espace: o.espace === 'autonome' ? 'autonome' : 'supervise', dossier: s(o.dossier, 121) || '', debut: s(o.debut, 25), fin: s(o.fin, 25), mission: cleanMission(o.mission) });
       const projected = out.projets[out.projets.length - 1];
       projected.zip_disponible = queueReadable && zipEligible(o, queued);
       const activite = projectionActivite(o.activite);

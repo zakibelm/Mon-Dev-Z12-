@@ -119,7 +119,7 @@ fetch(P+'/__mondev/remarque',{method:'POST',headers:{'Content-Type':'application
 .then(function(r){q('.e').disabled=false;if(r.ok){q('textarea').value='';q('.n').textContent='Merci, votre remarque est envoyée.';}else{q('.n').textContent='Envoi impossible, réessayez.';}})
 .catch(function(){q('.e').disabled=false;q('.n').textContent='Envoi impossible, réessayez.';});};
 (document.body||document.documentElement).appendChild(h);
-if(!document.querySelector('.bandeau-demo,[data-mondev-demo]')){var d=document.createElement('div');d.setAttribute('data-mondev-demo','');d.setAttribute('role','note');
+if(!document.querySelector('[data-mondev-banniere]')){var d=document.createElement('div');d.setAttribute('data-mondev-banniere','');d.setAttribute('role','note');
 var ds=d.attachShadow?d.attachShadow({mode:'open'}):d;ds.innerHTML='<div style="font:600 13px/1.4 system-ui,sans-serif;background:#fde68a;color:#422006;text-align:center;padding:6px 12px;letter-spacing:.02em">DÉMO · Prototype de démonstration, données fictives</div>';
 var b=document.body||document.documentElement;b.insertBefore(d,b.firstChild);}})();`;
 }

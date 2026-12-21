@@ -52,6 +52,7 @@ test('la page du prototype reçoit la fenêtre de remarques', async () => {
   const js = await appel(base + '/__mondev/remarques.js');
   assert.strictEqual(js.status, 200);
   assert.ok(js.body.includes('DÉMO · Prototype de démonstration'));
+  assert.ok(js.body.includes("querySelector('[data-mondev-banniere]')") && !js.body.includes("setAttribute('data-mondev-demo'"));
   assert.ok(js.body.includes(JSON.stringify(base)) && js.body.includes("'/__mondev/remarque'"));
 });
 

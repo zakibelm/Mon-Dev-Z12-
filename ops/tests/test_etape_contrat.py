@@ -56,3 +56,17 @@ class EtapeContrat(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PlanModifieApresRevue(unittest.TestCase):
+    def test_retour_a_une_nouvelle_revue(self):
+        src = inspect.getsource(TURN.build_once)
+        self.assertIn("'Plan changed after approval' in", src)
+        self.assertIn("etat='plan_pret'", src)
+
+    def test_consigne_tests_interdits(self):
+        self.assertIn("payload['interdit']", inspect.getsource(TURN.feedback_text))
+
+
+if __name__ == '__main__':
+    unittest.main()

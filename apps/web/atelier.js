@@ -801,7 +801,7 @@
       var pr = null; j.projets.forEach(function (p) { if (p.id === cur.pid) pr = p; });
       if (!pr) pr = j.projets[j.projets.length - 1];
       var idx = phaseDe(pr); var lis = frise.querySelectorAll('li');
-      var sig = (pr ? pr.id : '') + '|' + idx;
+      var sig = (pr ? pr.id + '|' + pr.etat + '|' + pr.phase : '') + '|' + idx;
       if (frise.__sig === sig) { return; }
       vie('avantFrise', repere);
       frise.__sig = sig; friseNom.textContent = pr ? pr.titre + ' — ' + (PHASES[idx] || '') : '';

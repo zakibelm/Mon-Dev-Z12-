@@ -410,3 +410,21 @@ test('mission autonome : lancement et arrêt seulement sur le socket', async () 
   assert.strictEqual(_fs.readFileSync(stop, 'utf8').trim(), id);
   _fs.rmSync(TREQ, { force: true }); _fs.rmSync(stop, { force: true });
 });
+test('tours: espace, dossier, mission et heures transmis à l’interface (bornés)', async () => {
+  _fs.writeFileSync(TST, JSON.stringify({ projets: [
+    { id: PID1, titre: 'Carnet', etat: 'construction_echec', espace: 'autonome', dossier: 'Test bout en bout', debut: '2026-12-21T18:00:00Z', fin: '2026-12-21T18:05:00Z',
+      mission: { statut: 'en_pause', etapes: 5, budget: 14, raison: 'choix de design', feu_pose: true, journal: [{ le: 'x', texte: 'Étape 1 : revue.' }], rapport: { verifie: ['tests'], non_verifie: [], points_faibles: ['x'.repeat(500)], a_revoir: [] } } },
+    { id: PIDF, titre: 'Ancien', etat: 'plan_pret', espace: 'partage' }] }));
+  const j = await getTurns();
+  const a = j.projets.find((x) => x.id === PID1);
+  assert.strictEqual(a.espace, 'autonome');
+  assert.strictEqual(a.dossier, 'Test bout en bout');
+  assert.strictEqual(a.fin, '2026-12-21T18:05:00Z');
+  assert.strictEqual(a.mission.statut, 'en_pause');
+  assert.strictEqual(a.mission.journal[0].texte, 'Étape 1 : revue.');
+  assert.strictEqual(a.mission.rapport.points_faibles[0].length, 300);
+  assert.strictEqual(a.mission.feu_pose, undefined);
+  const b = j.projets.find((x) => x.id === PIDF);
+  assert.strictEqual(b.espace, 'supervise');
+  assert.strictEqual(b.mission, null);
+});

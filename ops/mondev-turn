@@ -1893,6 +1893,8 @@ def feedback_text(pid, report, failed):
                 result.update(extra)
         payload['resultats'].append(result)
     payload['suivi_des_taches'] = SUIVI_TACHES
+    payload['interdit'] = ('Ne modifie, ne supprime et ne renomme aucun fichier de test existant : '
+                           'corrige le code applicatif. Toute modification des tests arrête la correction.')
     payload['si_aucun_changement'] = (
         'Ajouter une ligne MONDEV_RAISON_SANS_CHANGEMENT= suivie de '
         'contrat_deja_respecte, preuve_inexploitable ou verification_non_autorisee.')
@@ -2766,6 +2768,11 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
         if has_changes:
             p['message'] += run_inspection(j, p, pid, h0, bld)
 
+    if not ok and 'Plan changed after approval' in (str(r.stdout) + str(r.stderr) if 'r' in locals() and r is not None else ''):
+        # Plan modifié après sa revue (ex. ancien projet) : on repart sur une nouvelle revue au lieu d'un échec sans issue.
+        p.update(etat='plan_pret', statut='failed', fin=iso(), verdict=None, approval=None,
+                 message='Le plan a changé depuis sa revue : relance la revue pour le faire approuver à nouveau.')
+        return
     if stage == 0:
         if ok:
             p.update(etat='revue_terminee', contrat=True, message="Contrat front-back pret (CONTRAT.md). Tu peux lancer la conception de l'interface.")

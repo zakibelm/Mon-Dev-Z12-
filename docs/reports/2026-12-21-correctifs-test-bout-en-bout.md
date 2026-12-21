@@ -11,3 +11,17 @@ Test mené sur le VPS (projet « Test bout en bout », Full stack, espace Superv
 | 5 | Ancienne version gardée par le navigateur après un déploiement | `ops/deploy.sh` remplace `?v=…` des scripts de `index.html` par le commit déployé | idem |
 
 **Non vérifié** : la construction Full stack complète sur le VPS (à relancer après déploiement depuis Git) ; le passage en français dépend du respect de la consigne par le modèle relecteur.
+
+## Second passage (21 décembre 2026, après-midi)
+
+Le test est allé au bout sur un projet neuf : contrat écrit sans « Plan changed after approval », 10 contrôles verts (49 tests réussis), prototype ouvert avec 9 contacts et le bouton Remarques. Revues en français et clarification « base de données » confirmées à l'écran.
+
+| # | Problème constaté | Correctif | Preuve |
+|---|---|---|---|
+| 6 | L'API ne transmettait à l'interface ni l'espace, ni le dossier, ni la mission, ni les heures de l'étape : la liste Dossier restait vide, le filtre Supervisé / Autonome et la carte de mission ne pouvaient pas marcher | `readTurns` transmet `espace`, `dossier`, `debut`, `fin` et une version bornée de `mission` (sans le marqueur du feu vert) | `apps/server/tests/server.test.cjs` |
+| 7 | En-tête « Construction en cours » après un échec | La signature de l'en-tête suit aussi l'état et la phase | relecture ; à confirmer à l'écran |
+| 8 | Bannière DÉMO absente : elle se masquait dès que l'application avait son propre encadré de démonstration (même attribut `data-mondev-demo`) | Marqueur propre `data-mondev-banniere` ; la bannière s'affiche toujours sur le prototype | test + Chrome |
+| 9 | Plan modifié avant le correctif : « Plan changed after approval » sans issue | Le projet repasse en « Plan prêt » avec le message « relance la revue » | `ops/tests/test_etape_contrat.py` |
+| 10 | Le constructeur modifiait des tests pendant la correction | Consigne explicite dans le retour de correction : ne modifier aucun test existant | idem |
+
+**Non corrigé, choix assumé** : pas de relance automatique en Supervisé (chaque passage demande le feu vert) ; la mission Autonome relance déjà une construction échouée une fois.
