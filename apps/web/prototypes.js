@@ -2,8 +2,8 @@
 (function () {
   'use strict';
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
-  function req(m, u) {
-    return fetch(u, { method: m, credentials: 'same-origin', cache: 'no-store', headers: m === 'POST' ? { 'Content-Type': 'application/json' } : undefined, body: m === 'POST' ? '{}' : undefined })
+  function req(m, u, corps) {
+    return fetch(u, { method: m, credentials: 'same-origin', cache: 'no-store', headers: m === 'POST' ? { 'Content-Type': 'application/json' } : undefined, body: m === 'POST' ? JSON.stringify(corps || {}) : undefined })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; }, function () { return { ok: r.ok, status: r.status, j: null }; }); });
   }
   function date(iso) { var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleDateString('fr-CA', { day: 'numeric', month: 'long' }); }
@@ -66,15 +66,38 @@
           });
         });
       }
+      // Après GitHub : où mettre le site en ligne ? Le choix reste modifiable, et « stand-by » n'envoie rien.
+      function suite() {
+        var x = p.destination, t = x && x.type;
+        k.appendChild(el('div', 'at-empty at-fort', !t ? 'Où veux-tu le mettre en ligne ?'
+          : t === 'attente' ? 'En stand-by : rien n’est en ligne. Tu peux choisir quand tu veux.'
+          : t === 'vercel' ? 'Déploiement Vercel lancé' + (p.vercel ? ' : ' + p.vercel : '') + '.'
+          : 'Domaine choisi : ' + x.domaine + '. Pas encore en ligne : l’hébergement sur le VPS reste à brancher.'));
+        function choisir(corps, attente) {
+          return function (b) {
+            if (corps.type === 'domaine') { var n = window.prompt('Nom de domaine du client (exemple : salon-exemple.ca)', (x && x.domaine) || ''); if (!n) { return; } corps.domaine = n; }
+            if (corps.type === 'vercel' && !confirm('« ' + p.titre + ' » va être mis en ligne sur Vercel, à une adresse publique. Continuer ?')) { return; }
+            b.disabled = true; msg.textContent = attente;
+            req('POST', '/api/publication/' + p.id + '/destination', corps).then(function (r) {
+              b.disabled = false;
+              if (!r.ok) { msg.textContent = ((r.j && r.j.message) || 'Échec.') + (r.j && r.j.detail ? ' (' + r.j.detail + ')' : ''); return; }
+              charger();
+            }).catch(function () { b.disabled = false; msg.textContent = 'Le serveur ne répond pas. Réessaie.'; });
+          };
+        }
+        bouton(t === 'domaine' ? 'Changer le domaine' : 'Domaine du client', t ? null : 'btn', choisir({ type: 'domaine' }, 'Enregistrement…'));
+        if (t !== 'vercel') { bouton('Vercel', null, choisir({ type: 'vercel' }, 'Déploiement sur Vercel…')); }
+        if (!t) { bouton('Stand-by', null, choisir({ type: 'attente' }, 'Enregistrement…')); }
+      }
       if (p.valide) {
-        k.appendChild(el('div', 'at-empty', p.github ? 'Livré sur GitHub : ' + p.github.depot + '. Prochaine étape, à ta demande : la mise en ligne (domaine du client, hébergé sur le VPS).' : 'Version validée, pas encore envoyée sur GitHub.'));
-        if (p.github) { var d = el('a', 'at-btn2', 'Ouvrir le dépôt'); d.href = p.github.url; d.target = '_blank'; d.rel = 'noopener noreferrer'; acts.appendChild(d); }
+        k.appendChild(el('div', 'at-empty', p.github ? 'Livré sur GitHub : ' + p.github.depot + '.' : 'Version validée, pas encore envoyée sur GitHub.'));
+        if (p.github) { var d = el('a', 'at-btn2', 'Ouvrir le dépôt'); d.href = p.github.url; d.target = '_blank'; d.rel = 'noopener noreferrer'; acts.appendChild(d); suite(); }
       }
       // Un clic : version figée, dépôt GitHub privé créé et rempli. La mise en ligne reste une demande à part.
       if ((p.mode === 'fullstack' || p.mode === 'front') && (p.valide ? !p.github : p.statut !== 'retire')) {
         bouton(p.valide ? 'Livrer sur GitHub' : 'Valider et livrer', 'btn', function (b) {
           var texte = (p.valide ? 'La version validée de « ' + p.titre + ' » va être envoyée' : 'Cette version de « ' + p.titre + ' » devient la version validée, puis elle est envoyée')
-            + ' dans un dépôt GitHub privé. Le prototype de démonstration sera ensuite effacé. La mise en ligne (domaine du client, hébergé sur le VPS) se fait après, à ta demande. Continuer ?';
+            + ' dans un dépôt GitHub privé. Le prototype de démonstration sera ensuite effacé. Ensuite, tu choisis la mise en ligne : domaine du client, Vercel ou stand-by. Continuer ?';
           if (!confirm(texte)) { return; }
           b.disabled = true; msg.textContent = 'Validation, puis envoi sur GitHub…';
           req('POST', '/api/prototypes/' + p.id + '/livrer').then(function (r) {

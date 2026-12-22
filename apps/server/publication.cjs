@@ -467,6 +467,7 @@ function vueProjet(c, pid) {
   if (p.github) v.github = { depot: p.github.depot, url: p.github.url, commit: p.github.commit, le: p.github.le, tete: p.github.tete };
   if (p.vercel) v.vercel = { projet: p.vercel.projet, url: p.vercel.url, le: p.vercel.le, etat: p.vercel.etat, tete: p.vercel.tete };
   if (p.production) v.production = p.production;
+  v.destination = p.destination || null;
   v.nom_propose = p.github && p.github.depot ? p.github.depot.split('/')[1] : slug((projetBrut(c, pid) || {}).titre);
   return v;
 }
@@ -580,6 +581,23 @@ async function deployerVercel(c, fetchFn, pid) {
   return Object.assign(vueProjet(c, pid), { demo: ex.demo });
 }
 
+// Après GitHub, le propriétaire choisit la suite : domaine du client (hébergé sur le VPS), Vercel, ou stand-by.
+// Vercel publie tout de suite ; le domaine est noté (hébergement sur le VPS pas encore automatisé) ; rien d'autre ne part.
+const DOMAINE_RE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+async function choisirDestination(c, fetchFn, pid, { type, domaine }) {
+  const p = lireEtat(c).projets[pid] || {};
+  if (!p.valide || !p.github || !p.github.depot) { const e = new Error('github_dabord'); e.status = 409; throw e; }
+  if (!['domaine', 'vercel', 'attente'].includes(type)) { const e = new Error('destination'); e.status = 422; throw e; }
+  const d = { type, le: ISO() };
+  if (type === 'domaine') {
+    d.domaine = String(domaine || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    if (!DOMAINE_RE.test(d.domaine)) { const e = new Error('domaine'); e.status = 422; throw e; }
+  }
+  if (type === 'vercel') await deployerVercel(c, fetchFn, pid);
+  majProjet(c, pid, (q) => Object.assign(q, { destination: d }));
+  return vueProjet(c, pid);
+}
+
 async function apercuExport(c, pid, choix) {
   const ex = await construireExport(c, pid, { choix });
   return { choix: ex.choix, api: ex.api ? ex.api + '/api/' : null, tete: ex.tete, demo: ex.demo,
@@ -600,6 +618,7 @@ const ERREURS = {
   vercel_non_connecte: 'Vercel n’est pas connecté (Paramètres > Connexions).', github_dabord: 'Envoie d’abord le projet sur GitHub.',
   version_depassee: 'Le projet a été reconstruit depuis la validation. Dans la carte du projet, retire la validation, puis valide et livre la nouvelle version.',
   production_pas_prete: 'La version est validée, mais la production ne répond pas encore : rien n’est parti sur GitHub. Réessaie dans un instant.',
+  destination: 'Choix inconnu.', domaine: 'Nom de domaine invalide (exemple : salon-exemple.ca).',
   nom: 'Nom de dépôt invalide (lettres minuscules, chiffres, tirets).', sans_index: 'Le projet n’a pas de page index.html.',
   limite: 'Le projet dépasse la taille autorisée.', secrets_export: 'Un fichier contient ce qui ressemble à un secret : envoi refusé.',
   fournisseur: 'Le fournisseur a refusé la demande.', depot_vide: 'Le dépôt créé n’est pas encore prêt. Réessaie.',
@@ -646,7 +665,7 @@ function routes(req, res, allowWrite, send, opts) {
       if (err) return send(res, 422, { error: 'jeton_format', message: 'Ce jeton n’a pas le format attendu.' });
       return send(res, 200, await etatConnexions(c, fetchFn, true));
     }
-    const m = /^\/api\/publication\/(p-\d{8}-\d{6}-[0-9a-f]{4})(?:\/(valider|verifier|github|vercel|export|compromis))?(\?choix=(?:vps|client))?$/.exec(u);
+    const m = /^\/api\/publication\/(p-\d{8}-\d{6}-[0-9a-f]{4})(?:\/(valider|verifier|github|vercel|export|compromis|destination))?(\?choix=(?:vps|client))?$/.exec(u);
     if (!m) return send(res, 404, { error: 'not_found' });
     const [, pid, action, q] = m;
     if (!action) return req.method === 'GET' ? send(res, 200, vueProjet(c, pid)) : send(res, 405, { error: 'method' });
@@ -667,6 +686,7 @@ function routes(req, res, allowWrite, send, opts) {
     const corps = await lireCorps(req, 2048);
     if (!corps) return send(res, 400, { error: 'bad_json' });
     if (action === 'compromis') return send(res, 200, accepterCompromis(c, pid, corps.id));
+    if (action === 'destination') return send(res, 200, await choisirDestination(c, fetchFn, pid, { type: corps.type, domaine: corps.domaine }));
     if (action === 'github') return send(res, 200, await publierGithub(c, fetchFn, pid, { nom: corps.nom, choix: corps.choix }));
     return send(res, 200, await deployerVercel(c, fetchFn, pid));
   })().catch(echec);
@@ -674,4 +694,4 @@ function routes(req, res, allowWrite, send, opts) {
 }
 
 module.exports = { accepterCompromis, choisirDomaine, routes, config, retirerDemo, orienterApi, configApi, construireExport, motifNonValidable, slug, DEPOTS, HEBERGEURS,
-  enregistrerJeton, jeton, valider, verifierProduction, vueProjet, publierGithub, livrer, deployerVercel, etatConnexions, ERREURS };
+  enregistrerJeton, jeton, valider, verifierProduction, vueProjet, publierGithub, livrer, choisirDestination, deployerVercel, etatConnexions, ERREURS };

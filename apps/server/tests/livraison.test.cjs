@@ -55,7 +55,7 @@ async function banc(t, o) {
   const appel = (methode, url) => new Promise((ok) => {
     Proto.routes({ method: methode, url, headers: {} }, {}, true, (_, status, j) => ok({ status, j }), { env, fetch, projets: () => [projet] });
   });
-  return { d, gh, retires, appel, livrer: () => appel('POST', '/api/prototypes/' + PID + '/livrer'), etat: () => Pub.vueProjet(Pub.config(env), PID) };
+  return { d, gh, retires, appel, destination: (x) => Pub.choisirDestination(Pub.config(env), fetch, PID, x), livrer: () => appel('POST', '/api/prototypes/' + PID + '/livrer'), etat: () => Pub.vueProjet(Pub.config(env), PID) };
 }
 
 test('un clic : version validée, dépôt privé créé et rempli, prototype retiré', async (t) => {
@@ -120,6 +120,20 @@ test('projet reconstruit après la validation : l’ancienne version ne part pas
   assert.strictEqual(r.status, 409);
   assert.match(r.j.message, /reconstruit depuis la validation/);
   assert.deepStrictEqual(b.gh.depots, {});
+});
+
+test('après GitHub : domaine noté, stand-by, rien ne part en ligne ; avant GitHub : refusé', async (t) => {
+  const b = await banc(t);
+  await assert.rejects(b.destination({ type: 'attente' }), /github_dabord/);
+  await b.livrer();
+  assert.strictEqual(b.etat().destination, null);
+  assert.strictEqual((await b.destination({ type: 'attente' })).destination.type, 'attente');
+  assert.strictEqual((await b.destination({ type: 'domaine', domaine: ' https://Salon-Ete.ca/ ' })).destination.domaine, 'salon-ete.ca');
+  for (const domaine of ['', 'salon', 'a b.ca', 'x.ca; rm', '../x.ca', '-a.ca']) await assert.rejects(b.destination({ type: 'domaine', domaine }), /domaine/);
+  await assert.rejects(b.destination({ type: 'autre' }), /destination/);
+  await assert.rejects(b.destination({ type: 'vercel' }), /vercel_non_connecte/);
+  assert.strictEqual(b.etat().destination.domaine, 'salon-ete.ca', 'un échec ne change pas le choix');
+  assert.strictEqual(b.etat().vercel, null);
 });
 
 test('GET refusé', async (t) => {
