@@ -39,8 +39,11 @@ SOCK = '/run/mondev-production/prod.sock'
 PREFIXE = 'mondev-client-'
 DOMAINE_RE = re.compile(r'^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$')
 PID_RE = re.compile(r'^p-\d{8}-\d{6}-[0-9a-f]{4}$')
-# Domaines du propriétaire et de ses autres services : jamais pris par un projet client.
-RESERVES = ('z12labs.cloud', 'z12.agency', 'optigenius.pro', 'xtream.space')
+# Plateforme Mon Dev (z12labs.cloud et ses sous-domaines) et racines des domaines du propriétaire : jamais pris par un
+# projet. Un sous-domaine libre du propriétaire (ex. test.z12.agency) est permis ; ceux déjà servis par un autre site
+# du VPS sont refusés par noms_pris_ailleurs().
+PLATEFORME = ('z12labs.cloud',)
+RACINES = ('z12.agency', 'optigenius.pro', 'xtream.space')
 
 
 def iso():
@@ -177,7 +180,7 @@ def un_domaine(domaine, pid, ip, pris):
     e = {'pid': pid, 'le': iso(), 'ip': ip}
     if not DOMAINE_RE.match(domaine) or not PID_RE.match(pid):
         return dict(e, etat='erreur', message='Nom de domaine ou projet invalide.')
-    if any(domaine == r or domaine.endswith('.' + r) for r in RESERVES) or domaine in pris:
+    if any(domaine == r or domaine.endswith('.' + r) for r in PLATEFORME) or domaine in RACINES or domaine in pris:
         return dict(e, etat='erreur', message='Ce nom est déjà utilisé par un autre site du serveur.')
     if not ip:
         return dict(e, etat='erreur', message='Adresse du serveur introuvable.')

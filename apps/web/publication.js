@@ -58,13 +58,13 @@
           }
         });
         var bv = el('button', 'at-btn2 at-primaire', 'Valider le prototype'); bv.type = 'button';
-        bv.addEventListener('click', function () { action('Validation…', 'POST', base + '/valider', {}, function (v) { return v && v.type === 'front' ? 'Prototype validé. Prochaine étape, à ta demande : GitHub puis Vercel.' : 'Prototype validé. Le back-end de production est prêt.'; }); });
+        bv.addEventListener('click', function () { action('Validation…', 'POST', base + '/valider', {}, function (v) { return v && v.type === 'front' ? 'Prototype validé. Mise en ligne à ta demande : bouton « Déployer » de la page Prototypes.' : 'Prototype validé. Le back-end de production est prêt.'; }); });
         var acts = el('div', 'at-actions'); acts.appendChild(bv); corps.appendChild(acts);
         return;
       }
       corps.appendChild(el('div', 'at-empty at-fort', 'Prototype validé le ' + date(v.valide_le) + '.'));
       // Mise en ligne en attente (le client n'a pas encore donné son accord pour GitHub et Vercel).
-      var att = el('div', 'at-empty', v.attente ? 'Mise en ligne en attente depuis le ' + date(v.attente.le) + '.' : 'Mise en ligne : GitHub puis Vercel, quand tu le décides.');
+      var att = el('div', 'at-empty', v.attente ? 'Mise en ligne en attente depuis le ' + date(v.attente.le) + '.' : 'Mise en ligne quand tu le décides : bouton « Déployer » de la page Prototypes (domaine du client, Vercel ou plus tard).');
       var ba = el('button', 'at-btn2', v.attente ? 'Retirer « en attente »' : 'En attente'); ba.type = 'button';
       ba.addEventListener('click', function () { action('Enregistrement…', 'POST', base + '/attente', { attente: !v.attente }, function () { return v.attente ? 'Mise en ligne reprise.' : 'Mise en ligne en attente.'; }); });
       att.appendChild(ba); corps.appendChild(att);

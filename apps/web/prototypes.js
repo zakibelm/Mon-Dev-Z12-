@@ -10,11 +10,18 @@
   var ETAT = { ouvert: 'En ligne', expire: 'Expiré', retire: 'Retiré', jamais_ouvert: 'Pas encore ouvert (le mois commence à la première ouverture)' };
 
   // État du domaine du client, écrit par mondev-domaines sur le serveur.
-  function dnsAide(ip) { return ip ? 'Chez le registraire du domaine, crée un enregistrement A pour « @ » (et un pour « www ») vers ' + ip + '.' : 'Chez le registraire du domaine, fais pointer le domaine (A, « @ » et « www ») vers l’adresse du serveur Mon Dev.'; }
+  // Consigne DNS : « @ » et « www » pour un domaine (salon.ca) ; le nom du sous-domaine pour test.z12.agency (« test »).
+  function dnsAide(ip, domaine) {
+    var vers = ip ? ' vers ' + ip : ' vers l’adresse du serveur Mon Dev';
+    var parties = String(domaine || '').split('.');
+    var sous = parties.length > 2 && !/^(?:co|com|org|net|gouv|gc|qc)$/.test(parties[parties.length - 2]) ? parties.slice(0, -2).join('.') : '';
+    if (sous && sous !== 'www') { return 'Chez le registraire de ' + parties.slice(-2).join('.') + ', crée un enregistrement A nommé « ' + sous + ' »' + vers + '.'; }
+    return 'Chez le registraire du domaine, crée un enregistrement A pour « @ » (et un pour « www »)' + vers + ' (pour un sous-domaine, le nom est la partie avant le domaine, ex. « test » pour test.z12.agency).';
+  }
   function etatDomaine(p) {
     var e = p.domaine_etat || {};
     if (e.etat === 'en_ligne') { return 'En ligne ✓'; }
-    if (e.etat === 'dns_attente') { return 'En attente du DNS. ' + dnsAide(p.ip) + ' Puis clique « Vérifier le domaine » (le changement peut prendre de quelques minutes à quelques heures).'; }
+    if (e.etat === 'dns_attente') { return 'En attente du DNS. ' + dnsAide(p.ip, p.destination && p.destination.domaine) + ' Puis clique « Vérifier le domaine » (le changement peut prendre de quelques minutes à quelques heures).'; }
     if (e.etat === 'certificat_echec' || e.etat === 'erreur') { return (e.message || 'Échec.') + ' Corrige, puis clique « Vérifier le domaine ».'; }
     return 'Vérification en cours (DNS, certificat, mise en ligne).';
   }
@@ -87,7 +94,7 @@
         fermer();
         fini(v === 'attente' ? 'Mise en ligne : plus tard. Rien n’est parti.'
           : v === 'vercel' ? 'Déploiement Vercel lancé' + (j && j.vercel && j.vercel.url ? ' : ' + j.vercel.url : '') + '.'
-          : 'Domaine ' + dom + ' enregistré. Vérification en cours : DNS, certificat, puis mise en ligne. ' + dnsAide(p.ip), true);
+          : 'Domaine ' + dom + ' enregistré. Vérification en cours : DNS, certificat, puis mise en ligne. ' + dnsAide(p.ip, dom), true);
       }, function (e) {
         go.disabled = false; annuler.disabled = false;
         var texte = e.message + (e.detail ? ' (' + e.detail + ')' : '');
@@ -187,7 +194,7 @@
       if (p.statut !== 'retire' && !p.valide && (p.mode === 'fullstack' || p.mode === 'front')) {
         bouton('Valider sans livrer', null, function (b) {
           var texte = p.mode === 'front'
-            ? 'Cette version de « ' + p.titre + ' » devient la version validée. Le prototype de démonstration sera ensuite effacé. La mise en ligne se fait ensuite sur GitHub puis Vercel, quand tu le demandes. Continuer ?'
+            ? 'Cette version de « ' + p.titre + ' » devient la version validée. Le prototype de démonstration sera ensuite effacé. La mise en ligne se fait ensuite avec « Déployer », quand tu le demandes. Continuer ?'
             : 'La version de production de « ' + p.titre + ' » va être créée à partir de cette version, avec une base propre, puis vérifiée. Le prototype de démonstration sera ensuite effacé. Continuer ?';
           if (!confirm(texte)) { return; }
           b.disabled = true; msg.textContent = 'Création et vérification de la production…';

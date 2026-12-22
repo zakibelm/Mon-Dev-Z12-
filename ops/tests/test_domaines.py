@@ -90,7 +90,10 @@ class Domaines(Banc):
         self.assertEqual(e['noms'], ['salon-test.ca'])
 
     def test_noms_invalides_ou_reserves_refuses_sans_commande(self):
-        for d in ('salon test.ca', 'x.ca;rm', 'api.z12labs.cloud', 'mondev.z12.agency', 'z12labs.cloud'):
+        # Site du VPS (mondev.z12.agency) : protégé parce qu'un autre vhost le sert ; racine z12.agency : réservée.
+        with open(os.path.join(self.m.SITES, 'mondev.z12.agency'), 'w') as f:
+            f.write('server { server_name mondev.z12.agency; }')
+        for d in ('salon test.ca', 'x.ca;rm', 'api.z12labs.cloud', 'neuf.z12labs.cloud', 'mondev.z12.agency', 'z12labs.cloud', 'z12.agency'):
             self.cmds.clear()
             self.dns = {d: [IP]}
             e = self.demander({d: PID})['domaines'][d]
@@ -98,6 +101,11 @@ class Domaines(Banc):
             self.assertEqual(self.cmds, [], d)
         e = self.demander({'salon-test.ca': 'p-../../etc'})['domaines']['salon-test.ca']
         self.assertEqual(e['etat'], 'erreur')
+
+    def test_sous_domaine_libre_du_proprietaire_permis(self):
+        self.dns = {'test.z12.agency': [IP]}
+        e = self.demander({'test.z12.agency': PID})['domaines']['test.z12.agency']
+        self.assertEqual(e['etat'], 'en_ligne', e)
 
     def test_nom_d_un_autre_site_du_serveur_refuse(self):
         with open(os.path.join(self.m.SITES, 'boussole'), 'w') as f:
