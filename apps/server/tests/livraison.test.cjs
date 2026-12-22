@@ -123,7 +123,7 @@ test('projet reconstruit après la validation : l’ancienne version ne part pas
 });
 
 test('après GitHub : domaine noté, stand-by, rien ne part en ligne ; avant GitHub : refusé', async (t) => {
-  const b = await banc(t);
+  const b = await banc(t, { mode: 'fullstack' });
   // Avant validation : tout est refusé. Validé sans GitHub : « Plus tard » permis (rien ne part), domaine et Vercel refusés.
   await assert.rejects(b.destination({ type: 'attente' }), /non_valide/);
   await assert.rejects(b.destination({ type: 'domaine', domaine: 'salon-ete.ca' }), /non_valide/);
@@ -147,4 +147,33 @@ test('après GitHub : domaine noté, stand-by, rien ne part en ligne ; avant Git
 test('GET refusé', async (t) => {
   const b = await banc(t);
   assert.strictEqual((await b.appel('GET', '/api/prototypes/' + PID + '/livrer')).status, 405);
+});
+
+test('domaine perso : liste demandée à mondev-domaines (domaine -> projet), retirée avec « Plus tard » ; site vitrine refusé', async (t) => {
+  const b = await banc(t, { mode: 'fullstack' });
+  const lire = (f) => JSON.parse(fs.readFileSync(path.join(b.env.MONDEV_PUB_DIR, f), 'utf8'));
+  await b.livrer();
+  const v = await b.destination({ type: 'domaine', domaine: 'salon-ete.ca' });
+  assert.deepStrictEqual(lire('domaines.json').domaines, { 'salon-ete.ca': PID });
+  assert.strictEqual(v.domaine_etat.etat, 'en_cours', 'pas encore d’état écrit par mondev-domaines');
+  // État écrit par mondev-domaines (root) : relu tel quel, et l'adresse du serveur pour le DNS.
+  fs.writeFileSync(path.join(b.env.MONDEV_PUB_DIR, 'domaines-etat.json'), JSON.stringify({ ip: '203.0.113.10',
+    domaines: { 'salon-ete.ca': { pid: PID, etat: 'dns_attente', message: 'Le domaine ne pointe pas encore sur le serveur.', dns: ['198.51.100.7'] } } }));
+  const e = b.etat();
+  assert.strictEqual(e.ip, '203.0.113.10');
+  assert.strictEqual(e.domaine_etat.etat, 'dns_attente');
+  assert.deepStrictEqual(e.domaine_etat.dns, ['198.51.100.7']);
+  const avant = lire('domaines.json').demande;
+  await new Promise((r) => setTimeout(r, 1100));
+  Pub.verifierDomaine(Pub.config(b.env), PID);
+  assert.notStrictEqual(lire('domaines.json').demande, avant, '« Vérifier » réécrit la demande (déclenche mondev-domaines)');
+  await b.destination({ type: 'attente' });
+  assert.deepStrictEqual(lire('domaines.json').domaines, {});
+  assert.throws(() => Pub.verifierDomaine(Pub.config(b.env), PID), /pas_de_domaine/);
+});
+
+test('domaine perso refusé pour un site vitrine (pas encore branché)', async (t) => {
+  const b = await banc(t);
+  await b.livrer();
+  await assert.rejects(b.destination({ type: 'domaine', domaine: 'vitrine.ca' }), /domaine_front/);
 });

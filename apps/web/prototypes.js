@@ -9,6 +9,16 @@
   function date(iso) { var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleDateString('fr-CA', { day: 'numeric', month: 'long' }); }
   var ETAT = { ouvert: 'En ligne', expire: 'Expiré', retire: 'Retiré', jamais_ouvert: 'Pas encore ouvert (le mois commence à la première ouverture)' };
 
+  // État du domaine du client, écrit par mondev-domaines sur le serveur.
+  function dnsAide(ip) { return ip ? 'Chez le registraire du domaine, crée un enregistrement A pour « @ » (et un pour « www ») vers ' + ip + '.' : 'Chez le registraire du domaine, fais pointer le domaine (A, « @ » et « www ») vers l’adresse du serveur Mon Dev.'; }
+  function etatDomaine(p) {
+    var e = p.domaine_etat || {};
+    if (e.etat === 'en_ligne') { return 'En ligne ✓'; }
+    if (e.etat === 'dns_attente') { return 'En attente du DNS. ' + dnsAide(p.ip) + ' Puis clique « Vérifier le domaine » (le changement peut prendre de quelques minutes à quelques heures).'; }
+    if (e.etat === 'certificat_echec' || e.etat === 'erreur') { return (e.message || 'Échec.') + ' Corrige, puis clique « Vérifier le domaine ».'; }
+    return 'Vérification en cours (DNS, certificat, mise en ligne).';
+  }
+
   // Fenêtre « Déployer ». Étapes, dans l'ordre : version validée (si besoin), dépôt GitHub privé (si besoin), puis le choix.
   var DOMAINE_RE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
   function nettoyerDomaine(v) { return String(v || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, ''); }
@@ -34,7 +44,11 @@
       }
       f.appendChild(l); r.addEventListener('change', maj); return r;
     }
-    choix('domaine', 'Domaine perso', 'Le site du client sur son propre nom de domaine. Pour l’instant, le nom est enregistré : l’hébergement automatique sur le VPS n’est pas encore branché, le site ne sera pas en ligne à cette adresse tout de suite.');
+    var vitrine = p.mode === 'front';
+    if (vitrine && actuel === 'domaine') { actuel = 'vercel'; }
+    var rDom = choix('domaine', 'Domaine perso', vitrine ? 'Pas encore branché pour un site vitrine : choisis Vercel pour l’instant.'
+      : 'Le site du client sur son propre nom de domaine, hébergé sur le serveur Mon Dev. ' + dnsAide(p.ip) + ' Le site passe en ligne dès que le domaine pointe vers le serveur.');
+    if (vitrine) { rDom.disabled = true; }
     choix('vercel', 'Vercel', 'Mise en ligne tout de suite, à une adresse publique Vercel.');
     choix('attente', 'Plus tard', 'Rien n’est mis en ligne. Tu choisis quand le client est prêt.');
     var info = el('p', 'md-dep-info'); info.setAttribute('role', 'status'); f.appendChild(info);
@@ -43,7 +57,7 @@
     var go = el('button', 'btn', 'Déployer'); go.type = 'submit';
     bas.appendChild(annuler); bas.appendChild(go); f.appendChild(bas);
     function valeur() { var r = f.querySelector('input[name="dest"]:checked'); return r ? r.value : 'domaine'; }
-    function maj() { var v = valeur(); champ.disabled = v !== 'domaine'; go.textContent = v === 'attente' ? 'Enregistrer' : 'Déployer'; info.textContent = ''; }
+    function maj() { var v = valeur(); champ.disabled = v !== 'domaine' || vitrine; go.textContent = v === 'attente' ? 'Enregistrer' : 'Déployer'; info.textContent = ''; }
     maj();
     var fait = false;
     function fermer() { if (dlg.open) { dlg.close(); } dlg.remove(); }
@@ -73,7 +87,7 @@
         fermer();
         fini(v === 'attente' ? 'Mise en ligne : plus tard. Rien n’est parti.'
           : v === 'vercel' ? 'Déploiement Vercel lancé' + (j && j.vercel && j.vercel.url ? ' : ' + j.vercel.url : '') + '.'
-          : 'Domaine ' + dom + ' enregistré. Pas encore en ligne : l’hébergement sur le VPS reste à brancher.', true);
+          : 'Domaine ' + dom + ' enregistré. Vérification en cours : DNS, certificat, puis mise en ligne. ' + dnsAide(p.ip), true);
       }, function (e) {
         go.disabled = false; annuler.disabled = false;
         var texte = e.message + (e.detail ? ' (' + e.detail + ')' : '');
@@ -151,7 +165,17 @@
         k.appendChild(el('div', 'at-empty', (p.github ? 'Livré sur GitHub : ' + p.github.depot + '. ' : 'Version validée, pas encore envoyée sur GitHub. ')
           + (!t ? '' : t === 'attente' ? 'Mise en ligne : plus tard (depuis le ' + date(x.le) + ').'
             : t === 'vercel' ? 'En ligne sur Vercel' + (p.vercel ? ' : ' + p.vercel : '') + '.'
-            : 'Domaine perso : ' + x.domaine + '. Pas encore en ligne : l’hébergement sur le VPS reste à brancher.')));
+            : 'Domaine perso : ' + x.domaine + '. ' + etatDomaine(p))));
+        if (t === 'domaine' && p.domaine_etat && p.domaine_etat.etat === 'en_ligne') { var o = el('a', 'at-btn2', 'Ouvrir le site'); o.href = 'https://' + x.domaine + '/'; o.target = '_blank'; o.rel = 'noopener noreferrer'; acts.appendChild(o); }
+        if (t === 'domaine' && (!p.domaine_etat || p.domaine_etat.etat !== 'en_ligne')) {
+          bouton('Vérifier le domaine', null, function (b) {
+            b.disabled = true; msg.textContent = 'Vérification demandée : DNS, certificat, puis mise en ligne (jusqu’à 2 minutes).';
+            req('POST', '/api/publication/' + p.id + '/verifier-domaine').then(function (r) {
+              if (!r.ok) { b.disabled = false; msg.textContent = (r.j && r.j.message) || 'Échec.'; return; }
+              setTimeout(charger, 20000);
+            }).catch(function () { b.disabled = false; msg.textContent = 'Le serveur ne répond pas. Réessaie.'; });
+          });
+        }
         if (p.github) { var d = el('a', 'at-btn2', 'Ouvrir le dépôt'); d.href = p.github.url; d.target = '_blank'; d.rel = 'noopener noreferrer'; acts.appendChild(d); }
       }
       // « Déployer » : une fenêtre avec le choix (domaine perso, Vercel ou plus tard). Rien ne part avant le clic final.

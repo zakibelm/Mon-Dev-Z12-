@@ -1,0 +1,17 @@
+[Unit]
+Description=Mon-Dev-Z12 : domaines des clients (vhost nginx, certificat, vérification) pour la production
+After=network-online.target nginx.service
+Wants=network-online.target
+
+[Service]
+# root nécessaire : écrit des vhosts nginx, lance certbot et recharge nginx. Ne lit que l'état voulu
+# (domaine -> projet) écrit par mondev-api, validé par motif strict ; aucune commande ne vient de l'API.
+Type=oneshot
+Environment=MONDEV_PUB_DIR=/var/lib/mondev-publication
+ExecStart=/usr/local/sbin/mondev-domaines
+TimeoutStartSec=900
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/etc/nginx/sites-enabled /etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt /var/log/nginx /var/lib/mondev-publication /var/www/html /run
+NoNewPrivileges=true

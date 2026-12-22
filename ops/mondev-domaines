@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""mondev-domaines : met en ligne la production d'un projet validé sur le domaine de son client.
+
+Lancé en root par mondev-domaines.path quand l'API réécrit la liste demandée
+(/var/lib/mondev-publication/domaines.json). L'API ne passe aucune commande : elle décrit l'état voulu
+(domaine -> projet), ce script le vérifie et l'applique, puis écrit le résultat dans domaines-etat.json.
+
+Pour chaque domaine demandé :
+  1. nom et projet validés par motif strict (aucune donnée de l'API ne va dans un shell) ;
+  2. refus si le nom appartient à un site du VPS non géré ici (aucun détournement d'un autre vhost) ;
+  3. le DNS du domaine doit pointer sur l'adresse IPv4 du VPS, sinon état « dns_attente » ;
+  4. vhost HTTP (défi ACME), certificat Let's Encrypt (certbot, webroot), puis vhost HTTPS ;
+  5. nginx -t avant chaque rechargement ; en cas d'échec, l'ancien fichier est remis ;
+  6. vérification : https://<domaine>/ doit répondre avant l'état « en_ligne ».
+Un domaine retiré de la liste perd son vhost (le certificat reste, certbot le laisse expirer).
+
+usage : mondev-domaines            (réconcilie tout)
+        mondev-domaines --ip       (écrit seulement l'adresse du VPS dans l'état)
+"""
+import datetime
+import fcntl
+import ipaddress
+import json
+import os
+import re
+import socket
+import ssl
+import subprocess
+import sys
+import urllib.request
+
+PUB = os.environ.get('MONDEV_PUB_DIR', '/var/lib/mondev-publication')
+DEMANDE = os.path.join(PUB, 'domaines.json')
+ETAT = os.path.join(PUB, 'domaines-etat.json')
+SITES = os.environ.get('MONDEV_NGINX_SITES', '/etc/nginx/sites-enabled')
+LE = os.environ.get('MONDEV_LETSENCRYPT', '/etc/letsencrypt')
+WEBROOT = os.environ.get('MONDEV_ACME_WEBROOT', '/var/www/html')
+SOCK = '/run/mondev-production/prod.sock'
+PREFIXE = 'mondev-client-'
+DOMAINE_RE = re.compile(r'^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$')
+PID_RE = re.compile(r'^p-\d{8}-\d{6}-[0-9a-f]{4}$')
+# Domaines du propriétaire et de ses autres services : jamais pris par un projet client.
+RESERVES = ('z12labs.cloud', 'z12.agency', 'optigenius.pro', 'xtream.space')
+
+
+def iso():
+    return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def lancer(cmd, timeout=180):
+    return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+
+
+def ip_vps():
+    """Adresse IPv4 publique du VPS (source de la route par défaut), ou MONDEV_VPS_IP si posée."""
+    v = os.environ.get('MONDEV_VPS_IP', '').strip()
+    if not v:
+        r = lancer(['ip', '-4', 'route', 'get', '1.1.1.1'], 10)
+        m = re.search(r'\bsrc (\d+\.\d+\.\d+\.\d+)', r.stdout or '')
+        v = m.group(1) if m else ''
+    try:
+        a = ipaddress.IPv4Address(v)
+        return str(a) if a.is_global else None
+    except ValueError:
+        return None
+
+
+def adresses(nom):
+    try:
+        return sorted({i[4][0] for i in socket.getaddrinfo(nom, 443, socket.AF_INET, socket.SOCK_STREAM)})
+    except OSError:
+        return []
+
+
+def noms_pris_ailleurs():
+    """server_name des sites nginx non gérés par ce script."""
+    pris = set()
+    for f in os.listdir(SITES) if os.path.isdir(SITES) else []:
+        if f.startswith(PREFIXE):
+            continue
+        try:
+            texte = open(os.path.join(SITES, f), encoding='utf-8', errors='replace').read()
+        except OSError:
+            continue
+        for m in re.finditer(r'server_name\s+([^;]+);', texte):
+            pris.update(x.lower() for x in m.group(1).split())
+    return pris
+
+
+def vhost(domaine, pid, noms, https):
+    acme = '  location /.well-known/acme-challenge/ { root %s; }\n' % WEBROOT
+    entete = '# Géré par mondev-domaines : production de %s sur le domaine du client. Ne pas modifier à la main.\n' % pid
+    if not https:
+        return (entete + 'server {\n  listen 80;\n  listen [::]:80;\n  server_name %s;\n%s'
+                '  location / { return 503; }\n}\n') % (' '.join(noms), acme)
+    cert = os.path.join(LE, 'live', PREFIXE + domaine)
+    return (entete +
+            'server {\n  listen 443 ssl;\n  listen [::]:443 ssl;\n  server_name {noms};\n'
+            '  access_log /var/log/nginx/mondev-clients.access.log;\n'
+            '  error_log /var/log/nginx/mondev-clients.error.log;\n'
+            '  limit_req zone=mondev_rl burst=120 nodelay;\n  limit_req_status 429;\n'
+            '  client_max_body_size 1m;\n'
+            '  ssl_certificate {cert}/fullchain.pem;\n  ssl_certificate_key {cert}/privkey.pem;\n'
+            '  include {le}/options-ssl-nginx.conf;\n  ssl_dhparam {le}/ssl-dhparams.pem;\n'
+            '  location / {\n'
+            '    proxy_pass http://unix:{sock}:/a/{pid}/;\n'
+            '    proxy_http_version 1.1;\n'
+            '    proxy_set_header Host $host;\n'
+            '    proxy_set_header X-Forwarded-Proto $scheme;\n'
+            '    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n'
+            '    proxy_set_header X-Mondev-Domaine 1;\n'
+            '    proxy_set_header Connection "";\n'
+            '    proxy_redirect /a/{pid}/ /;\n'
+            '    proxy_cookie_path /a/{pid}/ /;\n'
+            '    proxy_read_timeout 90s;\n'
+            '  }\n}\n'
+            'server {\n  listen 80;\n  listen [::]:80;\n  server_name {noms};\n{acme}'
+            '  location / { return 301 https://$host$request_uri; }\n}\n'
+            ).replace('{noms}', ' '.join(noms)).replace('{cert}', cert).replace('{le}', LE) \
+             .replace('{sock}', SOCK).replace('{pid}', pid).replace('{acme}', acme)
+
+
+def ecrire_vhost(domaine, contenu):
+    """Écrit le vhost, nginx -t, recharge ; remet l'ancien fichier si la configuration est refusée."""
+    f = os.path.join(SITES, PREFIXE + domaine)
+    ancien = open(f, encoding='utf-8').read() if os.path.exists(f) else None
+    if ancien == contenu:
+        return None
+    with open(f + '.tmp', 'w', encoding='utf-8') as o:
+        o.write(contenu)
+    os.chmod(f + '.tmp', 0o644)
+    os.replace(f + '.tmp', f)
+    t = lancer(['nginx', '-t'], 30)
+    if t.returncode != 0:
+        if ancien is None:
+            os.remove(f)
+        else:
+            with open(f, 'w', encoding='utf-8') as o:
+                o.write(ancien)
+        return 'configuration nginx refusée'
+    r = lancer(['systemctl', 'reload', 'nginx'], 30)
+    return None if r.returncode == 0 else 'rechargement de nginx impossible'
+
+
+def retirer_vhost(domaine):
+    f = os.path.join(SITES, PREFIXE + domaine)
+    if os.path.exists(f):
+        os.remove(f)
+        if lancer(['nginx', '-t'], 30).returncode == 0:
+            lancer(['systemctl', 'reload', 'nginx'], 30)
+
+
+def certificat(domaine, noms):
+    cmd = ['certbot', 'certonly', '--webroot', '-w', WEBROOT, '--cert-name', PREFIXE + domaine,
+           '--non-interactive', '--agree-tos', '--keep-until-expiring', '--expand']
+    for n in noms:
+        cmd += ['-d', n]
+    r = lancer(cmd, 240)
+    if r.returncode == 0:
+        return None
+    dernier = [l for l in (r.stderr or r.stdout or '').splitlines() if l.strip()]
+    return 'certificat refusé : ' + (dernier[-1][:200] if dernier else 'certbot a échoué')
+
+
+def repond(domaine):
+    try:
+        req = urllib.request.Request('https://%s/' % domaine, method='GET', headers={'User-Agent': 'mondev-domaines'})
+        with urllib.request.urlopen(req, timeout=20, context=ssl.create_default_context()) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+    except Exception:  # noqa: BLE001 - toute autre erreur = ne répond pas
+        return None
+
+
+def un_domaine(domaine, pid, ip, pris):
+    e = {'pid': pid, 'le': iso(), 'ip': ip}
+    if not DOMAINE_RE.match(domaine) or not PID_RE.match(pid):
+        return dict(e, etat='erreur', message='Nom de domaine ou projet invalide.')
+    if any(domaine == r or domaine.endswith('.' + r) for r in RESERVES) or domaine in pris:
+        return dict(e, etat='erreur', message='Ce nom est déjà utilisé par un autre site du serveur.')
+    if not ip:
+        return dict(e, etat='erreur', message='Adresse du serveur introuvable.')
+    trouve = adresses(domaine)
+    e['dns'] = trouve
+    if trouve != [ip]:
+        return dict(e, etat='dns_attente', message='Le domaine ne pointe pas encore sur le serveur.')
+    noms = [domaine]
+    www = 'www.' + domaine
+    if www not in pris and adresses(www) == [ip]:
+        noms.append(www)
+    e['noms'] = noms
+    err = ecrire_vhost(domaine, vhost(domaine, pid, noms, False)) if not os.path.exists(
+        os.path.join(LE, 'live', PREFIXE + domaine, 'fullchain.pem')) else None
+    if err:
+        return dict(e, etat='erreur', message=err)
+    err = certificat(domaine, noms)
+    if err:
+        return dict(e, etat='certificat_echec', message=err)
+    err = ecrire_vhost(domaine, vhost(domaine, pid, noms, True))
+    if err:
+        return dict(e, etat='erreur', message=err)
+    code = repond(domaine)
+    if code is None or code >= 500:
+        return dict(e, etat='erreur', message='Le site ne répond pas encore sur https://%s/ (code %s).' % (domaine, code))
+    return dict(e, etat='en_ligne', message='En ligne sur https://%s/.' % domaine, code=code)
+
+
+def lire_json(f, defaut):
+    try:
+        with open(f, encoding='utf-8') as o:
+            return json.load(o)
+    except (OSError, ValueError):
+        return defaut
+
+
+def ecrire_etat(etat):
+    tmp = ETAT + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as o:
+        json.dump(etat, o, ensure_ascii=False, indent=1)
+    os.chmod(tmp, 0o640)
+    try:
+        st = os.stat(PUB)
+        os.chown(tmp, st.st_uid, st.st_gid)
+    except OSError:
+        pass
+    os.replace(tmp, ETAT)
+
+
+def main(argv):
+    os.makedirs(PUB, exist_ok=True)
+    with open(os.path.join(PUB, '.domaines.verrou'), 'w') as v:
+        fcntl.flock(v, fcntl.LOCK_EX)
+        ip = ip_vps()
+        etat = lire_json(ETAT, {})
+        etat = {'ip': ip, 'le': iso(), 'domaines': etat.get('domaines', {}) if isinstance(etat.get('domaines'), dict) else {}}
+        if '--ip' in argv:
+            ecrire_etat(etat)
+            return 0
+        voulu = lire_json(DEMANDE, {}).get('domaines', {})
+        voulu = {d: p for d, p in voulu.items() if isinstance(d, str) and isinstance(p, str)} if isinstance(voulu, dict) else {}
+        pris = noms_pris_ailleurs()
+        nouveau = {}
+        for d, pid in sorted(voulu.items())[:50]:
+            try:
+                nouveau[d] = un_domaine(d, pid, ip, pris)
+            except Exception as x:  # noqa: BLE001 - un domaine en échec ne bloque pas les autres
+                nouveau[d] = {'pid': pid, 'le': iso(), 'etat': 'erreur', 'message': 'Erreur inattendue : %s' % type(x).__name__}
+        for d in etat['domaines']:
+            if d not in voulu and DOMAINE_RE.match(d):
+                retirer_vhost(d)
+        etat['domaines'] = nouveau
+        ecrire_etat(etat)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

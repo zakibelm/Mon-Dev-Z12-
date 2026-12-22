@@ -1,0 +1,7 @@
+[Unit]
+Description=Surveille la liste des domaines clients demandés (écrite par mondev-api)
+[Path]
+PathChanged=/var/lib/mondev-publication/domaines.json
+Unit=mondev-domaines.service
+[Install]
+WantedBy=multi-user.target

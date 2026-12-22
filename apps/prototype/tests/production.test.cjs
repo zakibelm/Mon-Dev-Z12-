@@ -26,6 +26,7 @@ const f = path.join(process.env.DATA_DIR, 'notes.json');
 const lire = () => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return []; } };
 http.createServer((req, res) => {
   if (req.url === '/api/env') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ sansDemo: process.env.MONDEV_SANS_DEMO || null, installation: process.env.MONDEV_CODE_INSTALLATION || null })); }
+  if (req.url === '/api/sortie') { res.writeHead(302, { Location: '/merci', 'Set-Cookie': 'sid=1; Path=/; HttpOnly' }); return res.end(); }
   if (req.url === '/api/notes' && req.method === 'GET') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(lire())); }
   if (req.url === '/api/notes' && req.method === 'POST') {
     let b = ''; req.on('data', (d) => { b += d; });
@@ -93,6 +94,18 @@ test('pré-vérification CORS : 204 sans passer par le back-end', async () => {
   assert.match(r.headers['access-control-allow-methods'], /POST/);
 });
 
+test('domaine du client (X-Mondev-Domaine: 1) : redirections et cookies à la racine ; sinon sous /a/<projet>', async () => {
+  const d = await appel(base + '/api/sortie', { headers: { 'X-Mondev-Domaine': '1' } });
+  assert.strictEqual(d.status, 302);
+  assert.strictEqual(d.headers.location, '/merci');
+  assert.match(String(d.headers['set-cookie']), /Path=\/(;|$)/);
+  const a = await appel(base + '/api/sortie');
+  assert.strictEqual(a.headers.location, base + '/merci');
+  assert.match(String(a.headers['set-cookie']), new RegExp('Path=' + base + '/'));
+  // Autre valeur que « 1 » : ignorée.
+  assert.strictEqual((await appel(base + '/api/sortie', { headers: { 'X-Mondev-Domaine': 'oui' } })).headers.location, base + '/merci');
+});
+
 test('pas de page statique servie par l’API de production', async () => {
   assert.strictEqual((await appel(base + '/index.html')).status, 404);
 });
@@ -127,3 +140,4 @@ test('erreur de démarrage : aucun journal du serveur exposé au public', async 
   assert.strictEqual(r.status, 502);
   assert.ok(!r.body.includes('SECRET_INTERNE'));
 });
+

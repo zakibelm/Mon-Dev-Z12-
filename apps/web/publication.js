@@ -81,7 +81,13 @@
         rv.addEventListener('click', function () { action('Vérification…', 'POST', base + '/verifier', {}); });
         var ra = el('div', 'at-actions'); ra.appendChild(rv); corps.appendChild(ra);
       }
-      if (v.api) { corps.appendChild(el('div', 'at-empty', 'API de production (SQLite sur le VPS) : ' + v.api)); }
+      // Un seul lien par étape : l'adresse technique de la production (api) n'est plus affichée ; le lien public est le domaine du client.
+      var lienDomaine = null;
+      if (v.destination && v.destination.type === 'domaine') {
+        var de = v.domaine_etat || {};
+        corps.appendChild(el('div', 'at-empty', 'Domaine perso : ' + v.destination.domaine + ' · ' + (de.etat === 'en_ligne' ? 'en ligne ✓' : de.message || 'vérification en cours')));
+        lienDomaine = de.etat === 'en_ligne' ? 'https://' + v.destination.domaine + '/' : null;
+      }
 
       // Choix du back-end livré avec le dépôt (par défaut : rester sur le SQLite du VPS).
       var fs = el('fieldset', 'at-choix-base'); fs.appendChild(el('legend', null, 'Données du projet livré'));
@@ -93,6 +99,7 @@
       function choix() { var c = fs.querySelector('input:checked'); return c ? c.value : 'vps'; }
 
       var acts2 = el('div', 'at-actions');
+      if (lienDomaine) { acts2.appendChild(lien(lienDomaine, 'Ouvrir le site')); }
       if (!v.github) {
         var lab = el('label', 'at-mode-lab', 'Nom du dépôt GitHub (privé)'); var inp = document.createElement('input');
         inp.type = 'text'; inp.id = 'depot-' + pr.id; inp.value = v.nom_propose || ''; inp.maxLength = 100; inp.autocomplete = 'off'; inp.spellcheck = false;
@@ -195,7 +202,6 @@
         }
         zone.appendChild(card);
       });
-      zone.appendChild(el('p', 'sub', 'Back-ends de production : ' + (e.prod_base || '') + '/a/<projet>/api/'));
     }
     charger(true);
   }

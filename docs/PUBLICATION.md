@@ -62,4 +62,12 @@ ancien projet démarre donc avec ces lignes. Les nouvelles constructions sautent
 ## Fenêtre « Déployer » (page Prototypes)
 
 Le bouton « Déployer » ouvre une fenêtre à trois choix : **Domaine perso** (par défaut, avec le nom de domaine), **Vercel**, **Plus tard**. Rien ne part avant le clic sur « Déployer » (« Enregistrer » pour « Plus tard »). Ordre des étapes : version validée si besoin, dépôt GitHub privé si besoin (`POST /api/prototypes/<projet>/livrer`), puis le choix (`POST /api/publication/<projet>/destination`). « Plus tard » valide si besoin puis marque le projet (`POST /api/publication/<projet>/attente`), sans GitHub ni Vercel. Vercel non connecté : refus avant tout envoi. Si une étape échoue après une étape réussie, la carte montre l'état réel et « Déployer » reprend la suite.
-Limite connue : pour « Domaine perso », le nom est enregistré mais l'hébergement du site sur le VPS (DNS, nginx, certificat) n'est pas encore branché ; la fenêtre et la carte le disent.
+### Domaine perso (projet full stack validé)
+
+1. Dans la fenêtre, Zaki saisit le domaine du client. La carte affiche le réglage DNS à faire chez le registraire : un enregistrement A pour « @ » (et « www ») vers l'adresse IPv4 du VPS.
+2. L'API écrit l'état voulu dans `/var/lib/mondev-publication/domaines.json` (domaine → projet, aucune commande). `mondev-domaines.path` lance `mondev-domaines` (root).
+3. `mondev-domaines` : motifs stricts ; refus des domaines réservés (z12labs.cloud, z12.agency, optigenius.pro, xtream.space) et des noms déjà servis par un autre site du VPS ; DNS vers l'IP du VPS, sinon « en attente du DNS » ; vhost HTTP (défi ACME), certificat Let's Encrypt (`certbot --webroot`, nom `mondev-client-<domaine>`), vhost HTTPS (`proxy_pass` vers `/a/<projet>/` du service de production, en-tête `X-Mondev-Domaine: 1`, redirections et cookies ramenés à la racine) ; `nginx -t` avant chaque rechargement, ancien fichier remis en cas de refus ; vérification que https://<domaine>/ répond. Résultat dans `domaines-etat.json`.
+4. « Vérifier le domaine » (page Prototypes) relance la vérification une fois le DNS réglé. Retirer la validation ou choisir « Plus tard » retire le vhost.
+
+Le vhost api.z12labs.cloud efface l'en-tête `X-Mondev-Domaine`. L'adresse api reste technique (interfaces Vercel), elle n'est plus affichée dans Mon Dev.
+Limite : site vitrine (Front-end) sur domaine perso pas encore branché ; Vercel en attendant.

@@ -26,7 +26,7 @@ function chromium() {
   return null;
 }
 const NAV = chromium();
-const VALIDE = 'p-20261222-014438-50bd', NEUF = 'p-20261221-120000-aaaa';
+const VALIDE = 'p-20261222-014438-50bd', NEUF = 'p-20261221-120000-aaaa', VITRINE = 'p-20261220-100000-cccc';
 
 function html(connexions) {
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><style>${fs.readFileSync(path.join(WEB, 'etabli.css'), 'utf8').replace(/@font-face\{[^}]*\}/g, '')}</style></head>
@@ -35,7 +35,8 @@ window.appels = [];
 window.fetch = function (u, o) { var m = (o && o.method) || 'GET'; if (m === 'POST') appels.push(m + ' ' + u + ' ' + (o.body || ''));
   var j = u === '/api/prototypes' ? { disponible: true, prototypes: [
       { id: '${VALIDE}', titre: 'Salon', mode: 'fullstack', statut: 'retire', espace: 'autonome', lien: '#', valide: true, github: null, destination: null },
-      { id: '${NEUF}', titre: 'Vitrine', mode: 'front', statut: 'ouvert', espace: 'supervise', lien: '#', valide: false }] }
+      { id: '${NEUF}', titre: 'Salon 2', mode: 'fullstack', statut: 'ouvert', espace: 'supervise', lien: '#', valide: false, ip: '203.0.113.10' },
+      { id: '${VITRINE}', titre: 'Vitrine', mode: 'front', statut: 'ouvert', espace: 'supervise', lien: '#', valide: false }] }
     : u === '/api/publication/connexions' ? ${JSON.stringify(connexions)} : { vercel: { url: 'https://vitrine.vercel.app' } };
   return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(j); } }); };
 </script><script>${fs.readFileSync(path.join(WEB, 'prototypes.js'), 'utf8')}</script>
@@ -63,7 +64,7 @@ test('fenêtre Déployer : domaine perso, Vercel, plus tard ; rien ne part avant
     await p.fill('.md-dep-domaine', ' https://Vitrine-Test.ca/ '); await p.click('.md-dep-bas .btn');
     await p.waitForSelector('dialog.md-deployer', { state: 'detached' });
     assert.deepStrictEqual(await appels(p), [`POST /api/prototypes/${NEUF}/livrer {}`, `POST /api/publication/${NEUF}/destination {"type":"domaine","domaine":"vitrine-test.ca"}`]);
-    assert.match(await p.textContent(`[data-prototype="${NEUF}"] [role=status]`), /pas encore en ligne/i);
+    assert.match(await p.textContent(`[data-prototype="${NEUF}"] [role=status]`), /203\.0\.113\.10/);
     await p.close();
 
     // Vercel : refusé avant tout envoi quand Vercel n'est pas connecté ; sinon GitHub puis Vercel.
@@ -83,6 +84,12 @@ test('fenêtre Déployer : domaine perso, Vercel, plus tard ; rien ne part avant
     await p.check('input[value="attente"]'); await p.click('.md-dep-bas .btn');
     await p.waitForSelector('dialog.md-deployer', { state: 'detached' });
     assert.deepStrictEqual(await appels(p), [`POST /api/prototypes/${NEUF}/valider {}`, `POST /api/publication/${NEUF}/attente {"attente":true}`]);
+    await p.close();
+
+    // Site vitrine : « Domaine perso » désactivé, Vercel proposé par défaut.
+    p = await ouvrir(nav, VITRINE);
+    assert.strictEqual(await p.isDisabled('input[value="domaine"]'), true);
+    assert.strictEqual(await p.isChecked('input[value="vercel"]'), true);
     await p.close();
 
     // Annuler : la fenêtre se ferme, aucun appel.

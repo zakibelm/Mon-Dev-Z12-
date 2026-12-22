@@ -567,7 +567,10 @@ function creerService(options) {
     if (chemin === '/') return page(res, 200, 'API Mon Dev Z12', '<p>Back-ends de production des projets Mon Dev Z12.</p>');
     const m = ROUTE_PROD.exec(chemin);
     if (!m || !teteValidee(m[1])) return page(res, 404, 'Projet introuvable', '<p>Aucun projet de production a cette adresse.</p>', CORS);
-    const prefixe = '/a/' + m[1];
+    // Domaine du client (vhost nginx géré par mondev-domaines) : nginx retire /a/<projet> et pose X-Mondev-Domaine: 1.
+    // Les adresses renvoyées au navigateur (redirections, cookies, script injecté) sont alors à la racine du domaine.
+    // Le vhost api.z12labs.cloud efface cet en-tête ; un en-tête forgé ne change que les réponses de son auteur.
+    const prefixe = req.headers['x-mondev-domaine'] === '1' ? '' : '/a/' + m[1];
     if (req.method === 'OPTIONS') {
       res.writeHead(204, Object.assign({ 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, Accept', 'Access-Control-Max-Age': '600', 'Cache-Control': 'no-store' }, CORS));

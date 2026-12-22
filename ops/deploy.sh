@@ -71,6 +71,9 @@ put "$S/ops/systemd/mondev-api.service.d/prototype.conf" /etc/systemd/system/mon
 put "$S/ops/systemd/mondev-api.service.d/publication.conf" /etc/systemd/system/mondev-api.service.d/publication.conf
 # Back-ends de production (api.z12labs.cloud) : meme programme que le prototype, mode production.
 put "$S/ops/systemd/mondev-production.service" /etc/systemd/system/mondev-production.service
+# Domaines des clients (production sur le domaine du client) : réconciliateur root déclenché par mondev-api.
+put "$S/ops/systemd/mondev-domaines.service" /etc/systemd/system/mondev-domaines.service
+put "$S/ops/systemd/mondev-domaines.path" /etc/systemd/system/mondev-domaines.path
 BR=${MONDEV_BROWSER_DIR:-/opt/mondev-browser}
 for f in package.json package-lock.json; do put "$S/ops/browser/$f" "$BR/$f"; done
 if [ -f /etc/letsencrypt/live/prototype.z12labs.cloud/fullchain.pem ]; then
@@ -104,6 +107,8 @@ nginx -t
 systemctl reload nginx
 systemctl daemon-reload
 systemctl restart mondev-api
+systemctl enable --now mondev-domaines.path >/dev/null 2>&1 || echo "ATTENTION : mondev-domaines.path non active" >&2
+/usr/local/sbin/mondev-domaines --ip || echo "ATTENTION : adresse du VPS non ecrite" >&2
 v=$(/opt/mondev-conso/node_modules/.bin/ccusage --version 2>/dev/null || true)
 if [ "$v" != "ccusage $(sed -n 's/.*"ccusage": "\(.*\)".*/\1/p' "$S/ops/conso/package.json")" ]; then
   (cd /opt/mondev-conso && npm ci --ignore-scripts --no-audit --no-fund --omit=dev >/dev/null) || echo "ATTENTION : installation de ccusage impossible" >&2

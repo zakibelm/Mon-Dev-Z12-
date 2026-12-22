@@ -469,6 +469,14 @@ function vueProjet(c, pid) {
   if (p.vercel) v.vercel = { projet: p.vercel.projet, url: p.vercel.url, le: p.vercel.le, etat: p.vercel.etat, tete: p.vercel.tete };
   if (p.production) v.production = p.production;
   v.destination = p.destination || null;
+  // Domaine du client : état écrit par mondev-domaines (root), et adresse du serveur pour le réglage DNS.
+  const dom = lireJson(path.join(c.etat, 'domaines-etat.json'), {});
+  v.ip = typeof dom.ip === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(dom.ip) ? dom.ip : null;
+  if (p.destination && p.destination.type === 'domaine') {
+    const e = (dom.domaines || {})[p.destination.domaine];
+    v.domaine_etat = e && e.pid === pid ? { etat: String(e.etat || ''), message: String(e.message || ''), le: e.le || null,
+      dns: Array.isArray(e.dns) ? e.dns.slice(0, 8) : [], noms: Array.isArray(e.noms) ? e.noms.slice(0, 2) : [] } : { etat: 'en_cours', message: 'Vérification en cours.' };
+  }
   v.nom_propose = p.github && p.github.depot ? p.github.depot.split('/')[1] : slug((projetBrut(c, pid) || {}).titre);
   return v;
 }
@@ -493,6 +501,7 @@ async function valider(c, pid) {
   const tete = await teteGit(path.join(c.projets, pid));
   const type = brut.mode_eff === 'front' ? 'front' : 'fullstack';
   majProjet(c, pid, (p) => Object.assign(p, { valide: true, valide_le: ISO(), tete, type, reserves: reservesRelecture(brut) }));
+  if ((lireEtat(c).projets[pid] || {}).destination) demanderDomaines(c); // nouvelle version validée : le domaine la sert de nouveau
   return vueProjet(c, pid);
 }
 // Preuve que la version de production répond vraiment (service mondev-production) après la validation.
@@ -519,6 +528,7 @@ async function verifierProduction(c, fetchFn, pid) {
 }
 function retirerValidation(c, pid) {
   majProjet(c, pid, (p) => Object.assign(p, { valide: false }));
+  demanderDomaines(c); // le domaine du client cesse de servir cette version
   return vueProjet(c, pid);
 }
 
@@ -596,8 +606,31 @@ async function choisirDestination(c, fetchFn, pid, { type, domaine }) {
     d.domaine = String(domaine || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
     if (!DOMAINE_RE.test(d.domaine)) { const e = new Error('domaine'); e.status = 422; throw e; }
   }
+  if (type === 'domaine' && p.type === 'front') { const e = new Error('domaine_front'); e.status = 422; throw e; }
+  if (type === 'domaine') {
+    const deja = Object.entries(lireEtat(c).projets).find(([id, q]) => id !== pid && q.destination && q.destination.type === 'domaine' && q.destination.domaine === d.domaine);
+    if (deja) { const e = new Error('domaine_pris'); e.status = 409; throw e; }
+  }
   if (type === 'vercel') await deployerVercel(c, fetchFn, pid);
   majProjet(c, pid, (q) => Object.assign(q, { destination: d }));
+  demanderDomaines(c);
+  return vueProjet(c, pid);
+}
+
+// Liste voulue des domaines clients (domaine -> projet), lue par mondev-domaines (root, via mondev-domaines.path).
+// Réécrite à chaque changement ou demande de vérification : elle ne contient aucune commande.
+function demanderDomaines(c) {
+  const domaines = {};
+  for (const [pid, q] of Object.entries(lireEtat(c).projets)) {
+    if (q.valide && q.type !== 'front' && q.destination && q.destination.type === 'domaine' && DOMAINE_RE.test(q.destination.domaine || '')) domaines[q.destination.domaine] = pid;
+  }
+  ecrireJson(path.join(c.etat, 'domaines.json'), { demande: ISO(), domaines });
+}
+
+function verifierDomaine(c, pid) {
+  const p = lireEtat(c).projets[pid] || {};
+  if (!p.destination || p.destination.type !== 'domaine') { const e = new Error('pas_de_domaine'); e.status = 409; throw e; }
+  demanderDomaines(c);
   return vueProjet(c, pid);
 }
 
@@ -621,7 +654,8 @@ const ERREURS = {
   vercel_non_connecte: 'Vercel n’est pas connecté (Paramètres > Connexions).', github_dabord: 'Envoie d’abord le projet sur GitHub.',
   version_depassee: 'Le projet a été reconstruit depuis la validation. Dans la carte du projet, retire la validation, puis valide et livre la nouvelle version.',
   production_pas_prete: 'La version est validée, mais la production ne répond pas encore : rien n’est parti sur GitHub. Réessaie dans un instant.',
-  destination: 'Choix inconnu.', domaine: 'Nom de domaine invalide (exemple : salon-exemple.ca).',
+  destination: 'Choix inconnu.', domaine_front: 'Domaine perso pour un site vitrine : pas encore branché. Choisis Vercel pour l’instant.',
+  domaine_pris: 'Ce domaine est déjà choisi pour un autre projet.', pas_de_domaine: 'Aucun domaine perso choisi pour ce projet.', domaine: 'Nom de domaine invalide (exemple : salon-exemple.ca).',
   nom: 'Nom de dépôt invalide (lettres minuscules, chiffres, tirets).', sans_index: 'Le projet n’a pas de page index.html.',
   limite: 'Le projet dépasse la taille autorisée.', secrets_export: 'Un fichier contient ce qui ressemble à un secret : envoi refusé.',
   fournisseur: 'Le fournisseur a refusé la demande.', depot_vide: 'Le dépôt créé n’est pas encore prêt. Réessaie.',
@@ -668,7 +702,7 @@ function routes(req, res, allowWrite, send, opts) {
       if (err) return send(res, 422, { error: 'jeton_format', message: 'Ce jeton n’a pas le format attendu.' });
       return send(res, 200, await etatConnexions(c, fetchFn, true));
     }
-    const m = /^\/api\/publication\/(p-\d{8}-\d{6}-[0-9a-f]{4})(?:\/(valider|verifier|github|vercel|export|compromis|attente|destination))?(\?choix=(?:vps|client))?$/.exec(u);
+    const m = /^\/api\/publication\/(p-\d{8}-\d{6}-[0-9a-f]{4})(?:\/(valider|verifier|github|vercel|export|compromis|attente|destination|verifier-domaine))?(\?choix=(?:vps|client))?$/.exec(u);
     if (!m) return send(res, 404, { error: 'not_found' });
     const [, pid, action, q] = m;
     if (!action) return req.method === 'GET' ? send(res, 200, vueProjet(c, pid)) : send(res, 405, { error: 'method' });
@@ -693,8 +727,10 @@ function routes(req, res, allowWrite, send, opts) {
       // « Plus tard » : la mise en ligne attend l'accord du client. Simple marque datée, rien n'est publié.
       if (!(lireEtat(c).projets[pid] || {}).valide) return send(res, 409, { error: 'non_valide', message: ERREURS.non_valide });
       majProjet(c, pid, (p) => Object.assign(p, { attente: null, destination: corps.attente === false ? (p.destination && p.destination.type === 'attente' ? null : p.destination || null) : { type: 'attente', le: ISO() } }));
+      demanderDomaines(c);
       return send(res, 200, vueProjet(c, pid));
     }
+    if (action === 'verifier-domaine') return send(res, 200, verifierDomaine(c, pid));
     if (action === 'destination') return send(res, 200, await choisirDestination(c, fetchFn, pid, { type: corps.type, domaine: corps.domaine }));
     if (action === 'github') return send(res, 200, await publierGithub(c, fetchFn, pid, { nom: corps.nom, choix: corps.choix }));
     return send(res, 200, await deployerVercel(c, fetchFn, pid));
@@ -703,4 +739,4 @@ function routes(req, res, allowWrite, send, opts) {
 }
 
 module.exports = { accepterCompromis, choisirDomaine, routes, config, retirerDemo, orienterApi, configApi, construireExport, motifNonValidable, slug, DEPOTS, HEBERGEURS,
-  enregistrerJeton, jeton, valider, verifierProduction, vueProjet, publierGithub, livrer, choisirDestination, deployerVercel, etatConnexions, ERREURS };
+  enregistrerJeton, jeton, valider, verifierProduction, vueProjet, publierGithub, livrer, choisirDestination, demanderDomaines, verifierDomaine, deployerVercel, etatConnexions, ERREURS };
