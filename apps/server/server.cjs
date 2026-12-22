@@ -510,7 +510,7 @@ function cleanMission(m) {
   const liste = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string').slice(0, 20).map((x) => x.slice(0, 300)) : []);
   const r = m.rapport && typeof m.rapport === 'object' ? m.rapport : null;
   return { statut: t(m.statut, 20), etapes: Number.isInteger(m.etapes) ? m.etapes : 0, budget: Number.isInteger(m.budget) ? m.budget : 0,
-    raison: t(m.raison, 300), journal: Array.isArray(m.journal) ? m.journal.slice(-8).map((l) => ({ texte: t(l && l.texte, 300) })) : [],
+    raison: t(m.raison, 300), debut: t(m.debut, 25), fin: t(m.fin, 25), journal: Array.isArray(m.journal) ? m.journal.slice(-8).map((l) => ({ texte: t(l && l.texte, 300) })) : [],
     rapport: r ? { verifie: liste(r.verifie), non_verifie: liste(r.non_verifie), points_faibles: liste(r.points_faibles), a_revoir: liste(r.a_revoir) } : null };
 }
 

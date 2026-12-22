@@ -73,3 +73,14 @@ Vérifié par l'exécuteur : `✅ Tests du projet · 5 tests · 4 réussis · 1 
 | Carte : ancien « Mission terminée » après une reprise à la main | Mention « Ce résumé date de la mission… » quand le projet a été repris après la fin de la mission | Pas de confusion avec l'état actuel |
 
 Contrôles : Python 210/210, Node 141/141.
+
+## Retour du test de 19 h : 12 tests sur 12 dans un vrai navigateur
+
+Vérifié par l'exécuteur sur le VPS : `✅ Tests du projet · 12 tests · 12 réussis · 0 ignoré`, dans le navigateur du banc. Défaut restant corrigé :
+
+| Problème | Action | Résultat |
+|---|---|---|
+| La mention « Ce résumé date de la mission » ne s'affichait pas : `cleanMission()` ne transmettait pas les dates de la mission | `debut` et `fin` transmis (bornés à 25 caractères), test serveur ajouté | La carte peut comparer la reprise et la fin de mission |
+
+Erreur de consigne : la remarque du propriétaire (rédigée par Claude) donnait « Barbe, 30 min » alors que le site affichait 20 min ; le constructeur a suivi la remarque. À trancher par le propriétaire.
+Contrôles : Node 141/141 (test serveur complété).
