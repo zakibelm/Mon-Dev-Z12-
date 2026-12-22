@@ -67,14 +67,14 @@
         });
       }
       if (p.valide) {
-        k.appendChild(el('div', 'at-empty', p.github ? 'Livré sur GitHub : ' + p.github.depot + '. Prochaine étape, à ta demande : la mise en ligne (domaine du client ou Vercel).' : 'Version validée, pas encore envoyée sur GitHub.'));
+        k.appendChild(el('div', 'at-empty', p.github ? 'Livré sur GitHub : ' + p.github.depot + '. Prochaine étape, à ta demande : la mise en ligne (domaine du client, hébergé sur le VPS).' : 'Version validée, pas encore envoyée sur GitHub.'));
         if (p.github) { var d = el('a', 'at-btn2', 'Ouvrir le dépôt'); d.href = p.github.url; d.target = '_blank'; d.rel = 'noopener noreferrer'; acts.appendChild(d); }
       }
       // Un clic : version figée, dépôt GitHub privé créé et rempli. La mise en ligne reste une demande à part.
       if ((p.mode === 'fullstack' || p.mode === 'front') && (p.valide ? !p.github : p.statut !== 'retire')) {
         bouton(p.valide ? 'Livrer sur GitHub' : 'Valider et livrer', 'btn', function (b) {
           var texte = (p.valide ? 'La version validée de « ' + p.titre + ' » va être envoyée' : 'Cette version de « ' + p.titre + ' » devient la version validée, puis elle est envoyée')
-            + ' dans un dépôt GitHub privé. Le prototype de démonstration sera ensuite effacé. La mise en ligne (domaine du client ou Vercel) se fait après, à ta demande. Continuer ?';
+            + ' dans un dépôt GitHub privé. Le prototype de démonstration sera ensuite effacé. La mise en ligne (domaine du client, hébergé sur le VPS) se fait après, à ta demande. Continuer ?';
           if (!confirm(texte)) { return; }
           b.disabled = true; msg.textContent = 'Validation, puis envoi sur GitHub…';
           req('POST', '/api/prototypes/' + p.id + '/livrer').then(function (r) {

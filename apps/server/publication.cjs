@@ -550,7 +550,7 @@ async function publierGithub(c, fetchFn, pid, { nom, choix }) {
 
 // « Valider et livrer » : fige la version (si ce n'est pas déjà fait), vérifie la production, puis crée le dépôt
 // GitHub privé et y pousse cette version. Un seul clic du propriétaire vaut accord pour ces trois étapes.
-// La mise en ligne (domaine du client ou Vercel) n'en fait pas partie : elle reste à sa demande.
+// La mise en ligne (domaine du client sur le VPS, ou Vercel au besoin) n'en fait pas partie : elle reste à sa demande.
 async function livrer(c, fetchFn, pid) {
   if (!jeton(c, 'github').valeur) { const e = new Error('github_non_connecte'); e.status = 412; throw e; }
   const p = lireEtat(c).projets[pid] || {};
