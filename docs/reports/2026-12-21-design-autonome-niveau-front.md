@@ -126,3 +126,13 @@ Contrôles : Python 215/215, Node 142/142.
 
 Vérifié par l'exécuteur : ✅ 75 tests sur 75, 9 autres contrôles verts, semaine simulée et semaine suivante conformes, 5 réservations simultanées (1 acceptée, 4 refusées). Non validé : 2 remarques high (règle D13).
 Correctif Mon Dev : au téléphone, la bulle « Remarques » cachait le champ de l'heure ; elle s'efface pendant la saisie dans un champ du site (capture vérifiée à 390 px).
+
+## Correctif du 22 décembre : délai des tests et identifiants de démonstration
+
+| Problème | Action | Résultat |
+|---|---|---|
+| Solution complète du salon : « Tests du projet » en délai dépassé (95 tests en 82 s, ~30 ajoutés, limite 100 s) | Délai des tests 240 s (`prove.py`), limite 260 s (`proof_driver.py`), délai total du banc `PROOF_BANK_TIMEOUT` = 620 s (+150 s avec les tests figés) ; test qui vérifie que la somme des limites du profil Full stack reste sous ce délai | Les gros projets ont le temps de faire tourner leurs tests |
+| 2 alertes de secrets : mot de passe fictif du compte de démonstration écrit en dur (`serveur/base.js`, tests) | Consigne : identifiants de démonstration générés au démarrage (crypto.randomBytes), montrés seulement sur la page de démonstration, jamais écrits dans le code, la base de départ ni les tests | Le contrôle des secrets reste aussi strict |
+
+Décision existante gardée : un échec du contrôle des secrets arrête la construction sans correction automatique (pas de renvoi des emplacements au constructeur).
+Contrôles : Python 215/215, Node 142/142.

@@ -106,10 +106,11 @@ class TestsFullStack(unittest.TestCase):
 class ProfilFront(unittest.TestCase):
     def test_profil_et_affichage(self):
         self.assertIn('tests_front', DRIVER.CHECKS['front'])
-        self.assertGreaterEqual(DRIVER.LIMIT['tests_front'], 120)
-        self.assertGreaterEqual(DRIVER.LIMIT['tests'], 120)
+        self.assertGreaterEqual(DRIVER.LIMIT['tests_front'], 260)
+        self.assertGreaterEqual(DRIVER.LIMIT['tests'], 260)
         # Le délai total du banc couvre la somme des limites du profil Full stack.
-        self.assertLess(sum(DRIVER.LIMIT[n] for n in DRIVER.CHECKS['fullstack']), 420)
+        self.assertLess(sum(DRIVER.LIMIT[n] for n in DRIVER.CHECKS['fullstack']), TURN.PROOF_BANK_TIMEOUT)
+        self.assertIn('jamais ecrits en dur', TURN.FULLSTACK_REGLES if hasattr(TURN, 'FULLSTACK_REGLES') else open(TURN.__file__, encoding='utf-8').read())
         self.assertIn('tests_front', TURN.PROOF_NAMES)
         # Pas de correction automatique en Front-end (décision existante) : un test en échec arrête la construction.
         self.assertNotIn('front', TURN.RETRYABLE_BY_MODE)

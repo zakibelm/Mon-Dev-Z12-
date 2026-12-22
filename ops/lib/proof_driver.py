@@ -21,7 +21,7 @@ CHECKS = {
                   'tests', 'contract', 'api', 'smoke', 'interface'),
 }
 LIMIT = {'nonempty': 5, 'html': 10, 'refs': 10, 'filler': 5, 'secrets': 15,
-         'tests': 120, 'tests_front': 120, 'contract': 10, 'api': 10, 'smoke': 45, 'frozen': 150,
+         'tests': 260, 'tests_front': 260, 'contract': 10, 'api': 10, 'smoke': 45, 'frozen': 150,
          'interface': 100}
 BANK = Path(__file__).resolve().parent
 # Navigateur du banc (playwright-core + chromium-headless-shell), monte en lecture seule

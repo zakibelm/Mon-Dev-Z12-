@@ -203,7 +203,7 @@ def node_tests():
     if modules:
         env['NODE_PATH']=':'.join(modules+([env['NODE_PATH']] if env.get('NODE_PATH') else []))
     if files:
-        p=run(['node','--test','--test-reporter=tap',*files],cwd=P,timeout=100,env=env)
+        p=run(['node','--test','--test-reporter=tap',*files],cwd=P,timeout=240,env=env)
     else:
         p=run(['node','--test','--test-reporter=tap'],cwd=folder,timeout=40,env=env)
     text=p.stdout.decode('utf-8','replace')
@@ -239,7 +239,7 @@ def front_tests():
     files = test_files()
     if not files:
         return ('warning', "{'tests': 0, 'pass': 0}")
-    p = run(['node', '--test', '--test-reporter=tap', *files], cwd=P, timeout=100, env=dict(os.environ))
+    p = run(['node', '--test', '--test-reporter=tap', *files], cwd=P, timeout=240, env=dict(os.environ))
     text = p.stdout.decode('utf-8', 'replace')
     nums = {key: int(n) for key, n in re.findall(r'^# (tests|pass|fail|skipped|cancelled) (\d+)$', text, re.M)}
     need(p.returncode == 0 and nums.get('pass', 0) > 0 and nums.get('fail') == 0 and nums.get('cancelled') == 0,
