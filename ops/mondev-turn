@@ -1354,7 +1354,7 @@ def atelier_proofs(project, pid, mode):
         extra = ['--frozen', frozen] if frozen else []
         run = as_orch('/usr/bin/python3', '-B', PROOF_BANK, project,
                       os.path.join(ART, pid + '-proofs'), mode, *extra,
-                      timeout=440 if frozen else 290)
+                      timeout=560 if frozen else 420)  # tests du projet : jusqu'à 120 s
         if run.returncode:
             return 'unavailable', None, []
         result = json.loads(run.stdout)
@@ -1811,6 +1811,10 @@ def proof_summary(pid, report, mode=None):
             continue
         counters, titles = proof_details(name, entry.get('reason'))
         item = {'controle': name, 'statut': status, 'compteurs': counters}
+        if status in ('fail', 'error') and not counters:
+            motif = proof_motif(entry.get('reason'))
+            if motif:
+                item['motif'] = motif
         if status in ('fail', 'error'):
             refs = [m for title in titles if isinstance(title, str)
                     for m in CONTRACT_ID.findall(title) if m in scopes]

@@ -194,10 +194,21 @@ def scan():
 def node_tests():
     # Full stack : tests du back-end dans serveur/. Mode Code : le projet n'a pas toujours de
     # dossier serveur/, les tests sont alors lancés à la racine du dépôt (avant : FileNotFoundError).
+    # Les tests peuvent aussi être rangés hors de serveur/ (ex. tests/serveur/) : le banc les cherche dans tout
+    # le projet (avant : 0 test trouvé, construction en échec sans que les tests aient tourné).
     folder=P/'serveur' if (P/'serveur').is_dir() and not (P/'serveur').is_symlink() else P
-    p=run(['node','--test','--test-reporter=tap'],cwd=folder,timeout=40)
+    files=test_files()
+    env=dict(os.environ)
+    modules=[str(d/'node_modules') for d in (P/'serveur', P) if (d/'node_modules').is_dir()]
+    if modules:
+        env['NODE_PATH']=':'.join(modules+([env['NODE_PATH']] if env.get('NODE_PATH') else []))
+    if files:
+        p=run(['node','--test','--test-reporter=tap',*files],cwd=P,timeout=100,env=env)
+    else:
+        p=run(['node','--test','--test-reporter=tap'],cwd=folder,timeout=40,env=env)
     text=p.stdout.decode('utf-8','replace')
     nums={key:int(n) for key,n in re.findall(r'^# (tests|pass|fail|skipped|cancelled) (\d+)$',text,re.M)}
+    need(nums.get('tests',0)>0,f'aucun test trouvé (dossiers test, tests ou __tests__, ou fichiers *.test.*); compteurs={nums}')
     need(p.returncode==0 and nums.get('pass',0)>0 and nums.get('fail')==0 and nums.get('cancelled')==0,
          f'code={p.returncode}; compteurs={nums}')
     return ('warning', str(nums)) if nums.get('skipped') else str(nums)

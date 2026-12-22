@@ -101,3 +101,13 @@ Contrôles : Node 142/142 (test de validation mis à jour selon D13, nouveau tes
 | La demande de la mission Full stack (2 023 caractères, 2 193 octets) a été refusée : nginx limitait `/api/` à 2 Ko, alors que l'API accepte 4 000 caractères ; l'Atelier affichait seulement « La demande n'a pas pu être enregistrée » | `client_max_body_size 16k` ; messages distincts pour 413 (trop longue) et 422 (refusée) dans l'Atelier ; test qui vérifie qu'une demande de 4 000 caractères accentués, avec thème et dossier, passe la limite | La demande du salon passe ; la vraie cause s'affiche |
 
 Contrôles : Python 213/213, Node 142/142.
+
+## Correctif : tests Full stack introuvables (mission « salon de coiffure » bloquée)
+
+| Problème | Action | Résultat |
+|---|---|---|
+| Le banc lançait `node --test` dans `serveur/` seulement ; le constructeur avait rangé ~36 tests dans `tests/serveur/` : « ❌ Tests du projet · 0 test », construction en échec, mission bloquée | `node_tests` utilise `test_files()` (tout le projet, hors node_modules, lib, sorties…) ; `NODE_PATH` vers `serveur/node_modules` ; délai 100 s (limite 120 s) ; navigateur du banc monté pour `tests` ; délai total du banc relevé (420 s, 560 s avec les tests figés) | Les tests sont trouvés où qu'ils soient |
+| Échec sans explication | « aucun test trouvé (dossiers test, tests ou __tests__, ou fichiers *.test.*) » ; le motif s'affiche dans la carte quand il n'y a pas de compteurs, et part au constructeur dans le retour des preuves | Cause visible et corrigeable |
+
+Non retenu : autoriser le constructeur à lancer `node --test` (permissions d'orch-exec sur le VPS, hors dépôt) ; le banc lui renvoie déjà les résultats et les motifs. Décision laissée au propriétaire.
+Contrôles : Python 214/214 (3 nouveaux tests Full stack), Node 142/142.

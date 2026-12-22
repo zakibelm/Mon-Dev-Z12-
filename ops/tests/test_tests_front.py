@@ -68,10 +68,48 @@ class TestsFront(unittest.TestCase):
             PROVE.front_tests()
 
 
+@unittest.skipUnless(shutil.which('node'), 'node absent')
+class TestsFullStack(unittest.TestCase):
+    """Full stack : tests rangés hors de serveur/ (ex. tests/serveur/) trouvés par le banc."""
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.saved = PROVE.P
+        PROVE.P = self.d
+
+    def tearDown(self):
+        PROVE.P = self.saved
+        shutil.rmtree(self.d)
+
+    def ecrire(self, rel, texte):
+        f = self.d / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(texte)
+
+    def test_tests_dans_tests_serveur(self):
+        self.ecrire('serveur/index.js', 'module.exports = 1;\n')
+        self.ecrire('tests/serveur/api.test.js', TEST_OK)
+        self.ecrire('tests/serveur/creneaux.cjs', TEST_OK)
+        self.assertIn("'pass': 2", PROVE.node_tests())
+
+    def test_aucun_test_message_clair(self):
+        self.ecrire('serveur/index.js', 'module.exports = 1;\n')
+        with self.assertRaises(PROVE.ProofError) as e:
+            PROVE.node_tests()
+        self.assertIn('aucun test trouvé', str(e.exception))
+
+    def test_un_echec_reste_un_echec(self):
+        self.ecrire('tests/serveur/a.test.js', TEST_KO)
+        with self.assertRaises(PROVE.ProofError):
+            PROVE.node_tests()
+
+
 class ProfilFront(unittest.TestCase):
     def test_profil_et_affichage(self):
         self.assertIn('tests_front', DRIVER.CHECKS['front'])
         self.assertGreaterEqual(DRIVER.LIMIT['tests_front'], 120)
+        self.assertGreaterEqual(DRIVER.LIMIT['tests'], 120)
+        # Le délai total du banc couvre la somme des limites du profil Full stack.
+        self.assertLess(sum(DRIVER.LIMIT[n] for n in DRIVER.CHECKS['fullstack']), 420)
         self.assertIn('tests_front', TURN.PROOF_NAMES)
         # Pas de correction automatique en Front-end (décision existante) : un test en échec arrête la construction.
         self.assertNotIn('front', TURN.RETRYABLE_BY_MODE)
