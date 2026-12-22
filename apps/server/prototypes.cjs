@@ -70,10 +70,10 @@ function routes(req, res, allowWrite, send, opts) {
       if (req.method !== 'GET') return send(res, 405, { error: 'method' });
       const l = await liste(c, opts.projets());
       // Prototype déjà validé (depuis la carte ou cette page) : plus de bouton « Valider ».
-      if (Publication) { const pc = Publication.config((opts && opts.env) || process.env); l.prototypes.forEach((p) => { try { p.valide = !!Publication.vueProjet(pc, p.id).valide; } catch { p.valide = false; } }); }
+      if (Publication) { const pc = Publication.config((opts && opts.env) || process.env); l.prototypes.forEach((p) => { try { const v = Publication.vueProjet(pc, p.id); p.valide = !!v.valide; p.github = v.github ? { depot: v.github.depot, url: v.github.url } : null; } catch { p.valide = false; p.github = null; } }); }
       return send(res, 200, l);
     }
-    const m = /^\/api\/prototypes\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/(prolonger|retirer|remarques|ajouter-remarques|valider)$/.exec(u);
+    const m = /^\/api\/prototypes\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/(prolonger|retirer|remarques|ajouter-remarques|valider|livrer)$/.exec(u);
     if (!m) return send(res, 404, { error: 'not_found' });
     const [, pid, action] = m;
     const s = secret(c);
@@ -94,6 +94,20 @@ function routes(req, res, allowWrite, send, opts) {
       const production = await Publication.verifierProduction(pc, (opts && opts.fetch) || globalThis.fetch, pid);
       if (production.ok) await admin(c, s, 'POST', '/__admin/retirer/' + pid);
       return send(res, 200, Object.assign(Publication.vueProjet(pc, pid), { production }));
+    }
+    if (action === 'livrer') {
+      // « Valider et livrer » : le prototype n'est retiré qu'une fois le dépôt GitHub créé et rempli.
+      if (!Publication) return send(res, 405, { error: 'method' });
+      const pc = Publication.config((opts && opts.env) || process.env);
+      let v;
+      try { v = await Publication.livrer(pc, (opts && opts.fetch) || globalThis.fetch, pid); } catch (e) {
+        const code = e.message === 'secrets' && e.fichier ? 'secrets_export' : e.message;
+        const statut = code === 'fournisseur' ? 502 : Number.isInteger(e.status) ? e.status : 500;
+        return send(res, statut, { error: code, message: code === 'fournisseur' ? 'GitHub a refusé l’envoi. Le prototype reste en ligne ; corrige puis clique de nouveau.' : Publication.ERREURS[code] || 'Livraison impossible.',
+          detail: e.detail || undefined, fichier: e.fichier || undefined });
+      }
+      await admin(c, s, 'POST', '/__admin/retirer/' + pid);
+      return send(res, 200, v);
     }
     if (action === 'prolonger' || action === 'retirer') {
       const r = await admin(c, s, 'POST', '/__admin/' + action + '/' + pid);

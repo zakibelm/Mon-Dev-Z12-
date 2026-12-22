@@ -66,9 +66,26 @@
           });
         });
       }
-      if (p.valide) { k.appendChild(el('div', 'at-empty', 'Validé : la version de production existe. Ce prototype peut être retiré.')); }
+      if (p.valide) {
+        k.appendChild(el('div', 'at-empty', p.github ? 'Livré sur GitHub : ' + p.github.depot + '. Prochaine étape, à ta demande : la mise en ligne (domaine du client ou Vercel).' : 'Version validée, pas encore envoyée sur GitHub.'));
+        if (p.github) { var d = el('a', 'at-btn2', 'Ouvrir le dépôt'); d.href = p.github.url; d.target = '_blank'; d.rel = 'noopener noreferrer'; acts.appendChild(d); }
+      }
+      // Un clic : version figée, dépôt GitHub privé créé et rempli. La mise en ligne reste une demande à part.
+      if ((p.mode === 'fullstack' || p.mode === 'front') && (p.valide ? !p.github : p.statut !== 'retire')) {
+        bouton(p.valide ? 'Livrer sur GitHub' : 'Valider et livrer', 'btn', function (b) {
+          var texte = (p.valide ? 'La version validée de « ' + p.titre + ' » va être envoyée' : 'Cette version de « ' + p.titre + ' » devient la version validée, puis elle est envoyée')
+            + ' dans un dépôt GitHub privé. Le prototype de démonstration sera ensuite effacé. La mise en ligne (domaine du client ou Vercel) se fait après, à ta demande. Continuer ?';
+          if (!confirm(texte)) { return; }
+          b.disabled = true; msg.textContent = 'Validation, puis envoi sur GitHub…';
+          req('POST', '/api/prototypes/' + p.id + '/livrer').then(function (r) {
+            b.disabled = false;
+            if (!r.ok) { msg.textContent = ((r.j && r.j.message) || 'Livraison impossible.') + (r.j && r.j.detail ? ' (' + r.j.detail + ')' : '') + (r.j && r.j.fichier ? ' Fichier : ' + r.j.fichier + '.' : ''); return; }
+            charger();
+          }).catch(function () { b.disabled = false; msg.textContent = 'Le serveur ne répond pas. Réessaie.'; });
+        });
+      }
       if (p.statut !== 'retire' && !p.valide && (p.mode === 'fullstack' || p.mode === 'front')) {
-        bouton('Valider (le client est d’accord)', 'btn', function (b) {
+        bouton('Valider sans livrer', null, function (b) {
           var texte = p.mode === 'front'
             ? 'Cette version de « ' + p.titre + ' » devient la version validée. Le prototype de démonstration sera ensuite effacé. La mise en ligne se fait ensuite sur GitHub puis Vercel, quand tu le demandes. Continuer ?'
             : 'La version de production de « ' + p.titre + ' » va être créée à partir de cette version, avec une base propre, puis vérifiée. Le prototype de démonstration sera ensuite effacé. Continuer ?';

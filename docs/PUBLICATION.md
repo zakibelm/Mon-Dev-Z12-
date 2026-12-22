@@ -17,6 +17,8 @@
 4. **Déployer sur Vercel** : les mêmes fichiers sont publiés en production sur Vercel ; l'adresse
    `https://<dépôt>.vercel.app` s'affiche sur la carte.
 
+Raccourci : **« Valider et livrer »** (page Prototypes) fait les étapes 2 et 3 en un clic (`POST /api/prototypes/<projet>/livrer`).
+
 « Mettre à jour GitHub » et « Redéployer sur Vercel » repartent du commit validé.
 
 ## Où mettre les jetons (Zaki)

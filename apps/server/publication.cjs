@@ -548,6 +548,26 @@ async function publierGithub(c, fetchFn, pid, { nom, choix }) {
   return Object.assign(vueProjet(c, pid), { demo: ex.demo, fichiers: ex.fichiers.length });
 }
 
+// « Valider et livrer » : fige la version (si ce n'est pas déjà fait), vérifie la production, puis crée le dépôt
+// GitHub privé et y pousse cette version. Un seul clic du propriétaire vaut accord pour ces trois étapes.
+// La mise en ligne (domaine du client ou Vercel) n'en fait pas partie : elle reste à sa demande.
+async function livrer(c, fetchFn, pid) {
+  if (!jeton(c, 'github').valeur) { const e = new Error('github_non_connecte'); e.status = 412; throw e; }
+  const p = lireEtat(c).projets[pid] || {};
+  if (!p.valide) await valider(c, pid);
+  else if (await teteGit(path.join(c.projets, pid)) !== p.tete) { const e = new Error('version_depassee'); e.status = 409; throw e; }
+  const production = await verifierProduction(c, fetchFn, pid);
+  if (!production.ok) { const e = new Error('production_pas_prete'); e.status = 502; e.detail = production.raison; throw e; }
+  const v = vueProjet(c, pid);
+  const suffixe = pid.slice(-4);
+  const nom = nomValide(v.nom_propose) ? v.nom_propose : 'projet-' + suffixe;
+  try { return await publierGithub(c, fetchFn, pid, { nom, choix: v.choix }); } catch (e) {
+    // Nom déjà pris sur le compte : un seul autre essai, avec l'identifiant court du projet.
+    if (v.github || e.message !== 'fournisseur' || e.status !== 422 || !/already exists|creation failed/i.test(e.detail || '')) throw e;
+    return publierGithub(c, fetchFn, pid, { nom: nom + '-' + suffixe, choix: v.choix });
+  }
+}
+
 async function deployerVercel(c, fetchFn, pid) {
   const j = jeton(c, 'vercel');
   if (!j.valeur) { const e = new Error('vercel_non_connecte'); e.status = 412; throw e; }
@@ -578,6 +598,8 @@ const ERREURS = {
   preuves_echec: 'Des preuves sont en échec : corrige le prototype avant de le valider.', secrets: 'Le contrôle des secrets n’est pas vert.',
   non_valide: 'Valide d’abord le prototype.', github_non_connecte: 'GitHub n’est pas connecté (Paramètres > Connexions).',
   vercel_non_connecte: 'Vercel n’est pas connecté (Paramètres > Connexions).', github_dabord: 'Envoie d’abord le projet sur GitHub.',
+  version_depassee: 'Le projet a été reconstruit depuis la validation. Dans la carte du projet, retire la validation, puis valide et livre la nouvelle version.',
+  production_pas_prete: 'La version est validée, mais la production ne répond pas encore : rien n’est parti sur GitHub. Réessaie dans un instant.',
   nom: 'Nom de dépôt invalide (lettres minuscules, chiffres, tirets).', sans_index: 'Le projet n’a pas de page index.html.',
   limite: 'Le projet dépasse la taille autorisée.', secrets_export: 'Un fichier contient ce qui ressemble à un secret : envoi refusé.',
   fournisseur: 'Le fournisseur a refusé la demande.', depot_vide: 'Le dépôt créé n’est pas encore prêt. Réessaie.',
@@ -652,4 +674,4 @@ function routes(req, res, allowWrite, send, opts) {
 }
 
 module.exports = { accepterCompromis, choisirDomaine, routes, config, retirerDemo, orienterApi, configApi, construireExport, motifNonValidable, slug, DEPOTS, HEBERGEURS,
-  enregistrerJeton, jeton, valider, verifierProduction, vueProjet, publierGithub, deployerVercel, etatConnexions, ERREURS };
+  enregistrerJeton, jeton, valider, verifierProduction, vueProjet, publierGithub, livrer, deployerVercel, etatConnexions, ERREURS };
