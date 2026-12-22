@@ -143,6 +143,21 @@ test('Front-end validable avec un REVISE sans remarque grave : réserves gardée
   assert.strictEqual(liste.projets[PID_FRONT], undefined);
 });
 
+test('remarque grave acceptée comme compromis par Zaki : validation possible, liée au texte exact (D14)', async () => {
+  await assert.rejects(Pub.valider(c(), PID_GRAVE), /relecture_grave/);
+  const vue = Pub.vueProjet(c(), PID_GRAVE);
+  assert.deepStrictEqual(vue.graves.map((r) => [r.id, r.acceptee]), [['R-001', false]]);
+  assert.throws(() => Pub.accepterCompromis(c(), PID_GRAVE, 'R-999'), /remarque_inconnue/);
+  const v = Pub.accepterCompromis(c(), PID_GRAVE, 'R-001');
+  assert.strictEqual(v.compromis[0].id, 'R-001');
+  assert.strictEqual(v.compromis[0].par, 'Zaki');
+  // Un accord sur un autre texte ne vaut pas : la relecture modifiée bloque de nouveau.
+  assert.strictEqual(Pub.motifNonValidable({ id: PID_GRAVE, etat: 'construit', phase: 'complet', mode_eff: 'front', bilan: bilanOk,
+    relecture: { statut: 'terminee', verdict: 'REVISE', remarques: [{ id: 'R-001', gravite: 'high', constat: 'autre défaut' }] } }, v.compromis), 'relecture_grave');
+  const ok = await Pub.valider(c(), PID_GRAVE);
+  assert.strictEqual(ok.valide, true);
+});
+
 test('validation : commit figé et liste de production écrite', async () => {
   const v = await Pub.valider(c(), PID);
   assert.strictEqual(v.valide, true);

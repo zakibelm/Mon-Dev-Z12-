@@ -158,3 +158,9 @@ Vérifié par l'exécuteur : la mise à l'écart a fonctionné (« Secret écrit
 
 Gardé : un échec réel du contrôle des secrets arrête la correction automatique ; le droit du constructeur de lancer `node --test` reste un réglage du VPS (décision du propriétaire).
 Contrôles : Python 219/219 (2 nouveaux tests), Node 142/142.
+
+## D14 : accepter une remarque grave comme compromis
+
+Salon : 92 tests sur 92, 10 preuves sur 10, les 3 corrections confirmées ; nouvelle remarque high (REV-01 : motif d'une plage bloquée lisible par le compte de démo, prototype seulement).
+Ajout : route `POST /api/publication/<projet>/compromis` (écriture, socket), bouton « Accepter … comme compromis » dans la carte avec confirmation, `motifNonValidable` ignore une remarque grave acceptée seulement si l'identifiant et le texte correspondent ; trace dans l'état de publication.
+Contrôles : Node 143/143 (nouveau test du compromis).

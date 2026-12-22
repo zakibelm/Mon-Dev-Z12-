@@ -115,7 +115,11 @@ function reservesRelecture(p) {
   return (Array.isArray(rel.remarques) ? rel.remarques : []).filter((r) => r && typeof r === 'object').slice(0, 10)
     .map((r) => ({ id: String(r.id || '').slice(0, 40), gravite: String(r.gravite || '').slice(0, 20), constat: String(r.constat || r.correctif || '').slice(0, 300) }));
 }
-function motifNonValidable(p) {
+// Remarque grave acceptée par Zaki comme compromis (décision du propriétaire, D14) : reconnue par son identifiant
+// ET son texte, pour qu'une relecture nouvelle ou modifiée ne profite jamais d'un ancien accord.
+function cleRemarque(r) { return String(r.id || '') + '\u0000' + String(r.constat || ''); }
+function gravesRelecture(p) { return reservesRelecture(p).filter((r) => GRAVES.has(r.gravite.toLowerCase())); }
+function motifNonValidable(p, acceptees) {
   if (!p) return 'introuvable';
   if (p.mode_eff !== 'fullstack' && p.mode_eff !== 'front') return 'pas_web';
   if (p.etat !== 'construit' || p.phase !== 'complet') return 'pas_livre';
@@ -126,7 +130,8 @@ function motifNonValidable(p) {
   if (!bilan.some((b) => b && b.controle === 'tests' && b.statut === 'pass' && !(b.compteurs && b.compteurs.skipped))) return 'tests_incomplets';
   const rel = p.relecture && typeof p.relecture === 'object' ? p.relecture : null;
   if (rel && String(rel.verdict || '').toUpperCase() === 'BLOCKED') return 'relecture_bloquee';
-  if (rel && reservesRelecture(p).some((r) => GRAVES.has(r.gravite.toLowerCase()))) return 'relecture_grave';
+  const ok = new Set((Array.isArray(acceptees) ? acceptees : []).map(cleRemarque));
+  if (rel && gravesRelecture(p).some((r) => !ok.has(cleRemarque(r)))) return 'relecture_grave';
   return null;
 }
 const gitEnv = { PATH: '/usr/bin:/bin', LANG: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
@@ -449,7 +454,11 @@ function vueProjet(c, pid) {
   const front = p.type === 'front';
   const v = { valide: !!p.valide, valide_le: p.valide_le || null, choix: p.choix === 'client' ? 'client' : 'vps', type: front ? 'front' : 'fullstack',
     api: p.valide && !front ? urlApiProduction(c, pid) + '/api/' : null, github: null, vercel: null,
-    reserves: Array.isArray(p.reserves) ? p.reserves : [] };
+    reserves: Array.isArray(p.reserves) ? p.reserves : [],
+    compromis: Array.isArray(p.compromis) ? p.compromis : [] };
+  // Remarques graves de la relecture en cours, pour que Zaki les accepte ou non comme compromis.
+  const brutVue = projetBrut(c, pid);
+  if (!p.valide && brutVue) v.graves = gravesRelecture(brutVue).map((r) => Object.assign({}, r, { acceptee: v.compromis.some((x) => cleRemarque(x) === cleRemarque(r)) }));
   if (p.github) v.github = { depot: p.github.depot, url: p.github.url, commit: p.github.commit, le: p.github.le, tete: p.github.tete };
   if (p.vercel) v.vercel = { projet: p.vercel.projet, url: p.vercel.url, le: p.vercel.le, etat: p.vercel.etat, tete: p.vercel.tete };
   if (p.production) v.production = p.production;
@@ -457,9 +466,22 @@ function vueProjet(c, pid) {
   return v;
 }
 
+function accepterCompromis(c, pid, id) {
+  const brut = projetBrut(c, pid);
+  if (!brut) { const e = new Error('introuvable'); e.status = 404; throw e; }
+  const r = gravesRelecture(brut).find((x) => x.id === String(id || ''));
+  if (!r) { const e = new Error('remarque_inconnue'); e.status = 422; throw e; }
+  majProjet(c, pid, (p) => {
+    const liste = (Array.isArray(p.compromis) ? p.compromis : []).filter((x) => cleRemarque(x) !== cleRemarque(r));
+    liste.push(Object.assign({}, r, { accepte_le: ISO(), par: 'Zaki' }));
+    return Object.assign(p, { compromis: liste.slice(-10) });
+  });
+  return vueProjet(c, pid);
+}
+
 async function valider(c, pid) {
   const brut = projetBrut(c, pid);
-  const motif = motifNonValidable(brut);
+  const motif = motifNonValidable(brut, (lireEtat(c).projets[pid] || {}).compromis);
   if (motif) { const e = new Error(motif); e.status = motif === 'introuvable' ? 404 : 409; throw e; }
   const tete = await teteGit(path.join(c.projets, pid));
   const type = brut.mode_eff === 'front' ? 'front' : 'fullstack';
@@ -543,7 +565,8 @@ const ERREURS = {
   pas_web: 'Seuls les projets Full stack et Front-end ont une version de production.',
   tests_incomplets: 'Tous les tests du projet doivent réussir, sans test ignoré, avant la validation.',
   relecture_bloquee: 'La relecture du diff est bloquée (BLOCKED) : corrige avant de valider.',
-  relecture_grave: 'La relecture du diff a une remarque grave (high ou critique) : corrige-la avant de valider.',
+  relecture_grave: 'La relecture du diff a une remarque grave (high ou critique) : corrige-la, ou accepte-la comme compromis dans la carte, avant de valider.',
+  remarque_inconnue: 'Cette remarque grave n’existe pas dans la relecture actuelle.',
   pas_livre: 'Le prototype doit être livré (construction terminée) avant d’être validé.', en_cours: 'Un tour est en cours sur ce projet.',
   preuves_echec: 'Des preuves sont en échec : corrige le prototype avant de le valider.', secrets: 'Le contrôle des secrets n’est pas vert.',
   non_valide: 'Valide d’abord le prototype.', github_non_connecte: 'GitHub n’est pas connecté (Paramètres > Connexions).',
@@ -594,7 +617,7 @@ function routes(req, res, allowWrite, send, opts) {
       if (err) return send(res, 422, { error: 'jeton_format', message: 'Ce jeton n’a pas le format attendu.' });
       return send(res, 200, await etatConnexions(c, fetchFn, true));
     }
-    const m = /^\/api\/publication\/(p-\d{8}-\d{6}-[0-9a-f]{4})(?:\/(valider|verifier|github|vercel|export))?(\?choix=(?:vps|client))?$/.exec(u);
+    const m = /^\/api\/publication\/(p-\d{8}-\d{6}-[0-9a-f]{4})(?:\/(valider|verifier|github|vercel|export|compromis))?(\?choix=(?:vps|client))?$/.exec(u);
     if (!m) return send(res, 404, { error: 'not_found' });
     const [, pid, action, q] = m;
     if (!action) return req.method === 'GET' ? send(res, 200, vueProjet(c, pid)) : send(res, 405, { error: 'method' });
@@ -614,11 +637,12 @@ function routes(req, res, allowWrite, send, opts) {
     if (req.method !== 'POST') return send(res, 405, { error: 'method' });
     const corps = await lireCorps(req, 2048);
     if (!corps) return send(res, 400, { error: 'bad_json' });
+    if (action === 'compromis') return send(res, 200, accepterCompromis(c, pid, corps.id));
     if (action === 'github') return send(res, 200, await publierGithub(c, fetchFn, pid, { nom: corps.nom, choix: corps.choix }));
     return send(res, 200, await deployerVercel(c, fetchFn, pid));
   })().catch(echec);
   return true;
 }
 
-module.exports = { choisirDomaine, routes, config, retirerDemo, orienterApi, configApi, construireExport, motifNonValidable, slug, DEPOTS, HEBERGEURS,
+module.exports = { accepterCompromis, choisirDomaine, routes, config, retirerDemo, orienterApi, configApi, construireExport, motifNonValidable, slug, DEPOTS, HEBERGEURS,
   enregistrerJeton, jeton, valider, verifierProduction, vueProjet, publierGithub, deployerVercel, etatConnexions, ERREURS };

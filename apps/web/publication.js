@@ -44,6 +44,19 @@
         corps.appendChild(el('div', 'at-empty', pr.modeEff === 'front'
           ? 'Le prototype sert aux essais (prototype.z12labs.cloud). Quand il te convient, valide-le : cette version devient la version validée, prête à partir sur GitHub puis sur Vercel, à ta demande. Validable quand tous les tests réussissent et qu’il ne reste aucune remarque grave.'
           : 'Le prototype sert aux essais (prototype.z12labs.cloud). Quand il te convient, valide-le : le projet obtient un back-end de production durable, en SQLite sur le VPS, qui n’est jamais effacé par le prototype. Ensuite il peut partir sur GitHub puis sur Vercel. Validable quand tous les tests réussissent et qu’il ne reste aucune remarque grave.'));
+        // Remarques graves de la relecture : Zaki peut accepter chacune comme compromis (D14). Sans cela, la validation est refusée.
+        (Array.isArray(v.graves) ? v.graves : []).forEach(function (r) {
+          var ligne = el('div', 'at-empty', '⚠️ Remarque grave ' + r.id + ' : ' + r.constat + (r.acceptee ? ' (acceptée comme compromis)' : ''));
+          corps.appendChild(ligne);
+          if (!r.acceptee) {
+            var bc = el('button', 'at-btn2', 'Accepter ' + r.id + ' comme compromis'); bc.type = 'button';
+            bc.addEventListener('click', function () {
+              if (!confirm('Accepter la remarque grave ' + r.id + ' comme compromis ? Elle restera notée dans l’historique du projet, et la validation deviendra possible si le reste est conforme.')) { return; }
+              action('Enregistrement…', 'POST', base + '/compromis', { id: r.id }, function () { return 'Remarque ' + r.id + ' acceptée comme compromis.'; });
+            });
+            var ac = el('div', 'at-actions'); ac.appendChild(bc); corps.appendChild(ac);
+          }
+        });
         var bv = el('button', 'at-btn2 at-primaire', 'Valider le prototype'); bv.type = 'button';
         bv.addEventListener('click', function () { action('Validation…', 'POST', base + '/valider', {}, function (v) { return v && v.type === 'front' ? 'Prototype validé. Prochaine étape, à ta demande : GitHub puis Vercel.' : 'Prototype validé. Le back-end de production est prêt.'; }); });
         var acts = el('div', 'at-actions'); acts.appendChild(bv); corps.appendChild(acts);
