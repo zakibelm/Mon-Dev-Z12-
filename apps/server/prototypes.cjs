@@ -68,7 +68,10 @@ function routes(req, res, allowWrite, send, opts) {
   (async () => {
     if (u === '/api/prototypes') {
       if (req.method !== 'GET') return send(res, 405, { error: 'method' });
-      return send(res, 200, await liste(c, opts.projets()));
+      const l = await liste(c, opts.projets());
+      // Prototype déjà validé (depuis la carte ou cette page) : plus de bouton « Valider ».
+      if (Publication) { const pc = Publication.config((opts && opts.env) || process.env); l.prototypes.forEach((p) => { try { p.valide = !!Publication.vueProjet(pc, p.id).valide; } catch { p.valide = false; } }); }
+      return send(res, 200, l);
     }
     const m = /^\/api\/prototypes\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/(prolonger|retirer|remarques|ajouter-remarques|valider)$/.exec(u);
     if (!m) return send(res, 404, { error: 'not_found' });

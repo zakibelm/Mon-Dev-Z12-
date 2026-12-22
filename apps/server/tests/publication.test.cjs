@@ -165,6 +165,9 @@ test('validation : commit figé et liste de production écrite', async () => {
   const liste = JSON.parse(fs.readFileSync(path.join(ETAT, 'production.json'), 'utf8'));
   const tete = execFileSync('git', ['-C', path.join(PROJETS, PID), 'rev-parse', 'HEAD']).toString().trim();
   assert.strictEqual(liste.projets[PID].tete, tete);
+  // Code d'installation du premier compte en production : généré, transmis par la liste, montré au propriétaire.
+  assert.match(liste.projets[PID].installation, /^[A-Za-z0-9_-]{24,64}$/);
+  assert.strictEqual(v.installation, liste.projets[PID].installation);
 });
 
 test('export par défaut : interface seulement, sans démo, orientée vers l’API du VPS', async () => {

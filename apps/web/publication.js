@@ -63,6 +63,11 @@
         return;
       }
       corps.appendChild(el('div', 'at-empty at-fort', 'Prototype validé le ' + date(v.valide_le) + '.'));
+      if (v.installation) {
+        var li = el('div', 'at-empty', 'Code d’installation (création du premier compte en production) : '); var cs = el('code', '', '••••••••'); li.appendChild(cs);
+        var bi = el('button', 'at-btn2', 'Afficher'); bi.type = 'button'; bi.addEventListener('click', function () { cs.textContent = cs.textContent === v.installation ? '••••••••' : v.installation; });
+        li.appendChild(bi); corps.appendChild(li);
+      }
       if (Array.isArray(v.reserves) && v.reserves.length) { corps.appendChild(el('div', 'at-empty', 'Réserves acceptées à la validation : ' + v.reserves.map(function (r) { return r.id + ' (' + r.gravite + ')'; }).join(', ') + '.')); }
       if (v.production) {
         var pv = v.production;

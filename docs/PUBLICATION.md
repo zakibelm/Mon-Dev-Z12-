@@ -55,4 +55,4 @@ Jetons à créer :
 
 Les apps existantes insèrent des données d'exemple quand leurs tables sont vides : la base de production d'un
 ancien projet démarre donc avec ces lignes. Les nouvelles constructions sautent ces lignes quand
-`MONDEV_SANS_DEMO=1` est défini ; le service de production ne le définit pas encore (décision à prendre).
+`MONDEV_SANS_DEMO=1` est défini. Le service de production le définit pour chaque application validée (22 décembre 2026), avec `MONDEV_CODE_INSTALLATION` : un code généré à la validation, gardé dans l'état de publication, transmis par `production.json` et affiché masqué au propriétaire dans la carte. Sans compte, l'application crée le premier compte seulement avec ce code.

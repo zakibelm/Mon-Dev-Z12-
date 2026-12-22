@@ -25,6 +25,7 @@ const path = require('node:path');
 const f = path.join(process.env.DATA_DIR, 'notes.json');
 const lire = () => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return []; } };
 http.createServer((req, res) => {
+  if (req.url === '/api/env') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ sansDemo: process.env.MONDEV_SANS_DEMO || null, installation: process.env.MONDEV_CODE_INSTALLATION || null })); }
   if (req.url === '/api/notes' && req.method === 'GET') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(lire())); }
   if (req.url === '/api/notes' && req.method === 'POST') {
     let b = ''; req.on('data', (d) => { b += d; });
@@ -42,7 +43,8 @@ function projet(pid, tete) {
 }
 projet(PID, TETE);
 projet(PID_NV, TETE);
-fs.writeFileSync(LISTE, JSON.stringify({ projets: { [PID]: { tete: TETE } } }));
+const CODE = 'c'.repeat(24);
+fs.writeFileSync(LISTE, JSON.stringify({ projets: { [PID]: { tete: TETE, installation: CODE } } }));
 
 const svc = P.creerService({ projets: PROJETS, racine: RUNTIME, lanceur: 'direct', max: 2, inactivite: 900,
   demarrage: 10, portMin: 18200, portMax: 18240, reaper: 3600000, production: true, listeProduction: LISTE });
@@ -62,6 +64,12 @@ function appel(chemin, o) {
   });
 }
 const base = '/a/' + PID;
+
+test('production : jamais de démo, code d’installation transmis à l’application', async () => {
+  const r = await appel('/a/' + PID + '/api/env');
+  assert.strictEqual(r.status, 200);
+  assert.deepStrictEqual(JSON.parse(r.body), { sansDemo: '1', installation: 'c'.repeat(24) });
+});
 
 test('projet non validé ou route de prototype : 404', async () => {
   assert.strictEqual((await appel('/a/' + PID_NV + '/api/notes')).status, 404);

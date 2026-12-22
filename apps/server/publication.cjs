@@ -87,6 +87,10 @@ function majProjet(c, pid, maj) {
   const e = lireEtat(c);
   e.projets[pid] = maj(e.projets[pid] || {});
   if (e.projets[pid] === null) delete e.projets[pid];
+  // Back-end de production : code d'installation (création du premier compte) généré une fois, gardé ici et
+  // transmis à l'application par le service de production ; jamais dans le dépôt ni dans les journaux.
+  const q = e.projets[pid];
+  if (q && q.valide && q.type !== 'front' && !/^[A-Za-z0-9_-]{24,64}$/.test(q.installation || '')) q.installation = require('crypto').randomBytes(18).toString('base64url');
   ecrireJson(fichierEtat(c), e);
   ecrireListeProduction(c, e);
   return e.projets[pid];
@@ -95,7 +99,7 @@ function majProjet(c, pid, maj) {
 function ecrireListeProduction(c, e) {
   const liste = {};
   for (const [pid, p] of Object.entries(e.projets)) {
-    if (PID.test(pid) && p && p.valide && p.type !== 'front' && /^[0-9a-f]{40,64}$/.test(p.tete || '')) liste[pid] = { tete: p.tete, valide_le: p.valide_le };
+    if (PID.test(pid) && p && p.valide && p.type !== 'front' && /^[0-9a-f]{40,64}$/.test(p.tete || '')) liste[pid] = Object.assign({ tete: p.tete, valide_le: p.valide_le }, /^[A-Za-z0-9_-]{24,64}$/.test(p.installation || '') ? { installation: p.installation } : {});
   }
   ecrireJson(path.join(c.etat, 'production.json'), { projets: liste }, 0o640);
 }
@@ -455,7 +459,8 @@ function vueProjet(c, pid) {
   const v = { valide: !!p.valide, valide_le: p.valide_le || null, choix: p.choix === 'client' ? 'client' : 'vps', type: front ? 'front' : 'fullstack',
     api: p.valide && !front ? urlApiProduction(c, pid) + '/api/' : null, github: null, vercel: null,
     reserves: Array.isArray(p.reserves) ? p.reserves : [],
-    compromis: Array.isArray(p.compromis) ? p.compromis : [] };
+    compromis: Array.isArray(p.compromis) ? p.compromis : [],
+    installation: p.valide && !front && /^[A-Za-z0-9_-]{24,64}$/.test(p.installation || '') ? p.installation : null };
   // Remarques graves de la relecture en cours, pour que Zaki les accepte ou non comme compromis.
   const brutVue = projetBrut(c, pid);
   if (!p.valide && brutVue) v.graves = gravesRelecture(brutVue).map((r) => Object.assign({}, r, { acceptee: v.compromis.some((x) => cleRemarque(x) === cleRemarque(r)) }));
@@ -490,6 +495,8 @@ async function valider(c, pid) {
 }
 // Preuve que la version de production répond vraiment (service mondev-production) après la validation.
 async function verifierProduction(c, fetchFn, pid) {
+  // Projet validé avant le code d'installation : il est créé ici (et la liste de production réécrite).
+  if ((lireEtat(c).projets[pid] || {}).valide && !(lireEtat(c).projets[pid] || {}).installation) majProjet(c, pid, (p) => p);
   if ((lireEtat(c).projets[pid] || {}).type === 'front') {
     // Site Front-end : pas de back-end à faire tourner ; sa production, c'est Vercel, publié à la demande de Zaki.
     const res = { ok: true, type: 'front', url: null, le: ISO(), statut: null, raison: '' };

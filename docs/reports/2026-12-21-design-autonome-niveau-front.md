@@ -164,3 +164,16 @@ Contrôles : Python 219/219 (2 nouveaux tests), Node 142/142.
 Salon : 92 tests sur 92, 10 preuves sur 10, les 3 corrections confirmées ; nouvelle remarque high (REV-01 : motif d'une plage bloquée lisible par le compte de démo, prototype seulement).
 Ajout : route `POST /api/publication/<projet>/compromis` (écriture, socket), bouton « Accepter … comme compromis » dans la carte avec confirmation, `motifNonValidable` ignore une remarque grave acceptée seulement si l'identifiant et le texte correspondent ; trace dans l'état de publication.
 Contrôles : Node 143/143 (nouveau test du compromis).
+
+## Correctif : production du salon en mode démonstration
+
+Vérifié par l'exécuteur : salon validé (REV-01 acceptée comme compromis), « Production prête ✓ », API protégée (401) ; mais compte de démo et 137 rendez-vous d'exemple en production : `MONDEV_SANS_DEMO` n'était pas transmis (décision restée ouverte dans PUBLICATION.md). L'affirmation « le compte de démo n'existe pas en production » faite pour accepter REV-01 était fausse.
+
+| Problème | Action | Résultat |
+|---|---|---|
+| Production en mode démonstration | Le service de production transmet `MONDEV_SANS_DEMO=1` à chaque application validée | Plus de compte ni de données de démo (selon le code de l'application) |
+| Sans démo, aucun premier compte possible | `MONDEV_CODE_INSTALLATION` : code généré à la validation (base64url, 18 octets), transmis par `production.json`, affiché masqué au propriétaire ; consigne : page de première installation protégée par ce code | Le salon peut créer son premier compte |
+| Bouton « Valider » encore affiché sur la page Prototypes après une validation depuis la carte | La liste des prototypes indique « Validé » et masque le bouton | Pas de double validation |
+
+Non fait : « Production prête ✓ » ne vérifie pas encore l'absence de données de démo (contrôle propre à chaque application).
+Contrôles : Node 144/144 (test du service de production, test du code d'installation), Python 219/219.

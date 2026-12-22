@@ -258,6 +258,15 @@ function creerService(options) {
     } catch { return null; }
   }
 
+  // Production : code d'installation du projet (création du premier compte), lu dans la liste de production.
+  function codeInstallation(pid) {
+    try {
+      const j = JSON.parse(fs.readFileSync(c.listeProduction, 'utf8'));
+      const p = j && j.projets && Object.prototype.hasOwnProperty.call(j.projets, pid) ? j.projets[pid] : null;
+      return p && typeof p.installation === 'string' && /^[A-Za-z0-9_-]{24,64}$/.test(p.installation) ? p.installation : null;
+    } catch { return null; }
+  }
+
   function arreter(pid) {
     const r = actifs.get(pid);
     if (!r) return;
@@ -297,9 +306,9 @@ function creerService(options) {
   // Port du serveur du projet a l'interieur du bac a sable (espace reseau prive).
   const PORT_INTERNE = 8080;
 
-  function argumentsBwrap(app, data, sockDir, entree) {
-    const envApp = { PATH: '/usr/bin:/bin', HOME: '/tmp', LANG: 'C.UTF-8', TZ: 'America/Toronto',
-      PORT: String(PORT_INTERNE), HOST: '127.0.0.1', NODE_ENV: 'production', DATABASE_PATH: '/data/app.db', DATA_DIR: '/data' };
+  function argumentsBwrap(app, data, sockDir, entree, extra) {
+    const envApp = Object.assign({ PATH: '/usr/bin:/bin', HOME: '/tmp', LANG: 'C.UTF-8', TZ: 'America/Toronto',
+      PORT: String(PORT_INTERNE), HOST: '127.0.0.1', NODE_ENV: 'production', DATABASE_PATH: '/data/app.db', DATA_DIR: '/data' }, extra || {});
     // Pas de --share-net : le serveur du projet n'a que sa propre boucle locale. Le service
     // prototype le joint par le socket Unix que cree le relais dans /sock.
     const args = ['--unshare-all', '--die-with-parent', '--new-session', '--clearenv'];
@@ -311,14 +320,14 @@ function creerService(options) {
     return args;
   }
 
-  function lancer(app, data, sockDir, entree, port, journal) {
+  function lancer(app, data, sockDir, entree, port, journal, extra) {
     let enfant;
     if (c.lanceur === 'direct') {
-      const envApp = { PATH: '/usr/bin:/bin', HOME: '/tmp', LANG: 'C.UTF-8', TZ: 'America/Toronto', PORT: String(port),
-        HOST: '127.0.0.1', NODE_ENV: 'production', DATABASE_PATH: path.join(data, 'app.db'), DATA_DIR: data };
+      const envApp = Object.assign({ PATH: '/usr/bin:/bin', HOME: '/tmp', LANG: 'C.UTF-8', TZ: 'America/Toronto', PORT: String(port),
+        HOST: '127.0.0.1', NODE_ENV: 'production', DATABASE_PATH: path.join(data, 'app.db'), DATA_DIR: data }, extra || {});
       enfant = spawn(process.execPath, [path.join(app, entree)], { cwd: app, env: envApp, stdio: ['ignore', 'pipe', 'pipe'] });
     } else {
-      enfant = spawn(c.bwrap, argumentsBwrap(app, data, sockDir, entree), { env: {}, stdio: ['ignore', 'pipe', 'pipe'] });
+      enfant = spawn(c.bwrap, argumentsBwrap(app, data, sockDir, entree, extra), { env: {}, stdio: ['ignore', 'pipe', 'pipe'] });
     }
     let ecrits = 0;
     const fd = fs.openSync(journal, 'w', 0o600);
@@ -385,7 +394,9 @@ function creerService(options) {
     const port = direct ? await allouerPort() : PORT_INTERNE;
     const cible = direct ? { host: '127.0.0.1', port } : { socketPath: path.join(sockDir, 'app.sock') };
     if (!direct) { try { fs.unlinkSync(cible.socketPath); } catch { /* pas de socket precedent */ } }
-    const enfant = lancer(app, data, sockDir, entree, port, journal);
+    // Production : jamais de données ni de compte de démonstration ; code d'installation pour le premier compte.
+    const extra = c.production ? Object.assign({ MONDEV_SANS_DEMO: '1' }, codeInstallation(pid) ? { MONDEV_CODE_INSTALLATION: codeInstallation(pid) } : {}) : {};
+    const enfant = lancer(app, data, sockDir, entree, port, journal, extra);
     const runtime = { enfant, port, cible, dernier: Date.now(), tete, arret: false, requetes: 0, app };
     actifs.set(pid, runtime);
     enfant.once('exit', () => { if (actifs.get(pid) === runtime) actifs.delete(pid); });

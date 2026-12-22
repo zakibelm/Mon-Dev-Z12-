@@ -66,7 +66,8 @@
           });
         });
       }
-      if (p.statut !== 'retire' && (p.mode === 'fullstack' || p.mode === 'front')) {
+      if (p.valide) { k.appendChild(el('div', 'at-empty', 'Validé : la version de production existe. Ce prototype peut être retiré.')); }
+      if (p.statut !== 'retire' && !p.valide && (p.mode === 'fullstack' || p.mode === 'front')) {
         bouton('Valider (le client est d’accord)', 'btn', function (b) {
           var texte = p.mode === 'front'
             ? 'Cette version de « ' + p.titre + ' » devient la version validée. Le prototype de démonstration sera ensuite effacé. La mise en ligne se fait ensuite sur GitHub puis Vercel, quand tu le demandes. Continuer ?'
