@@ -121,3 +121,8 @@ Contrôles : Python 214/214 (3 nouveaux tests Full stack), Node 142/142.
 
 Non retenu pour l'instant : repasser les preuves sans reconstruire quand le code existe déjà (la construction repasse les preuves elle-même).
 Contrôles : Python 215/215, Node 142/142.
+
+## Mission « salon de coiffure » réussie jusqu'au prototype ; bulle Remarques
+
+Vérifié par l'exécuteur : ✅ 75 tests sur 75, 9 autres contrôles verts, semaine simulée et semaine suivante conformes, 5 réservations simultanées (1 acceptée, 4 refusées). Non validé : 2 remarques high (règle D13).
+Correctif Mon Dev : au téléphone, la bulle « Remarques » cachait le champ de l'heure ; elle s'efface pendant la saisie dans un champ du site (capture vérifiée à 390 px).

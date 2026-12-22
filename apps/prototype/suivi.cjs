@@ -123,6 +123,9 @@ fetch(P+'/__mondev/remarque',{method:'POST',headers:{'Content-Type':'application
 .then(function(r){q('.e').disabled=false;if(r.ok){q('textarea').value='';q('.n').textContent='Merci, votre remarque est envoyée.';}else{q('.n').textContent='Envoi impossible, réessayez.';}})
 .catch(function(){q('.e').disabled=false;q('.n').textContent='Envoi impossible, réessayez.';});};
 (document.body||document.documentElement).appendChild(h);
+// Téléphone : la bulle s'efface pendant la saisie dans un champ du site, pour ne jamais cacher ce qu'on remplit.
+document.addEventListener('focusin',function(e){if(innerWidth<=640&&e.target!==h&&/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)){h.style.visibility='hidden';}});
+document.addEventListener('focusout',function(){h.style.visibility='';});
 if(!document.querySelector('[data-mondev-banniere]')){var d=document.createElement('div');d.setAttribute('data-mondev-banniere','');d.setAttribute('role','note');
 d.setAttribute('style','position:relative;z-index:2147483646');
 var ds=d.attachShadow?d.attachShadow({mode:'open'}):d;ds.innerHTML='<style>.b{font:700 13px/1.4 system-ui,sans-serif;text-align:center;padding:7px 14px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'+
