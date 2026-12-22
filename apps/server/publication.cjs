@@ -460,6 +460,7 @@ function vueProjet(c, pid) {
     api: p.valide && !front ? urlApiProduction(c, pid) + '/api/' : null, github: null, vercel: null,
     reserves: Array.isArray(p.reserves) ? p.reserves : [],
     compromis: Array.isArray(p.compromis) ? p.compromis : [],
+    attente: p.attente && p.attente.le ? { le: p.attente.le } : null,
     installation: p.valide && !front && /^[A-Za-z0-9_-]{24,64}$/.test(p.installation || '') ? p.installation : null };
   // Remarques graves de la relecture en cours, pour que Zaki les accepte ou non comme compromis.
   const brutVue = projetBrut(c, pid);
@@ -624,7 +625,7 @@ function routes(req, res, allowWrite, send, opts) {
       if (err) return send(res, 422, { error: 'jeton_format', message: 'Ce jeton n’a pas le format attendu.' });
       return send(res, 200, await etatConnexions(c, fetchFn, true));
     }
-    const m = /^\/api\/publication\/(p-\d{8}-\d{6}-[0-9a-f]{4})(?:\/(valider|verifier|github|vercel|export|compromis))?(\?choix=(?:vps|client))?$/.exec(u);
+    const m = /^\/api\/publication\/(p-\d{8}-\d{6}-[0-9a-f]{4})(?:\/(valider|verifier|github|vercel|export|compromis|attente))?(\?choix=(?:vps|client))?$/.exec(u);
     if (!m) return send(res, 404, { error: 'not_found' });
     const [, pid, action, q] = m;
     if (!action) return req.method === 'GET' ? send(res, 200, vueProjet(c, pid)) : send(res, 405, { error: 'method' });
@@ -645,6 +646,12 @@ function routes(req, res, allowWrite, send, opts) {
     const corps = await lireCorps(req, 2048);
     if (!corps) return send(res, 400, { error: 'bad_json' });
     if (action === 'compromis') return send(res, 200, accepterCompromis(c, pid, corps.id));
+    if (action === 'attente') {
+      // Mise en ligne en attente (le client n'a pas encore donné son feu vert pour GitHub et Vercel) : simple marque, rien n'est publié.
+      if (!(lireEtat(c).projets[pid] || {}).valide) return send(res, 409, { error: 'non_valide', message: ERREURS.non_valide });
+      majProjet(c, pid, (p) => Object.assign(p, { attente: corps.attente === false ? null : { le: ISO() } }));
+      return send(res, 200, vueProjet(c, pid));
+    }
     if (action === 'github') return send(res, 200, await publierGithub(c, fetchFn, pid, { nom: corps.nom, choix: corps.choix }));
     return send(res, 200, await deployerVercel(c, fetchFn, pid));
   })().catch(echec);

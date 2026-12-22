@@ -307,6 +307,29 @@ test('routes : écriture refusée sur TCP, lecture de l’état sans jeton expos
   } finally { ro.close(); }
 });
 
+test('routes : « en attente » marque un projet validé, sans rien publier ; refusé avant validation', async () => {
+  Object.assign(process.env, env);
+  const { makeServer } = require('../server.cjs');
+  const rw = makeServer(true);
+  await new Promise((r) => rw.listen(0, '127.0.0.1', r));
+  const port = rw.address().port;
+  const post = (p, corps) => new Promise((resolve) => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { 'Content-Type': 'application/json' } }, (res) => {
+      let d = ''; res.on('data', (x) => { d += x; }); res.on('end', () => resolve({ status: res.statusCode, j: JSON.parse(d || '{}') }));
+    });
+    req.end(JSON.stringify(corps));
+  });
+  try {
+    await Pub.valider(c(), PID);
+    let r = await post('/api/publication/' + PID + '/attente', {});
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.j.attente && r.j.attente.le);
+    r = await post('/api/publication/' + PID + '/attente', { attente: false });
+    assert.strictEqual(r.j.attente, null);
+    assert.strictEqual((await post('/api/publication/' + PID_CODE + '/attente', {})).status, 409);
+  } finally { rw.close(); }
+});
+
 test('vérification de la production : prête, absente, en panne', async () => {
   await Pub.valider(c(), PID);
   const repond = (status, corps) => async () => ({ status, text: async () => corps || '' });

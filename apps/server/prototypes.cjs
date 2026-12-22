@@ -70,7 +70,7 @@ function routes(req, res, allowWrite, send, opts) {
       if (req.method !== 'GET') return send(res, 405, { error: 'method' });
       const l = await liste(c, opts.projets());
       // Prototype déjà validé (depuis la carte ou cette page) : plus de bouton « Valider ».
-      if (Publication) { const pc = Publication.config((opts && opts.env) || process.env); l.prototypes.forEach((p) => { try { p.valide = !!Publication.vueProjet(pc, p.id).valide; } catch { p.valide = false; } }); }
+      if (Publication) { const pc = Publication.config((opts && opts.env) || process.env); l.prototypes.forEach((p) => { try { const v = Publication.vueProjet(pc, p.id); p.valide = !!v.valide; p.publication = v.valide ? { github: v.github ? { depot: v.github.depot, url: v.github.url } : null, vercel: v.vercel ? { url: v.vercel.url } : null, attente: v.attente, nom: v.nom_propose } : null; } catch { p.valide = false; } }); }
       return send(res, 200, l);
     }
     const m = /^\/api\/prototypes\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/(prolonger|retirer|remarques|ajouter-remarques|valider)$/.exec(u);

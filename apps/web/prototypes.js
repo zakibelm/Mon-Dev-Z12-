@@ -2,8 +2,8 @@
 (function () {
   'use strict';
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
-  function req(m, u) {
-    return fetch(u, { method: m, credentials: 'same-origin', cache: 'no-store', headers: m === 'POST' ? { 'Content-Type': 'application/json' } : undefined, body: m === 'POST' ? '{}' : undefined })
+  function req(m, u, corps) {
+    return fetch(u, { method: m, credentials: 'same-origin', cache: 'no-store', headers: m === 'POST' ? { 'Content-Type': 'application/json' } : undefined, body: m === 'POST' ? JSON.stringify(corps || {}) : undefined })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; }, function () { return { ok: r.ok, status: r.status, j: null }; }); });
   }
   function date(iso) { var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleDateString('fr-CA', { day: 'numeric', month: 'long' }); }
@@ -66,7 +66,31 @@
           });
         });
       }
-      if (p.valide) { k.appendChild(el('div', 'at-empty', 'Validé : la version de production existe. Ce prototype peut être retiré.')); }
+      if (p.valide) {
+        var pub = p.publication || {};
+        k.appendChild(el('div', 'at-empty', 'Validé : la version de production existe.' + (pub.attente ? ' Mise en ligne en attente depuis le ' + date(pub.attente.le) + '.' : '')
+          + (pub.github ? ' GitHub : ' + pub.github.depot + '.' : '') + (pub.vercel && pub.vercel.url ? ' Vercel : ' + pub.vercel.url + '.' : '')));
+        var base = '/api/publication/' + p.id;
+        function fin(b, texte) { return function (r) { b.disabled = false; msg.textContent = r.ok ? texte(r.j) : ((r.j && r.j.message) || 'Échec.'); if (r.ok) { setTimeout(charger, 1500); } }; }
+        bouton(pub.github ? 'Mettre à jour GitHub' : 'Valider vers GitHub', 'btn', function (b) {
+          var nom = pub.github ? null : prompt('Nom du dépôt GitHub (privé) :', pub.nom || '');
+          if (!pub.github && !nom) { return; }
+          if (!confirm(pub.github ? 'Envoyer la version validée sur ' + pub.github.depot + ' ?' : 'Créer le dépôt privé « ' + nom + ' » sur GitHub et y envoyer la version validée ?')) { return; }
+          b.disabled = true; msg.textContent = 'Envoi sur GitHub…';
+          req('POST', base + '/github', pub.github ? {} : { nom: nom.trim() }).then(fin(b, function (j) { return 'Envoyé sur GitHub' + (j.github ? ' : ' + j.github.depot : '') + '.'; }));
+        });
+        if (pub.github) {
+          bouton(pub.vercel ? 'Redéployer sur Vercel' : 'Déployer vers Vercel', 'btn', function (b) {
+            if (!confirm('Mettre en ligne la version validée sur Vercel ?')) { return; }
+            b.disabled = true; msg.textContent = 'Déploiement sur Vercel…';
+            req('POST', base + '/vercel').then(fin(b, function (j) { return j.vercel && j.vercel.url ? 'Déploiement lancé : ' + j.vercel.url : 'Déploiement lancé.'; }));
+          });
+        }
+        bouton(pub.attente ? 'Retirer « en attente »' : 'En attente', null, function (b) {
+          b.disabled = true;
+          req('POST', base + '/attente', { attente: !pub.attente }).then(fin(b, function () { return pub.attente ? 'Mise en ligne reprise.' : 'Mise en ligne en attente.'; }));
+        });
+      }
       if (p.statut !== 'retire' && !p.valide && (p.mode === 'fullstack' || p.mode === 'front')) {
         bouton('Valider (le client est d’accord)', 'btn', function (b) {
           var texte = p.mode === 'front'

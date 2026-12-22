@@ -63,6 +63,11 @@
         return;
       }
       corps.appendChild(el('div', 'at-empty at-fort', 'Prototype validé le ' + date(v.valide_le) + '.'));
+      // Mise en ligne en attente (le client n'a pas encore donné son accord pour GitHub et Vercel).
+      var att = el('div', 'at-empty', v.attente ? 'Mise en ligne en attente depuis le ' + date(v.attente.le) + '.' : 'Mise en ligne : GitHub puis Vercel, quand tu le décides.');
+      var ba = el('button', 'at-btn2', v.attente ? 'Retirer « en attente »' : 'En attente'); ba.type = 'button';
+      ba.addEventListener('click', function () { action('Enregistrement…', 'POST', base + '/attente', { attente: !v.attente }, function () { return v.attente ? 'Mise en ligne reprise.' : 'Mise en ligne en attente.'; }); });
+      att.appendChild(ba); corps.appendChild(att);
       if (v.installation) {
         var li = el('div', 'at-empty', 'Code d’installation (création du premier compte en production) : '); var cs = el('code', '', '••••••••'); li.appendChild(cs);
         var bi = el('button', 'at-btn2', 'Afficher'); bi.type = 'button'; bi.addEventListener('click', function () { cs.textContent = cs.textContent === v.installation ? '••••••••' : v.installation; });

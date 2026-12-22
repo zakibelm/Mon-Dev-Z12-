@@ -177,3 +177,8 @@ Vérifié par l'exécuteur : salon validé (REV-01 acceptée comme compromis), �
 
 Non fait : « Production prête ✓ » ne vérifie pas encore l'absence de données de démo (contrôle propre à chaque application).
 Contrôles : Node 144/144 (test du service de production, test du code d'installation), Python 219/219.
+
+## Ajout : « Valider vers GitHub », « Déployer vers Vercel » et « En attente » (demande du propriétaire)
+
+Page Prototypes, pour un projet validé : état de publication (GitHub, Vercel, en attente), boutons « Valider vers GitHub » (nom du dépôt privé demandé, confirmation), « Déployer vers Vercel » (après GitHub, confirmation) et « En attente » / « Retirer « en attente » ». Carte de l'Atelier : même marque « en attente ». Route `POST /api/publication/<projet>/attente` (écriture, socket ; refusée avant validation) : simple marque datée, rien n'est publié.
+Contrôles : Node 145/145 (nouveau test de la route).
