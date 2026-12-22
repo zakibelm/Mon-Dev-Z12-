@@ -103,6 +103,27 @@ class TestsFullStack(unittest.TestCase):
             PROVE.node_tests()
 
 
+class SecretsEtEchecs(unittest.TestCase):
+    def test_phrase_d_interface_n_est_pas_un_secret(self):
+        import re
+        rx = re.compile(PROVE.RULES['secret_litteral'])
+        for ligne, alerte in (("mot_de_passe: 'Indiquez le mot de passe.'", False),
+                              ('password: "Entrez votre mot de passe :"', False),
+                              ("password: 'DemoSalon2026!'", True),
+                              ("api_key: 'abcdefghijkl'", True),
+                              ("password: 'correct horse battery'", True)):
+            m = rx.search(ligne)
+            self.assertTrue(m, ligne)
+            self.assertEqual(not PROVE.est_phrase('secret_litteral', m.group(0)), alerte, ligne)
+
+    def test_titres_des_tests_en_echec(self):
+        tap = "not ok 1 - API-003 : refuse un creneau deja pris\n  ---\nnot ok 2 - tests/serveur/a.test.js\nok 3 - x\n"
+        self.assertEqual(PROVE.echecs_tap(tap), ['API-003 : refuse un creneau deja pris'])
+        compteurs, titres = TURN.proof_details('tests', "code=1; compteurs={'tests': 3, 'pass': 2, 'fail': 1}; echecs=[\"API-003 : refuse\"]")
+        self.assertEqual(compteurs['fail'], 1)
+        self.assertEqual(titres, ['API-003 : refuse'])
+
+
 class ProfilFront(unittest.TestCase):
     def test_profil_et_affichage(self):
         self.assertIn('tests_front', DRIVER.CHECKS['front'])

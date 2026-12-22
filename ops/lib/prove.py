@@ -161,6 +161,25 @@ RULES={
  'uri_avec_identifiants':r'\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?)://[^/\s:@]+:[^/\s@]+@',
  'secret_litteral':r"""(?i)\b(?:password|mot[_-]?de[_-]?passe|api[_-]?key|client[_-]?secret|access[_-]?token|[A-Z0-9_]+_API_KEY)\b\s*[:=]\s*["'][^"'\n]{8,}["']""",
 }
+# Texte d'interface, pas un secret : phrase qui commence par une majuscule suivie de minuscules, contient un espace
+# et finit par une ponctuation (ex. « Indiquez le mot de passe. »). Un mot de passe réel reste signalé.
+PHRASE = re.compile(r'''["']\s*[A-ZÀ-Ý][a-zà-ÿ]+\s[^"'\n]*[.!?…:]\s*["']$''')
+
+
+def est_phrase(kind, texte):
+    return kind == 'secret_litteral' and bool(PHRASE.search(texte))
+
+
+def echecs_tap(text, limite=10):
+    """Titres des tests en échec (« not ok N - titre »), sans contenu de message, bornés."""
+    vus = []
+    for t in re.findall(r'^\s*not ok \d+ - (.{1,120})$', text, re.M):
+        t = t.strip()
+        if t and t not in vus and not t.endswith('.cjs') and not t.endswith('.js'):
+            vus.append(t)
+    return vus[:limite]
+
+
 def scan():
     hits=collections.Counter()
     file_count=0
@@ -179,7 +198,7 @@ def scan():
                 continue
             file_count+=1
             for kind, pattern in RULES.items():
-                n=len(re.findall(pattern,text))
+                n=sum(1 for m in re.finditer(pattern,text) if not est_phrase(kind,m.group(0)))
                 if n:
                     rel=path.relative_to(P)
                     scope='tests' if {'test','tests','__tests__'}.intersection(rel.parts[:-1]) else 'autres'
@@ -210,7 +229,7 @@ def node_tests():
     nums={key:int(n) for key,n in re.findall(r'^# (tests|pass|fail|skipped|cancelled) (\d+)$',text,re.M)}
     need(nums.get('tests',0)>0,f'aucun test trouvé (dossiers test, tests ou __tests__, ou fichiers *.test.*); compteurs={nums}')
     need(p.returncode==0 and nums.get('pass',0)>0 and nums.get('fail')==0 and nums.get('cancelled')==0,
-         f'code={p.returncode}; compteurs={nums}')
+         f'code={p.returncode}; compteurs={nums}; echecs={json.dumps(echecs_tap(text), ensure_ascii=False)}')
     return ('warning', str(nums)) if nums.get('skipped') else str(nums)
 
 TEST_EXT = ('.js', '.cjs', '.mjs')
@@ -243,7 +262,7 @@ def front_tests():
     text = p.stdout.decode('utf-8', 'replace')
     nums = {key: int(n) for key, n in re.findall(r'^# (tests|pass|fail|skipped|cancelled) (\d+)$', text, re.M)}
     need(p.returncode == 0 and nums.get('pass', 0) > 0 and nums.get('fail') == 0 and nums.get('cancelled') == 0,
-         f'code={p.returncode}; compteurs={nums}')
+         f'code={p.returncode}; compteurs={nums}; echecs={json.dumps(echecs_tap(text), ensure_ascii=False)}')
     # Un test ignoré cache des vérifications jamais faites : avertissement, pas un succès.
     return ('warning', str(nums)) if nums.get('skipped') else str(nums)
 

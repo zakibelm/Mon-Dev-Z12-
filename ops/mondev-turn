@@ -1037,7 +1037,7 @@ Tu es l'architecte du projet. Avant tout code, ecris d'abord SPEC.md a la racine
 FULLSTACK_REGLES = """
 ### Regles de construction full stack (pour l'etape de construction ; verifiees par le banc de preuves)
 
-- Donnees : persistance en SQLite avec le module integre de Node `node:sqlite` (`const { DatabaseSync } = require('node:sqlite')`), sans aucune dependance npm et sans stockage dans des fichiers JSON. Chemin de la base : `process.env.DATABASE_PATH`, sinon `serveur/donnees/app.db` (cree le dossier au demarrage). Au demarrage, cree les tables si elles n'existent pas (`CREATE TABLE IF NOT EXISTS`) puis, seulement si elles sont vides et si `process.env.MONDEV_SANS_DEMO` ne vaut pas `1`, insere des donnees de demonstration realistes (au moins 8 lignes dans la table principale ; noms, valeurs et dates plausibles, en francais, jamais de texte de remplissage). Chaque table a une date d'enregistrement automatique remplie par la base : colonne `created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP`, jamais saisie par l'utilisateur ni envoyee par l'interface. Toute mention visible des donnees de demonstration dans l'interface tient dans un seul element portant l'attribut `data-mondev-demo` : la version de production publiee le retire. Identifiants de demonstration (compte du salon, code d'acces fictif) : generes au demarrage du serveur (crypto.randomBytes), jamais ecrits en dur dans le code, la base de depart ni les tests ; le serveur les montre seulement sur la page de demonstration. Les tests creent leurs propres identifiants a la volee. Aucun mot de passe, jeton ou cle en clair dans le depot : le controle des secrets arrete la construction sans correction automatique. Cette mention est une seule ligne courte, en gras et centree (par exemple « Prototype de démonstration · données fictives »), sans retour a la ligne (white-space: nowrap, texte tronque proprement sur mobile), jamais un encadre de plusieurs lignes ; elle reprend le style de l'interface (couleurs du theme, verre depoli) au lieu d'un jaune impose.
+- Donnees : persistance en SQLite avec le module integre de Node `node:sqlite` (`const { DatabaseSync } = require('node:sqlite')`), sans aucune dependance npm et sans stockage dans des fichiers JSON. Chemin de la base : `process.env.DATABASE_PATH`, sinon `serveur/donnees/app.db` (cree le dossier au demarrage). Au demarrage, cree les tables si elles n'existent pas (`CREATE TABLE IF NOT EXISTS`) puis, seulement si elles sont vides et si `process.env.MONDEV_SANS_DEMO` ne vaut pas `1`, insere des donnees de demonstration realistes (au moins 8 lignes dans la table principale ; noms, valeurs et dates plausibles, en francais, jamais de texte de remplissage). Chaque table a une date d'enregistrement automatique remplie par la base : colonne `created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP`, jamais saisie par l'utilisateur ni envoyee par l'interface. Toute mention visible des donnees de demonstration dans l'interface tient dans un seul element portant l'attribut `data-mondev-demo` : la version de production publiee le retire. Identifiants de demonstration (compte du salon, code d'acces fictif) : generes au demarrage du serveur (crypto.randomBytes), jamais ecrits en dur dans le code, la base de depart ni les tests ; le serveur les montre seulement sur la page de demonstration. Les tests creent leurs propres identifiants a la volee. Le titre de chaque test commence par l'identifiant du critere ou du contrat du plan qu'il verifie (ex. « API-003 : refuse un creneau deja pris ») : en cas d'echec, Mon Dev te renvoie ces identifiants. Aucun mot de passe, jeton ou cle en clair dans le depot : le controle des secrets arrete la construction sans correction automatique. Cette mention est une seule ligne courte, en gras et centree (par exemple « Prototype de démonstration · données fictives »), sans retour a la ligne (white-space: nowrap, texte tronque proprement sur mobile), jamais un encadre de plusieurs lignes ; elle reprend le style de l'interface (couleurs du theme, verre depoli) au lieu d'un jaune impose.
 - Serveur : le back-end est dans `serveur/` ; `serveur/package.json` a un script `start` de la forme `node <fichier>.js`. Le serveur ecoute sur `process.env.PORT` et `process.env.HOST` (par defaut 127.0.0.1) et sert aussi l'interface : `GET /` renvoie `index.html` de la racine du depot, et les fichiers de l'interface (CSS, JavaScript, images) sont servis par leur chemin, sans jamais sortir du depot.
 - Interface : `index.html` affiche au chargement les vraies donnees lues dans l'API (aucune donnee codee en dur a la place de l'API), propose une navigation entre au moins deux ecrans (routage par ancre `#/...`) et au moins un formulaire qui cree une donnee par l'API (POST, PUT ou PATCH sur un chemin relatif `api/...`) ; apres un ajout reussi, le formulaire se vide et la donnee creee s'affiche ; apres rechargement de la page, elle est toujours visible. Aucun faux magasin dans le navigateur : pas de localStorage, sessionStorage, IndexedDB ni tableau en memoire qui remplace ou simule l'API. Si l'API ne repond pas ou renvoie une erreur, l'interface affiche un message d'erreur clair en francais (element `role="alert"`, par exemple « Le serveur ne répond pas, réessayez. ») et n'affiche jamais la donnee comme enregistree. Le banc ouvre l'interface dans un vrai navigateur, coupe l'API pour verifier ce message, lit la base SQLite (tables, `created_at`, donnees de demonstration, ligne ajoutee par l'interface) et refuse une coquille vide.
 """
@@ -1394,6 +1394,7 @@ def regles_secrets():
             spec = importlib.util.spec_from_loader(loader.name, loader)
             module = importlib.util.module_from_spec(spec)
             loader.exec_module(module)
+            regles_secrets.phrase = module.est_phrase
             return {k: re.compile(v) for k, v in module.RULES.items()}
     return {}
 
@@ -1414,6 +1415,8 @@ def secrets_en_dur(project, rels):
             continue
         for kind, rx in regles.items():
             for mt in rx.finditer(texte):
+                if getattr(regles_secrets, 'phrase', None) and regles_secrets.phrase(kind, mt.group(0)):
+                    continue
                 trouves.append((rel, texte.count('\n', 0, mt.start()) + 1, kind))
     return trouves
 
@@ -1853,8 +1856,9 @@ def proof_details(name, reason):
                 return {}, []
             counts, titles = value.get('compteurs', {}), value.get('echecs', [])
         elif name == 'tests':
-            match = re.fullmatch(r"(?:code=-?\d+; compteurs=)?(\{[\w\s':,]*\})", reason)
-            counts, titles = (ast.literal_eval(match[1]) if match else {}), []
+            match = re.fullmatch(r"(?:code=-?\d+; compteurs=)?(\{[\w\s':,]*\})(?:; echecs=(\[.*\]))?", reason, re.S)
+            counts = ast.literal_eval(match[1]) if match else {}
+            titles = json.loads(match[2]) if match and match[2] else []
         else:
             match = re.fullmatch(r"(\d{1,6}) fichiers texte; (zero alerte|alertes sans valeurs: .+)", reason)
             if not match:

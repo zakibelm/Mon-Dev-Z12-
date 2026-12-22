@@ -146,3 +146,15 @@ Contrôles : Python 215/215, Node 142/142.
 | Raison peu claire | « contrôle des secrets non valide (n fichier(s) non enregistré(s)) » | Cause visible |
 
 Contrôles : Python 217/217 (2 nouveaux tests), Node 142/142. Non vérifié : le parcours complet sur le VPS.
+
+## Correctif : fausse alerte de secret et titres des tests en échec
+
+Vérifié par l'exécuteur : la mise à l'écart a fonctionné (« Secret écrit en dur retiré de : serveur/app.js (ligne 460) »), la construction a tourné, identifiants générés au démarrage ; 115 tests sur 121.
+
+| Problème | Action | Résultat |
+|---|---|---|
+| Fausse alerte : `mot_de_passe: 'Indiquez le mot de passe.'` (message d'erreur) signalé comme secret ; la construction s'arrêtait sans correction automatique | `est_phrase` : un texte qui commence par une majuscule suivie de minuscules, contient un espace et finit par une ponctuation n'est pas un secret ; même filtre dans la mise à l'écart ; tests (« DemoSalon2026! », clé d'API et phrase de passe restent signalés) | Plus de blocage sur un texte d'interface |
+| Le constructeur ne recevait que des compteurs pour les tests en échec | Titres des tests en échec (« not ok ») joints au résultat, bornés à 10 ; transmis au constructeur quand ils portent un identifiant du plan (filtre existant) ; consigne : chaque titre de test commence par l'identifiant du critère ou du contrat | Le constructeur sait quels tests corriger |
+
+Gardé : un échec réel du contrôle des secrets arrête la correction automatique ; le droit du constructeur de lancer `node --test` reste un réglage du VPS (décision du propriétaire).
+Contrôles : Python 219/219 (2 nouveaux tests), Node 142/142.
