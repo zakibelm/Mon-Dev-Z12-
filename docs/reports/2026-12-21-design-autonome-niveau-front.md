@@ -198,3 +198,9 @@ Contrôles : Node 154 réussis, 0 échec, 9 ignorés (environnement : bwrap, nav
 - Contrôles : Node 157 réussis, 0 échec, 9 ignorés (environnement) ; Python OK (10 nouveaux tests du réconciliateur, sans réseau ni root) ; syntaxe ops OK ; test navigateur de la fenêtre RÉUSSI ici avec Chrome. INCONNU : un vrai domaine sur le VPS (DNS, certificat, nginx réels).
 
 Suite au rapport de déploiement de `85e1441` (6 points conformes) : textes « GitHub puis Vercel » remplacés par « Déployer » (carte et confirmation) ; consigne DNS adaptée aux sous-domaines (ex. enregistrement « test » pour test.z12.agency) ; un sous-domaine libre du propriétaire est permis (seuls z12labs.cloud, les racines du propriétaire et les noms servis par un autre vhost sont refusés). Contrôles : Node 157/0 échec, Python OK (11 tests du réconciliateur), test navigateur RÉUSSI ici.
+
+## Correction groupée du salon (rapport du 22 déc., 16 h 56) : deux défauts de Mon Dev corrigés
+
+- **Conseils de l'auditeur perdus dès la 2e correction** : la section « Recommandations du relecteur » du plan n'était ajoutée qu'une fois ; elle est maintenant remplacée à chaque revue (`append_plan(..., remplacer=True)`). Test : `ops/tests/test_conseils_auditeur.py`.
+- **Double bannière DÉMO** : les règles full stack demandaient à l'application son propre bandeau en plus de la bannière de Mon Dev. Désormais, pas de bandeau général dans l'application ; seule mention permise : les identifiants de démonstration sur l'écran de connexion (élément `data-mondev-demo`, retiré en production). S'applique aux prochaines constructions.
+- Contrôles : Node 157/0 échec ; Python OK.
