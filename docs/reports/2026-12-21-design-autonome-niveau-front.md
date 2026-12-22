@@ -136,3 +136,13 @@ Correctif Mon Dev : au téléphone, la bulle « Remarques » cachait le champ de
 
 Décision existante gardée : un échec du contrôle des secrets arrête la construction sans correction automatique (pas de renvoi des emplacements au constructeur).
 Contrôles : Python 215/215, Node 142/142.
+
+## Correctif : construction bloquée par des secrets dans des fichiers non enregistrés
+
+| Problème | Action | Résultat |
+|---|---|---|
+| Après l'échec d'hier, 12 fichiers non enregistrés dont 2 avec un mot de passe en dur : la construction exige un dépôt propre, le point de reprise refusait (contrôle des secrets) ; impasse | Si le contrôle échoue, `secrets_en_dur` repère les fichiers fautifs (hors tests, fichier, ligne et type, jamais la valeur) ; ils sont copiés hors du dépôt (`/var/lib/mondev/quarantaine/<projet>/`, root, 0700), remis à leur version enregistrée ou retirés s'ils sont nouveaux ; le contrôle est refait avant tout commit ; le constructeur reçoit la liste en consigne | Aucun secret n'entre dans Git, la construction peut corriger |
+| « Appliquer mes remarques » effaçait l'état d'échec : le point de reprise n'était plus tenté, « Build requires a clean checkout » | Le point de reprise passe aussi quand le dépôt a des fichiers non enregistrés | Reprise après une revue |
+| Raison peu claire | « contrôle des secrets non valide (n fichier(s) non enregistré(s)) » | Cause visible |
+
+Contrôles : Python 217/217 (2 nouveaux tests), Node 142/142. Non vérifié : le parcours complet sur le VPS.

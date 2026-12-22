@@ -1376,6 +1376,66 @@ def atelier_proofs(project, pid, mode):
         return 'unavailable', None, []
 
 
+QUARANTAINE = '/var/lib/mondev/quarantaine'
+SECRETS_RETIRES = {}
+SECRETS_CONSIGNE = ('Des fichiers contenaient un secret ecrit en dur (mot de passe, jeton ou cle). Mon Dev les a remis a leur '
+                    'derniere version enregistree (ou retires s\'ils etaient nouveaux) ; leur contenu est garde hors du depot. '
+                    'Reecris-les sans aucun secret : identifiants de demonstration generes au demarrage (crypto.randomBytes), '
+                    'tests qui creent leurs propres identifiants. Fichiers concernes (sans les valeurs) :\n')
+
+
+def regles_secrets():
+    """Règles du contrôle des secrets, lues dans prove.py (une seule source)."""
+    import importlib.machinery
+    import importlib.util
+    for f in (os.path.join(os.path.dirname(PROOF_BANK), 'prove.py'), os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib', 'prove.py')):
+        if os.path.isfile(f):
+            loader = importlib.machinery.SourceFileLoader('mondev_prove_regles', f)
+            spec = importlib.util.spec_from_loader(loader.name, loader)
+            module = importlib.util.module_from_spec(spec)
+            loader.exec_module(module)
+            return {k: re.compile(v) for k, v in module.RULES.items()}
+    return {}
+
+
+def secrets_en_dur(project, rels):
+    """Fichiers modifiés (hors dossiers de tests) qui contiennent un secret : [(chemin, ligne, type)], sans valeur."""
+    regles, trouves = regles_secrets(), []
+    for rel in sorted(rels):
+        parts = Path(rel).parts
+        if {'test', 'tests', '__tests__'}.intersection(parts[:-1]):
+            continue
+        f = Path(project) / rel
+        if f.is_symlink() or not f.is_file():
+            continue
+        try:
+            texte = f.read_bytes().decode('utf-8')
+        except (OSError, UnicodeError):
+            continue
+        for kind, rx in regles.items():
+            for mt in rx.finditer(texte):
+                trouves.append((rel, texte.count('\n', 0, mt.start()) + 1, kind))
+    return trouves
+
+
+def mettre_en_quarantaine(project, pid, trouves):
+    """Garde hors du dépôt (root, 0700) les fichiers à secret, puis les remet à leur version de HEAD (ou les retire)."""
+    dest = os.path.join(QUARANTAINE, pid, time.strftime('%Y%m%d-%H%M%S', time.gmtime()))
+    os.makedirs(dest, mode=0o700, exist_ok=True)
+    os.chmod(os.path.join(QUARANTAINE, pid), 0o700)
+    for rel in sorted({t[0] for t in trouves}):
+        cible = os.path.join(dest, rel.replace('/', '__'))
+        shutil.copyfile(os.path.join(project, rel), cible)
+        os.chmod(cible, 0o600)
+        connu = as_orch('git', '--literal-pathspecs', '-C', project, 'cat-file', '-e', 'HEAD:' + rel).returncode == 0
+        if connu:
+            if as_orch('git', '--literal-pathspecs', '-C', project, 'checkout', 'HEAD', '--', rel).returncode:
+                raise OSError('remise impossible')
+        else:
+            os.unlink(os.path.join(project, rel))
+    return dest
+
+
 def checkpoint_retry(project, pid):
     lists = (
         ('diff', '--name-only', '-z', '--no-renames'),
@@ -1412,7 +1472,19 @@ def checkpoint_retry(project, pid):
             return 'Point de reprise refuse : taille superieure a 20 Mio.'
     outcome, _, _ = atelier_proofs(project, pid, 'checkpoint')
     if outcome != 'passed':
-        return 'Point de reprise refuse : controle des secrets non valide.'
+        # Secrets écrits en dur dans des fichiers non enregistrés : sans cela, la construction qui doit les retirer
+        # ne peut pas démarrer (elle exige un dépôt propre). Les fichiers fautifs sont gardés hors du dépôt puis
+        # remis à leur version enregistrée ; le constructeur reçoit le fichier et la ligne, jamais la valeur.
+        trouves = secrets_en_dur(project, paths)
+        if not trouves:
+            return 'Point de reprise refuse : controle des secrets non valide (%d fichier(s) non enregistre(s)).' % len(paths)
+        mettre_en_quarantaine(project, pid, trouves)
+        outcome, _, _ = atelier_proofs(project, pid, 'checkpoint')
+        if outcome != 'passed':
+            return 'Point de reprise refuse : controle des secrets non valide (%d fichier(s) non enregistre(s)).' % len(paths)
+        SECRETS_RETIRES[pid] = trouves[:20]
+        to_stage = {n for n in to_stage if (Path(project) / n).exists()
+                    or as_orch('git', '--literal-pathspecs', '-C', project, 'cat-file', '-e', 'HEAD:' + n).returncode == 0}
     if to_stage:
         staged = as_orch('git', '--literal-pathspecs', '-C', project, 'add', '-A',
                          '--pathspec-from-file=-', '--pathspec-file-nul',
@@ -2692,7 +2764,10 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
     if feedback is not None:
         start_activity(p, 'correction', parts - 1, parts, tour)
         save(j)
-    if stage is None and p.get('etat') == 'construction_echec':
+    # Fichiers non enregistrés (échec précédent, puis « Appliquer mes remarques » qui efface l'état d'échec) :
+    # le point de reprise passe aussi, sinon la construction refuse un dépôt pas propre.
+    sale = stage is None and bool(as_orch('git', '-C', d, 'status', '--porcelain', '--untracked-files=normal').stdout.strip())
+    if stage is None and (p.get('etat') == 'construction_echec' or sale):
         try:
             error = checkpoint_retry(d, pid)
         except (OSError, UnicodeError, subprocess.SubprocessError):
@@ -2701,6 +2776,8 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
             p.update(message=error + notice)
             return
         notice += note_progression(d, 'Reprise depuis')
+        if SECRETS_RETIRES.get(pid):
+            notice += ' Secret écrit en dur retiré de : ' + ', '.join(sorted({'%s (ligne %d)' % (f, l) for f, l, _ in SECRETS_RETIRES[pid]})) + ' ; contenu gardé hors du dépôt, le constructeur le réécrit.'
     if stage is None and feedback is None and not (p.get('mode_eff') == 'code' and accepted_reserves(p)):
         add_standard(p)
         add_fullstack(p, gel_permis=False)
@@ -2725,6 +2802,8 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
     # Etapes contrat et front-end : leurs consignes vont au constructeur à part (--feedback), sans toucher PLAN.md.
     # Modifier le plan après la revue cassait l'approbation (« Plan changed after approval ») et bloquait le Full stack.
     stage_file = consignes_etape(pid, {0: CONTRAT, 1: FRONT1, 2: FRONT2}[stage]) if stage in (0, 1, 2) else None
+    if stage is None and feedback is None and SECRETS_RETIRES.get(pid):
+        stage_file = consignes_etape(pid, SECRETS_CONSIGNE + '\n'.join('- %s, ligne %d (%s)' % t for t in SECRETS_RETIRES.pop(pid)))
     os.chmod(d, 0o2775)
     if feedback is not None and pid in SENSITIVE_ROUND:
         sensitive_before = SENSITIVE_ROUND[pid]
