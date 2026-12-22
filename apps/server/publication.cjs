@@ -95,7 +95,7 @@ function majProjet(c, pid, maj) {
 function ecrireListeProduction(c, e) {
   const liste = {};
   for (const [pid, p] of Object.entries(e.projets)) {
-    if (PID.test(pid) && p && p.valide && /^[0-9a-f]{40,64}$/.test(p.tete || '')) liste[pid] = { tete: p.tete, valide_le: p.valide_le };
+    if (PID.test(pid) && p && p.valide && p.type !== 'front' && /^[0-9a-f]{40,64}$/.test(p.tete || '')) liste[pid] = { tete: p.tete, valide_le: p.valide_le };
   }
   ecrireJson(path.join(c.etat, 'production.json'), { projets: liste }, 0o640);
 }
@@ -106,15 +106,27 @@ function projetBrut(c, pid) {
   const l = j && Array.isArray(j.projets) ? j.projets.filter((p) => p && p.id === pid) : [];
   return l.length === 1 ? l[0] : null;
 }
-// Un prototype peut être validé quand il est Full stack, livré, sans tour en cours et sans preuve en échec.
+// Un prototype peut être validé quand il est Full stack ou Front-end, livré, sans tour en cours, sans preuve
+// en échec, avec tous ses tests réussis (aucun ignoré) et sans remarque grave de la relecture (décision D13 :
+// un REVISE sans remarque high ou critique est acceptable ; ses remarques sont gardées comme réserves acceptées).
+const GRAVES = new Set(['high', 'critical', 'critique', 'haute', 'bloquante']);
+function reservesRelecture(p) {
+  const rel = p && p.relecture && typeof p.relecture === 'object' ? p.relecture : {};
+  return (Array.isArray(rel.remarques) ? rel.remarques : []).filter((r) => r && typeof r === 'object').slice(0, 10)
+    .map((r) => ({ id: String(r.id || '').slice(0, 40), gravite: String(r.gravite || '').slice(0, 20), constat: String(r.constat || r.correctif || '').slice(0, 300) }));
+}
 function motifNonValidable(p) {
   if (!p) return 'introuvable';
-  if (p.mode_eff !== 'fullstack') return 'pas_fullstack';
+  if (p.mode_eff !== 'fullstack' && p.mode_eff !== 'front') return 'pas_web';
   if (p.etat !== 'construit' || p.phase !== 'complet') return 'pas_livre';
   if (p.activite != null) return 'en_cours';
   const bilan = Array.isArray(p.bilan) ? p.bilan : [];
   if (bilan.some((b) => b && ['fail', 'error'].includes(b.statut))) return 'preuves_echec';
   if (bilan.some((b) => b && b.controle === 'secrets' && (b.statut !== 'pass' || (b.compteurs && b.compteurs.alertes > 0)))) return 'secrets';
+  if (!bilan.some((b) => b && b.controle === 'tests' && b.statut === 'pass' && !(b.compteurs && b.compteurs.skipped))) return 'tests_incomplets';
+  const rel = p.relecture && typeof p.relecture === 'object' ? p.relecture : null;
+  if (rel && String(rel.verdict || '').toUpperCase() === 'BLOCKED') return 'relecture_bloquee';
+  if (rel && reservesRelecture(p).some((r) => GRAVES.has(r.gravite.toLowerCase()))) return 'relecture_grave';
   return null;
 }
 const gitEnv = { PATH: '/usr/bin:/bin', LANG: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
@@ -297,6 +309,10 @@ async function construireExport(c, pid, opts) {
     const f = { chemin, mode: '100644', contenu: Buffer.from(texte, 'utf8') };
     if (i >= 0) fichiers[i] = f; else fichiers.push(f);
   };
+  if (p.type === 'front') {
+    ajouter('README.md', '# ' + titre + '\n\nSite web de production (front-end seul), généré par Mon Dev Z12. Il ne dépend d\u2019aucun back-end : il se publie tel quel sur Vercel ou tout hébergeur de fichiers statiques.\n');
+    return { pid, titre, choix, tete: p.tete, api: null, demo, fichiers };
+  }
   ajouter('config-api.js', configApi(api));
   ajouter('vercel.json', JSON.stringify({ rewrites: [{ source: '/api/:path*', destination: api + '/api/:path*' }] }, null, 2) + '\n');
   ajouter('_redirects', '/api/*  ' + api + '/api/:splat  200\n');
@@ -430,8 +446,10 @@ function equipe(c, sep) { return c.vercelEquipe ? sep + 'teamId=' + encodeURICom
 // ---------------------------------------------------------------- opérations
 function vueProjet(c, pid) {
   const p = lireEtat(c).projets[pid] || {};
-  const v = { valide: !!p.valide, valide_le: p.valide_le || null, choix: p.choix === 'client' ? 'client' : 'vps',
-    api: p.valide ? urlApiProduction(c, pid) + '/api/' : null, github: null, vercel: null };
+  const front = p.type === 'front';
+  const v = { valide: !!p.valide, valide_le: p.valide_le || null, choix: p.choix === 'client' ? 'client' : 'vps', type: front ? 'front' : 'fullstack',
+    api: p.valide && !front ? urlApiProduction(c, pid) + '/api/' : null, github: null, vercel: null,
+    reserves: Array.isArray(p.reserves) ? p.reserves : [] };
   if (p.github) v.github = { depot: p.github.depot, url: p.github.url, commit: p.github.commit, le: p.github.le, tete: p.github.tete };
   if (p.vercel) v.vercel = { projet: p.vercel.projet, url: p.vercel.url, le: p.vercel.le, etat: p.vercel.etat, tete: p.vercel.tete };
   if (p.production) v.production = p.production;
@@ -444,11 +462,18 @@ async function valider(c, pid) {
   const motif = motifNonValidable(brut);
   if (motif) { const e = new Error(motif); e.status = motif === 'introuvable' ? 404 : 409; throw e; }
   const tete = await teteGit(path.join(c.projets, pid));
-  majProjet(c, pid, (p) => Object.assign(p, { valide: true, valide_le: ISO(), tete }));
+  const type = brut.mode_eff === 'front' ? 'front' : 'fullstack';
+  majProjet(c, pid, (p) => Object.assign(p, { valide: true, valide_le: ISO(), tete, type, reserves: reservesRelecture(brut) }));
   return vueProjet(c, pid);
 }
 // Preuve que la version de production répond vraiment (service mondev-production) après la validation.
 async function verifierProduction(c, fetchFn, pid) {
+  if ((lireEtat(c).projets[pid] || {}).type === 'front') {
+    // Site Front-end : pas de back-end à faire tourner ; sa production, c'est Vercel, publié à la demande de Zaki.
+    const res = { ok: true, type: 'front', url: null, le: ISO(), statut: null, raison: '' };
+    majProjet(c, pid, (p) => Object.assign(p, { production: res }));
+    return res;
+  }
   const url = urlApiProduction(c, pid) + '/';
   let res = { ok: false, url, le: ISO(), statut: null, raison: '' };
   try {
@@ -508,13 +533,17 @@ async function deployerVercel(c, fetchFn, pid) {
 
 async function apercuExport(c, pid, choix) {
   const ex = await construireExport(c, pid, { choix });
-  return { choix: ex.choix, api: ex.api + '/api/', tete: ex.tete, demo: ex.demo,
+  return { choix: ex.choix, api: ex.api ? ex.api + '/api/' : null, tete: ex.tete, demo: ex.demo,
     fichiers: ex.fichiers.map((f) => ({ chemin: f.chemin, octets: f.contenu.length })) };
 }
 
 // ---------------------------------------------------------------- routes HTTP
 const ERREURS = {
   introuvable: 'Projet introuvable.', pas_fullstack: 'Seuls les projets Full stack ont une version de production.',
+  pas_web: 'Seuls les projets Full stack et Front-end ont une version de production.',
+  tests_incomplets: 'Tous les tests du projet doivent réussir, sans test ignoré, avant la validation.',
+  relecture_bloquee: 'La relecture du diff est bloquée (BLOCKED) : corrige avant de valider.',
+  relecture_grave: 'La relecture du diff a une remarque grave (high ou critique) : corrige-la avant de valider.',
   pas_livre: 'Le prototype doit être livré (construction terminée) avant d’être validé.', en_cours: 'Un tour est en cours sur ce projet.',
   preuves_echec: 'Des preuves sont en échec : corrige le prototype avant de le valider.', secrets: 'Le contrôle des secrets n’est pas vert.',
   non_valide: 'Valide d’abord le prototype.', github_non_connecte: 'GitHub n’est pas connecté (Paramètres > Connexions).',

@@ -20,6 +20,9 @@ const PID = 'p-20261213-100000-ab12';
 const PID_FRONT = 'p-20261213-100001-cd34';
 const PID_ECHEC = 'p-20261213-100002-ef56';
 const PID_SECRET = 'p-20261213-100003-aa77';
+const PID_CODE = 'p-20261213-100004-bb88';
+const PID_IGNORE = 'p-20261213-100005-cc99';
+const PID_GRAVE = 'p-20261213-100006-dd00';
 const env = { MONDEV_PUB_DIR: ETAT, MONDEV_PROJECTS: PROJETS, MONDEV_TURNS: TURNS, MONDEV_PROD_BASE: 'https://api.z12labs.cloud' };
 test.after(() => fs.rmSync(RACINE, { recursive: true, force: true }));
 
@@ -45,11 +48,20 @@ projetGit(PID, {
 });
 projetGit(PID_FRONT, { 'index.html': '<p>front</p>' });
 projetGit(PID_ECHEC, { 'index.html': '<p>x</p>', 'serveur/index.js': '' });
+projetGit(PID_CODE, { 'index.html': '<p>c</p>' });
+projetGit(PID_IGNORE, { 'index.html': '<p>i</p>' });
+projetGit(PID_GRAVE, { 'index.html': '<p>g</p>' });
 projetGit(PID_SECRET, { 'index.html': '<p>x</p>', 'app.js': 'const k = "ghp_' + 'A'.repeat(36) + '";' });
 const bilanOk = [{ controle: 'tests', statut: 'pass', compteurs: { tests: 10, pass: 10, fail: 0 } }, { controle: 'secrets', statut: 'pass', compteurs: { alertes: 0 } }];
 fs.writeFileSync(TURNS, JSON.stringify({ projets: [
   { id: PID, titre: 'Bibliothèque de quartier', etat: 'construit', phase: 'complet', mode_eff: 'fullstack', bilan: bilanOk },
-  { id: PID_FRONT, titre: 'Café', etat: 'construit', phase: 'complet', mode_eff: 'front', bilan: bilanOk },
+  { id: PID_FRONT, titre: 'Café', etat: 'construit', phase: 'complet', mode_eff: 'front', bilan: bilanOk,
+    relecture: { statut: 'terminee', verdict: 'REVISE', remarques: [{ id: 'REV-001', gravite: 'medium', constat: 'test trop permissif' }] } },
+  { id: PID_CODE, titre: 'Script', etat: 'construit', phase: 'complet', mode_eff: 'code', bilan: bilanOk },
+  { id: PID_IGNORE, titre: 'Ignoré', etat: 'construit', phase: 'complet', mode_eff: 'front',
+    bilan: [{ controle: 'tests', statut: 'warning', compteurs: { tests: 5, pass: 4, skipped: 1 } }, bilanOk[1]] },
+  { id: PID_GRAVE, titre: 'Grave', etat: 'construit', phase: 'complet', mode_eff: 'front', bilan: bilanOk,
+    relecture: { statut: 'terminee', verdict: 'REVISE', remarques: [{ id: 'R-001', gravite: 'high', constat: 'données dans l’adresse' }] } },
   { id: PID_ECHEC, titre: 'Salles', etat: 'construit', phase: 'complet', mode_eff: 'fullstack', bilan: [{ controle: 'api', statut: 'fail', compteurs: {} }] },
   { id: PID_SECRET, titre: 'Secret', etat: 'construit', phase: 'complet', mode_eff: 'fullstack', bilan: bilanOk },
 ] }));
@@ -108,10 +120,27 @@ function fauxFournisseurs() {
 }
 const c = () => Pub.config(env);
 
-test('validation refusée : pas Full stack, preuves en échec, introuvable', async () => {
-  await assert.rejects(Pub.valider(c(), PID_FRONT), /pas_fullstack/);
+test('validation refusée : mode Code, preuves en échec, test ignoré, remarque grave, introuvable', async () => {
+  await assert.rejects(Pub.valider(c(), PID_CODE), /pas_web/);
+  await assert.rejects(Pub.valider(c(), PID_IGNORE), /tests_incomplets/);
+  await assert.rejects(Pub.valider(c(), PID_GRAVE), /relecture_grave/);
   await assert.rejects(Pub.valider(c(), PID_ECHEC), /preuves_echec/);
   await assert.rejects(Pub.valider(c(), 'p-20261213-999999-ffff'), /introuvable/);
+});
+
+test('Front-end validable avec un REVISE sans remarque grave : réserves gardées, pas de back-end, export statique (D13)', async () => {
+  const v = await Pub.valider(c(), PID_FRONT);
+  assert.strictEqual(v.valide, true);
+  assert.strictEqual(v.type, 'front');
+  assert.strictEqual(v.api, null);
+  assert.deepStrictEqual(v.reserves, [{ id: 'REV-001', gravite: 'medium', constat: 'test trop permissif' }]);
+  const prod = await Pub.verifierProduction(c(), async () => { throw new Error('aucun appel réseau attendu'); }, PID_FRONT);
+  assert.strictEqual(prod.ok, true);
+  assert.strictEqual(prod.type, 'front');
+  const ex = await Pub.construireExport(c(), PID_FRONT, {});
+  assert.deepStrictEqual(ex.fichiers.map((f) => f.chemin).sort(), ['README.md', 'index.html']);
+  const liste = JSON.parse(fs.readFileSync(path.join(ETAT, 'production.json'), 'utf8'));
+  assert.strictEqual(liste.projets[PID_FRONT], undefined);
 });
 
 test('validation : commit figé et liste de production écrite', async () => {

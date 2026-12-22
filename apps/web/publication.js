@@ -41,16 +41,19 @@
     function dessiner(v) {
       corps.textContent = '';
       if (!v.valide) {
-        corps.appendChild(el('div', 'at-empty', 'Le prototype sert aux essais (prototype.z12labs.cloud). Quand il te convient, valide-le : le projet obtient un back-end de production durable, en SQLite sur le VPS, qui n’est jamais effacé par le prototype. Ensuite il peut partir sur GitHub puis sur Vercel.'));
+        corps.appendChild(el('div', 'at-empty', pr.modeEff === 'front'
+          ? 'Le prototype sert aux essais (prototype.z12labs.cloud). Quand il te convient, valide-le : cette version devient la version validée, prête à partir sur GitHub puis sur Vercel, à ta demande. Validable quand tous les tests réussissent et qu’il ne reste aucune remarque grave.'
+          : 'Le prototype sert aux essais (prototype.z12labs.cloud). Quand il te convient, valide-le : le projet obtient un back-end de production durable, en SQLite sur le VPS, qui n’est jamais effacé par le prototype. Ensuite il peut partir sur GitHub puis sur Vercel. Validable quand tous les tests réussissent et qu’il ne reste aucune remarque grave.'));
         var bv = el('button', 'at-btn2 at-primaire', 'Valider le prototype'); bv.type = 'button';
-        bv.addEventListener('click', function () { action('Validation…', 'POST', base + '/valider', {}, function () { return 'Prototype validé. Le back-end de production est prêt.'; }); });
+        bv.addEventListener('click', function () { action('Validation…', 'POST', base + '/valider', {}, function (v) { return v && v.type === 'front' ? 'Prototype validé. Prochaine étape, à ta demande : GitHub puis Vercel.' : 'Prototype validé. Le back-end de production est prêt.'; }); });
         var acts = el('div', 'at-actions'); acts.appendChild(bv); corps.appendChild(acts);
         return;
       }
       corps.appendChild(el('div', 'at-empty at-fort', 'Prototype validé le ' + date(v.valide_le) + '.'));
+      if (Array.isArray(v.reserves) && v.reserves.length) { corps.appendChild(el('div', 'at-empty', 'Réserves acceptées à la validation : ' + v.reserves.map(function (r) { return r.id + ' (' + r.gravite + ')'; }).join(', ') + '.')); }
       if (v.production) {
         var pv = v.production;
-        corps.appendChild(el('div', 'at-empty at-fort', pv.ok ? 'Production prête ✓ : elle répond (HTTP ' + pv.statut + ', vérifié le ' + date(pv.le) + ').' : 'Production pas prête : ' + (pv.raison || 'vérification en échec') + ' (vérifié le ' + date(pv.le) + ').'));
+        corps.appendChild(el('div', 'at-empty at-fort', pv.ok && pv.type === 'front' ? 'Version validée ✓ : site front-end, sans back-end. Sa mise en ligne se fait sur Vercel, après GitHub, quand tu le demandes.' : pv.ok ? 'Production prête ✓ : elle répond (HTTP ' + pv.statut + ', vérifié le ' + date(pv.le) + ').' : 'Production pas prête : ' + (pv.raison || 'vérification en échec') + ' (vérifié le ' + date(pv.le) + ').'));
         var rv = el('button', 'at-btn2', 'Revérifier la production'); rv.type = 'button';
         rv.addEventListener('click', function () { action('Vérification…', 'POST', base + '/verifier', {}); });
         var ra = el('div', 'at-actions'); ra.appendChild(rv); corps.appendChild(ra);

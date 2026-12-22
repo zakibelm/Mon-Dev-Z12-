@@ -755,7 +755,7 @@
           box.appendChild(fin);
         }
       }
-      if (pr.modeEff === 'fullstack' && pr.phase === 'complet' && pr.etat === 'construit' && !running && window.mondevPublication) {
+      if ((pr.modeEff === 'fullstack' || pr.modeEff === 'front') && pr.phase === 'complet' && pr.etat === 'construit' && !running && window.mondevPublication) {
         window.mondevPublication.carte(box, pr);
       }
       if (pr.mode) {

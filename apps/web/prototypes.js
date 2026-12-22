@@ -66,9 +66,12 @@
           });
         });
       }
-      if (p.statut !== 'retire' && p.mode === 'fullstack') {
+      if (p.statut !== 'retire' && (p.mode === 'fullstack' || p.mode === 'front')) {
         bouton('Valider (le client est d’accord)', 'btn', function (b) {
-          if (!confirm('La version de production de « ' + p.titre + ' » va être créée à partir de cette version, avec une base propre, puis vérifiée. Le prototype de démonstration sera ensuite effacé. Continuer ?')) { return; }
+          var texte = p.mode === 'front'
+            ? 'Cette version de « ' + p.titre + ' » devient la version validée. Le prototype de démonstration sera ensuite effacé. La mise en ligne se fait ensuite sur GitHub puis Vercel, quand tu le demandes. Continuer ?'
+            : 'La version de production de « ' + p.titre + ' » va être créée à partir de cette version, avec une base propre, puis vérifiée. Le prototype de démonstration sera ensuite effacé. Continuer ?';
+          if (!confirm(texte)) { return; }
           b.disabled = true; msg.textContent = 'Création et vérification de la production…';
           req('POST', '/api/prototypes/' + p.id + '/valider').then(function (r) {
             b.disabled = false;

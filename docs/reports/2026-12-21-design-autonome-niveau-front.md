@@ -84,3 +84,12 @@ Vérifié par l'exécuteur sur le VPS : `✅ Tests du projet · 12 tests · 12 r
 
 Erreur de consigne : la remarque du propriétaire (rédigée par Claude) donnait « Barbe, 30 min » alors que le site affichait 20 min ; le constructeur a suivi la remarque. À trancher par le propriétaire.
 Contrôles : Node 141/141 (test serveur complété).
+
+## Décision D13 : validation des prototypes Front-end et règle des remarques graves
+
+| Problème | Action | Résultat |
+|---|---|---|
+| « Maison Saphir » (Front-end) n'avait pas de bouton « Valider » : la production était réservée au Full stack | `motifNonValidable` accepte Front-end ; `valider` enregistre `type: 'front'` ; pas de back-end ni d'entrée dans `production.json` ; `verifierProduction` ne fait aucun appel réseau pour un site Front-end ; export statique (index et fichiers, README) pour GitHub puis Vercel ; textes des pages Prototypes et Publication adaptés | Un site Front-end se valide, puis part sur Vercel à la demande du propriétaire |
+| Relecture sans fin : avec « APPROVED obligatoire », jamais validable | Validable si tous les tests réussissent sans test ignoré, sans preuve en échec, sans BLOCKED ni remarque high ou critique ; les remarques medium ou low sont gardées comme « réserves acceptées » et affichées dans la carte | Validation possible à « 95 % » sans masquer ce qui reste |
+
+Contrôles : Node 142/142 (test de validation mis à jour selon D13, nouveau test Front-end), Python 210/210. Non vérifié : la validation réelle de « Maison Saphir » sur le VPS.
