@@ -182,3 +182,8 @@ Contrôles : Node 144/144 (test du service de production, test du code d'install
 
 Page Prototypes, pour un projet validé : état de publication (GitHub, Vercel, en attente), boutons « Valider vers GitHub » (nom du dépôt privé demandé, confirmation), « Déployer vers Vercel » (après GitHub, confirmation) et « En attente » / « Retirer « en attente » ». Carte de l'Atelier : même marque « en attente ». Route `POST /api/publication/<projet>/attente` (écriture, socket ; refusée avant validation) : simple marque datée, rien n'est publié.
 Contrôles : Node 145/145 (nouveau test de la route).
+
+## Fenêtre « Déployer » : domaine perso, Vercel ou plus tard (demande du propriétaire)
+
+La proposition n° 34 (« Valider et livrer », choix de la mise en ligne) est fusionnée dans `main`, avec résolution des conflits avec `d6a6274`. Ses trois boutons et ceux de `d6a6274` (GitHub, Vercel, En attente) sur la page Prototypes sont remplacés par une seule fenêtre « Déployer » : domaine perso par défaut (champ du nom de domaine, vérifié avant tout envoi), Vercel (connexion vérifiée avant tout envoi), plus tard. « En attente » et « Plus tard » ne font plus qu'une seule marque (`destination.type = attente`), permise après validation, même avant GitHub.
+Contrôles : Node 154 réussis, 0 échec, 9 ignorés (environnement : bwrap, navigateur du banc, sous-module) ; Python OK ; syntaxe des scripts ops OK. Nouveau test navigateur de la fenêtre (3 choix, Annuler, refus sans appel) : RÉUSSI ici avec Chrome et un faux serveur, ignoré en CI faute de navigateur. Captures bureau et mobile regardées. INCONNU : la fenêtre avec les vrais GitHub et Vercel depuis Mon Dev. Hébergement du domaine perso sur le VPS : pas fait (lot suivant).

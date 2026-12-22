@@ -314,3 +314,28 @@ a.brand:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .at-nom-depot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
 .at-nom-depot input{flex:1 1 220px;min-width:0;background:rgba(0,0,0,.25);color:var(--texte);border:1px solid rgba(255,255,255,.2);border-radius:var(--r-s,8px);padding:8px 10px;font:inherit}
 .at-lien-discret{display:inline-block;margin-top:8px;color:var(--texte-2);font-size:.85rem}
+
+/* Fenêtre « Déployer » (page Prototypes) : verre, thème de Mon Dev, animée sauf si l'utilisateur réduit les animations. */
+.md-deployer{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:0;border:1px solid var(--trait-fort);border-radius:var(--r-l);
+  background:var(--verre);-webkit-backdrop-filter:var(--flou);backdrop-filter:var(--flou);color:var(--texte);box-shadow:0 24px 64px -16px rgba(0,0,0,.65)}
+.md-deployer::backdrop{background:rgba(8,9,10,.55);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+.md-deployer[open]{animation:md-dep-entree .28s var(--ease)}
+@keyframes md-dep-entree{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}
+.md-deployer form{display:flex;flex-direction:column;gap:12px;padding:20px}
+.md-deployer h2{margin:0;font-size:18px;font-weight:600}
+.md-dep-note,.md-dep-info{margin:0;color:var(--texte-2);font-size:14px}
+.md-dep-info:empty{display:none}
+.md-dep-info{color:var(--pause)}
+.md-dep-choix{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--trait);border-radius:var(--r-m);background:var(--verre-clair);cursor:pointer;
+  transition:border-color .2s var(--ease),background .2s var(--ease)}
+.md-dep-choix:hover{border-color:var(--trait-fort)}
+.md-dep-choix:has(input:checked){border-color:var(--accent-bord);background:var(--accent-doux)}
+.md-dep-choix input[type=radio]{margin-top:4px;accent-color:var(--accent);width:18px;height:18px;flex:none}
+.md-dep-choix > span{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.md-dep-aide{color:var(--texte-2);font-size:13px}
+.md-dep-domaine{margin-top:4px;min-height:44px;padding:8px 12px;border:1px solid var(--trait-fort);border-radius:var(--r-s);background:var(--surface);font-family:var(--mono);font-size:14px}
+.md-dep-domaine:disabled{opacity:.5}
+.md-dep-bas{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.md-dep-bas button{min-height:44px;min-width:120px}
+.md-deployer button.btn{background:var(--accent)!important;color:var(--sur-accent)!important;border-color:transparent!important;font-weight:600!important}
+@media (prefers-reduced-motion:reduce){.md-deployer[open]{animation:none}.md-dep-choix{transition:none}}

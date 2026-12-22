@@ -9,9 +9,87 @@
   function date(iso) { var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleDateString('fr-CA', { day: 'numeric', month: 'long' }); }
   var ETAT = { ouvert: 'En ligne', expire: 'Expiré', retire: 'Retiré', jamais_ouvert: 'Pas encore ouvert (le mois commence à la première ouverture)' };
 
+  // Fenêtre « Déployer ». Étapes, dans l'ordre : version validée (si besoin), dépôt GitHub privé (si besoin), puis le choix.
+  var DOMAINE_RE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+  function nettoyerDomaine(v) { return String(v || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, ''); }
+  function fenetreDeployer(p, fini) {
+    var dlg = el('dialog', 'md-deployer'); dlg.setAttribute('aria-labelledby', 'md-dep-titre');
+    var f = el('form'); f.method = 'dialog'; dlg.appendChild(f);
+    var h = el('h2', '', 'Déployer « ' + p.titre + ' »'); h.id = 'md-dep-titre'; f.appendChild(h);
+    var etapes = [];
+    if (!p.valide) { etapes.push('cette version devient la version validée, et le prototype de démonstration est effacé'); }
+    if (!p.github) { etapes.push('elle est envoyée dans un dépôt GitHub privé (sauf « Plus tard »)'); }
+    if (etapes.length) { f.appendChild(el('p', 'md-dep-note', 'Avant la mise en ligne : ' + etapes.join(' ; ') + '.')); }
+    var actuel = (p.destination && p.destination.type) || 'domaine';
+    if (actuel === 'attente') { actuel = 'domaine'; }
+    var champ;
+    function choix(val, titre, aide) {
+      var l = el('label', 'md-dep-choix'); var r = el('input'); r.type = 'radio'; r.name = 'dest'; r.value = val; r.checked = val === actuel;
+      l.appendChild(r); var c = el('span'); c.appendChild(el('strong', '', titre)); c.appendChild(el('span', 'md-dep-aide', aide)); l.appendChild(c);
+      if (val === 'domaine') {
+        champ = el('input', 'md-dep-domaine'); champ.type = 'text'; champ.placeholder = 'salon-exemple.ca'; champ.autocomplete = 'off'; champ.spellcheck = false;
+        champ.setAttribute('aria-label', 'Nom de domaine'); champ.value = (p.destination && p.destination.domaine) || '';
+        champ.addEventListener('focus', function () { if (!r.checked) { r.checked = true; maj(); } });
+        c.appendChild(champ);
+      }
+      f.appendChild(l); r.addEventListener('change', maj); return r;
+    }
+    choix('domaine', 'Domaine perso', 'Le site du client sur son propre nom de domaine. Pour l’instant, le nom est enregistré : l’hébergement automatique sur le VPS n’est pas encore branché, le site ne sera pas en ligne à cette adresse tout de suite.');
+    choix('vercel', 'Vercel', 'Mise en ligne tout de suite, à une adresse publique Vercel.');
+    choix('attente', 'Plus tard', 'Rien n’est mis en ligne. Tu choisis quand le client est prêt.');
+    var info = el('p', 'md-dep-info'); info.setAttribute('role', 'status'); f.appendChild(info);
+    var bas = el('div', 'md-dep-bas');
+    var annuler = el('button', 'at-btn2', 'Annuler'); annuler.type = 'button';
+    var go = el('button', 'btn', 'Déployer'); go.type = 'submit';
+    bas.appendChild(annuler); bas.appendChild(go); f.appendChild(bas);
+    function valeur() { var r = f.querySelector('input[name="dest"]:checked'); return r ? r.value : 'domaine'; }
+    function maj() { var v = valeur(); champ.disabled = v !== 'domaine'; go.textContent = v === 'attente' ? 'Enregistrer' : 'Déployer'; info.textContent = ''; }
+    maj();
+    var fait = false;
+    function fermer() { if (dlg.open) { dlg.close(); } dlg.remove(); }
+    annuler.addEventListener('click', fermer);
+    dlg.addEventListener('cancel', function (e) { if (go.disabled) { e.preventDefault(); } });
+    function etape(m, u, corps) { return req(m, u, corps).then(function (r) { if (r.ok) { fait = true; } if (!r.ok) { var e = new Error((r.j && r.j.message) || 'Échec.'); e.detail = r.j && (r.j.detail || (r.j.fichier ? 'fichier : ' + r.j.fichier : '')); throw e; } return r.j; }); }
+    f.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var v = valeur(), dom = nettoyerDomaine(champ.value);
+      if (v === 'domaine' && !DOMAINE_RE.test(dom)) { info.textContent = 'Nom de domaine invalide (exemple : salon-exemple.ca).'; champ.focus(); return; }
+      go.disabled = true; annuler.disabled = true; fait = false;
+      var suite = Promise.resolve();
+      if (v === 'vercel') {
+        suite = suite.then(function () { return req('GET', '/api/publication/connexions'); }).then(function (r) {
+          if (!r.ok || !r.j || !r.j.vercel || !r.j.vercel.connecte) { throw new Error('Vercel n’est pas connecté (Paramètres > Connexions) : rien n’est parti.'); }
+          if (!p.github && (!r.j.github || !r.j.github.connecte)) { throw new Error('GitHub n’est pas connecté (Paramètres > Connexions) : rien n’est parti.'); }
+        });
+      }
+      if (v === 'attente') {
+        if (!p.valide) { suite = suite.then(function () { info.textContent = 'Validation…'; return etape('POST', '/api/prototypes/' + p.id + '/valider'); }); }
+        suite = suite.then(function () { return etape('POST', '/api/publication/' + p.id + '/attente', { attente: true }); });
+      } else {
+        if (!p.github) { suite = suite.then(function () { info.textContent = p.valide ? 'Envoi sur GitHub…' : 'Validation, puis envoi sur GitHub…'; return etape('POST', '/api/prototypes/' + p.id + '/livrer'); }); }
+        suite = suite.then(function () { info.textContent = v === 'vercel' ? 'Déploiement sur Vercel…' : 'Enregistrement du domaine…'; return etape('POST', '/api/publication/' + p.id + '/destination', v === 'domaine' ? { type: 'domaine', domaine: dom } : { type: 'vercel' }); });
+      }
+      suite.then(function (j) {
+        fermer();
+        fini(v === 'attente' ? 'Mise en ligne : plus tard. Rien n’est parti.'
+          : v === 'vercel' ? 'Déploiement Vercel lancé' + (j && j.vercel && j.vercel.url ? ' : ' + j.vercel.url : '') + '.'
+          : 'Domaine ' + dom + ' enregistré. Pas encore en ligne : l’hébergement sur le VPS reste à brancher.', true);
+      }, function (e) {
+        go.disabled = false; annuler.disabled = false;
+        var texte = e.message + (e.detail ? ' (' + e.detail + ')' : '');
+        // Une étape a déjà réussi (ex. GitHub) : on ferme et on recharge, la carte montre l'état réel ; « Déployer » reprend la suite.
+        if (fait) { fermer(); fini(texte + ' Les étapes déjà faites restent faites : clique « Déployer » pour continuer.', true); } else { info.textContent = texte; }
+      });
+    });
+    document.body.appendChild(dlg);
+    if (dlg.showModal) { dlg.showModal(); } else { dlg.setAttribute('open', ''); }
+    var coche = f.querySelector('input[name="dest"]:checked'); if (coche) { (coche.value === 'domaine' ? champ : coche).focus(); }
+  }
+
   function page(c) {
     c.appendChild(el('p', 'sub', 'Chaque prototype (site web ou full stack) a son lien secret, valable un mois après sa première ouverture. Envoie-le au client : il teste et laisse ses remarques directement sur le prototype.'));
     var zone = el('div'); c.appendChild(zone);
+    var annonce = {}; // message à garder sur une carte après rechargement
     function charger() {
       zone.textContent = 'Chargement…';
       req('GET', '/api/prototypes').then(function (r) {
@@ -30,6 +108,7 @@
       k.appendChild(el('div', 'd', etat + ' · espace ' + (p.espace === 'autonome' ? 'Autonome' : 'Supervisé')));
       if (p.remarques) { k.appendChild(el('div', 'd', p.remarques + ' remarque' + (p.remarques > 1 ? 's' : '') + ' du client' + (p.nouvelles ? ' dont ' + p.nouvelles + ' nouvelle' + (p.nouvelles > 1 ? 's' : '') : ''))); }
       var msg = el('div', 'd'); msg.setAttribute('role', 'status');
+      if (annonce[p.id]) { msg.textContent = annonce[p.id]; delete annonce[p.id]; }
       var acts = el('div', 'at-actions');
       function bouton(txt, cls, f) { var b = el('button', cls || 'at-btn2', txt); b.type = 'button'; b.addEventListener('click', function () { f(b); }); acts.appendChild(b); return b; }
       if (p.statut !== 'retire' && p.statut !== 'expire') {
@@ -66,33 +145,23 @@
           });
         });
       }
+      // État de la mise en ligne d'un projet validé.
       if (p.valide) {
-        var pub = p.publication || {};
-        k.appendChild(el('div', 'at-empty', 'Validé : la version de production existe.' + (pub.attente ? ' Mise en ligne en attente depuis le ' + date(pub.attente.le) + '.' : '')
-          + (pub.github ? ' GitHub : ' + pub.github.depot + '.' : '') + (pub.vercel && pub.vercel.url ? ' Vercel : ' + pub.vercel.url + '.' : '')));
-        var base = '/api/publication/' + p.id;
-        function fin(b, texte) { return function (r) { b.disabled = false; msg.textContent = r.ok ? texte(r.j) : ((r.j && r.j.message) || 'Échec.'); if (r.ok) { setTimeout(charger, 1500); } }; }
-        bouton(pub.github ? 'Mettre à jour GitHub' : 'Valider vers GitHub', 'btn', function (b) {
-          var nom = pub.github ? null : prompt('Nom du dépôt GitHub (privé) :', pub.nom || '');
-          if (!pub.github && !nom) { return; }
-          if (!confirm(pub.github ? 'Envoyer la version validée sur ' + pub.github.depot + ' ?' : 'Créer le dépôt privé « ' + nom + ' » sur GitHub et y envoyer la version validée ?')) { return; }
-          b.disabled = true; msg.textContent = 'Envoi sur GitHub…';
-          req('POST', base + '/github', pub.github ? {} : { nom: nom.trim() }).then(fin(b, function (j) { return 'Envoyé sur GitHub' + (j.github ? ' : ' + j.github.depot : '') + '.'; }));
-        });
-        if (pub.github) {
-          bouton(pub.vercel ? 'Redéployer sur Vercel' : 'Déployer vers Vercel', 'btn', function (b) {
-            if (!confirm('Mettre en ligne la version validée sur Vercel ?')) { return; }
-            b.disabled = true; msg.textContent = 'Déploiement sur Vercel…';
-            req('POST', base + '/vercel').then(fin(b, function (j) { return j.vercel && j.vercel.url ? 'Déploiement lancé : ' + j.vercel.url : 'Déploiement lancé.'; }));
-          });
-        }
-        bouton(pub.attente ? 'Retirer « en attente »' : 'En attente', null, function (b) {
-          b.disabled = true;
-          req('POST', base + '/attente', { attente: !pub.attente }).then(fin(b, function () { return pub.attente ? 'Mise en ligne reprise.' : 'Mise en ligne en attente.'; }));
+        var x = p.destination, t = x && x.type;
+        k.appendChild(el('div', 'at-empty', (p.github ? 'Livré sur GitHub : ' + p.github.depot + '. ' : 'Version validée, pas encore envoyée sur GitHub. ')
+          + (!t ? '' : t === 'attente' ? 'Mise en ligne : plus tard (depuis le ' + date(x.le) + ').'
+            : t === 'vercel' ? 'En ligne sur Vercel' + (p.vercel ? ' : ' + p.vercel : '') + '.'
+            : 'Domaine perso : ' + x.domaine + '. Pas encore en ligne : l’hébergement sur le VPS reste à brancher.')));
+        if (p.github) { var d = el('a', 'at-btn2', 'Ouvrir le dépôt'); d.href = p.github.url; d.target = '_blank'; d.rel = 'noopener noreferrer'; acts.appendChild(d); }
+      }
+      // « Déployer » : une fenêtre avec le choix (domaine perso, Vercel ou plus tard). Rien ne part avant le clic final.
+      if ((p.mode === 'fullstack' || p.mode === 'front') && (p.valide || p.statut !== 'retire')) {
+        bouton(p.valide && p.destination && p.destination.type !== 'attente' ? 'Changer la mise en ligne' : 'Déployer', 'btn', function (b) {
+          fenetreDeployer(p, function (texte, recharger) { if (recharger) { annonce[p.id] = texte; charger(); } else { msg.textContent = texte; } });
         });
       }
       if (p.statut !== 'retire' && !p.valide && (p.mode === 'fullstack' || p.mode === 'front')) {
-        bouton('Valider (le client est d’accord)', 'btn', function (b) {
+        bouton('Valider sans livrer', null, function (b) {
           var texte = p.mode === 'front'
             ? 'Cette version de « ' + p.titre + ' » devient la version validée. Le prototype de démonstration sera ensuite effacé. La mise en ligne se fait ensuite sur GitHub puis Vercel, quand tu le demandes. Continuer ?'
             : 'La version de production de « ' + p.titre + ' » va être créée à partir de cette version, avec une base propre, puis vérifiée. Le prototype de démonstration sera ensuite effacé. Continuer ?';

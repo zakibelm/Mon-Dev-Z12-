@@ -460,7 +460,7 @@ function vueProjet(c, pid) {
     api: p.valide && !front ? urlApiProduction(c, pid) + '/api/' : null, github: null, vercel: null,
     reserves: Array.isArray(p.reserves) ? p.reserves : [],
     compromis: Array.isArray(p.compromis) ? p.compromis : [],
-    attente: p.attente && p.attente.le ? { le: p.attente.le } : null,
+    attente: p.destination && p.destination.type === 'attente' ? { le: p.destination.le } : p.attente && p.attente.le ? { le: p.attente.le } : null,
     installation: p.valide && !front && /^[A-Za-z0-9_-]{24,64}$/.test(p.installation || '') ? p.installation : null };
   // Remarques graves de la relecture en cours, pour que Zaki les accepte ou non comme compromis.
   const brutVue = projetBrut(c, pid);
@@ -468,6 +468,7 @@ function vueProjet(c, pid) {
   if (p.github) v.github = { depot: p.github.depot, url: p.github.url, commit: p.github.commit, le: p.github.le, tete: p.github.tete };
   if (p.vercel) v.vercel = { projet: p.vercel.projet, url: p.vercel.url, le: p.vercel.le, etat: p.vercel.etat, tete: p.vercel.tete };
   if (p.production) v.production = p.production;
+  v.destination = p.destination || null;
   v.nom_propose = p.github && p.github.depot ? p.github.depot.split('/')[1] : slug((projetBrut(c, pid) || {}).titre);
   return v;
 }
@@ -549,6 +550,26 @@ async function publierGithub(c, fetchFn, pid, { nom, choix }) {
   return Object.assign(vueProjet(c, pid), { demo: ex.demo, fichiers: ex.fichiers.length });
 }
 
+// « Valider et livrer » : fige la version (si ce n'est pas déjà fait), vérifie la production, puis crée le dépôt
+// GitHub privé et y pousse cette version. Un seul clic du propriétaire vaut accord pour ces trois étapes.
+// La mise en ligne (domaine du client sur le VPS, ou Vercel au besoin) n'en fait pas partie : elle reste à sa demande.
+async function livrer(c, fetchFn, pid) {
+  if (!jeton(c, 'github').valeur) { const e = new Error('github_non_connecte'); e.status = 412; throw e; }
+  const p = lireEtat(c).projets[pid] || {};
+  if (!p.valide) await valider(c, pid);
+  else if (await teteGit(path.join(c.projets, pid)) !== p.tete) { const e = new Error('version_depassee'); e.status = 409; throw e; }
+  const production = await verifierProduction(c, fetchFn, pid);
+  if (!production.ok) { const e = new Error('production_pas_prete'); e.status = 502; e.detail = production.raison; throw e; }
+  const v = vueProjet(c, pid);
+  const suffixe = pid.slice(-4);
+  const nom = nomValide(v.nom_propose) ? v.nom_propose : 'projet-' + suffixe;
+  try { return await publierGithub(c, fetchFn, pid, { nom, choix: v.choix }); } catch (e) {
+    // Nom déjà pris sur le compte : un seul autre essai, avec l'identifiant court du projet.
+    if (v.github || e.message !== 'fournisseur' || e.status !== 422 || !/already exists|creation failed/i.test(e.detail || '')) throw e;
+    return publierGithub(c, fetchFn, pid, { nom: nom + '-' + suffixe, choix: v.choix });
+  }
+}
+
 async function deployerVercel(c, fetchFn, pid) {
   const j = jeton(c, 'vercel');
   if (!j.valeur) { const e = new Error('vercel_non_connecte'); e.status = 412; throw e; }
@@ -559,6 +580,25 @@ async function deployerVercel(c, fetchFn, pid) {
   const r = await HEBERGEURS.vercel.deployer(j.valeur, fetchFn, c, { nom, fichiers: ex.fichiers, depot: p.github.depot });
   majProjet(c, pid, (q) => Object.assign(q, { vercel: Object.assign(r, { le: ISO(), tete: ex.tete }) }));
   return Object.assign(vueProjet(c, pid), { demo: ex.demo });
+}
+
+// Après GitHub, le propriétaire choisit la suite : domaine du client (hébergé sur le VPS), Vercel, ou stand-by.
+// Vercel publie tout de suite ; le domaine est noté (hébergement sur le VPS pas encore automatisé) ; rien d'autre ne part.
+const DOMAINE_RE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+async function choisirDestination(c, fetchFn, pid, { type, domaine }) {
+  const p = lireEtat(c).projets[pid] || {};
+  if (!['domaine', 'vercel', 'attente'].includes(type)) { const e = new Error('destination'); e.status = 422; throw e; }
+  if (!p.valide) { const e = new Error('non_valide'); e.status = 409; throw e; }
+  // « Plus tard » ne publie rien : permis avant GitHub. Domaine et Vercel partent d'un dépôt GitHub.
+  if (type !== 'attente' && (!p.github || !p.github.depot)) { const e = new Error('github_dabord'); e.status = 409; throw e; }
+  const d = { type, le: ISO() };
+  if (type === 'domaine') {
+    d.domaine = String(domaine || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    if (!DOMAINE_RE.test(d.domaine)) { const e = new Error('domaine'); e.status = 422; throw e; }
+  }
+  if (type === 'vercel') await deployerVercel(c, fetchFn, pid);
+  majProjet(c, pid, (q) => Object.assign(q, { destination: d }));
+  return vueProjet(c, pid);
 }
 
 async function apercuExport(c, pid, choix) {
@@ -579,6 +619,9 @@ const ERREURS = {
   preuves_echec: 'Des preuves sont en échec : corrige le prototype avant de le valider.', secrets: 'Le contrôle des secrets n’est pas vert.',
   non_valide: 'Valide d’abord le prototype.', github_non_connecte: 'GitHub n’est pas connecté (Paramètres > Connexions).',
   vercel_non_connecte: 'Vercel n’est pas connecté (Paramètres > Connexions).', github_dabord: 'Envoie d’abord le projet sur GitHub.',
+  version_depassee: 'Le projet a été reconstruit depuis la validation. Dans la carte du projet, retire la validation, puis valide et livre la nouvelle version.',
+  production_pas_prete: 'La version est validée, mais la production ne répond pas encore : rien n’est parti sur GitHub. Réessaie dans un instant.',
+  destination: 'Choix inconnu.', domaine: 'Nom de domaine invalide (exemple : salon-exemple.ca).',
   nom: 'Nom de dépôt invalide (lettres minuscules, chiffres, tirets).', sans_index: 'Le projet n’a pas de page index.html.',
   limite: 'Le projet dépasse la taille autorisée.', secrets_export: 'Un fichier contient ce qui ressemble à un secret : envoi refusé.',
   fournisseur: 'Le fournisseur a refusé la demande.', depot_vide: 'Le dépôt créé n’est pas encore prêt. Réessaie.',
@@ -625,7 +668,7 @@ function routes(req, res, allowWrite, send, opts) {
       if (err) return send(res, 422, { error: 'jeton_format', message: 'Ce jeton n’a pas le format attendu.' });
       return send(res, 200, await etatConnexions(c, fetchFn, true));
     }
-    const m = /^\/api\/publication\/(p-\d{8}-\d{6}-[0-9a-f]{4})(?:\/(valider|verifier|github|vercel|export|compromis|attente))?(\?choix=(?:vps|client))?$/.exec(u);
+    const m = /^\/api\/publication\/(p-\d{8}-\d{6}-[0-9a-f]{4})(?:\/(valider|verifier|github|vercel|export|compromis|attente|destination))?(\?choix=(?:vps|client))?$/.exec(u);
     if (!m) return send(res, 404, { error: 'not_found' });
     const [, pid, action, q] = m;
     if (!action) return req.method === 'GET' ? send(res, 200, vueProjet(c, pid)) : send(res, 405, { error: 'method' });
@@ -647,11 +690,12 @@ function routes(req, res, allowWrite, send, opts) {
     if (!corps) return send(res, 400, { error: 'bad_json' });
     if (action === 'compromis') return send(res, 200, accepterCompromis(c, pid, corps.id));
     if (action === 'attente') {
-      // Mise en ligne en attente (le client n'a pas encore donné son feu vert pour GitHub et Vercel) : simple marque, rien n'est publié.
+      // « Plus tard » : la mise en ligne attend l'accord du client. Simple marque datée, rien n'est publié.
       if (!(lireEtat(c).projets[pid] || {}).valide) return send(res, 409, { error: 'non_valide', message: ERREURS.non_valide });
-      majProjet(c, pid, (p) => Object.assign(p, { attente: corps.attente === false ? null : { le: ISO() } }));
+      majProjet(c, pid, (p) => Object.assign(p, { attente: null, destination: corps.attente === false ? (p.destination && p.destination.type === 'attente' ? null : p.destination || null) : { type: 'attente', le: ISO() } }));
       return send(res, 200, vueProjet(c, pid));
     }
+    if (action === 'destination') return send(res, 200, await choisirDestination(c, fetchFn, pid, { type: corps.type, domaine: corps.domaine }));
     if (action === 'github') return send(res, 200, await publierGithub(c, fetchFn, pid, { nom: corps.nom, choix: corps.choix }));
     return send(res, 200, await deployerVercel(c, fetchFn, pid));
   })().catch(echec);
@@ -659,4 +703,4 @@ function routes(req, res, allowWrite, send, opts) {
 }
 
 module.exports = { accepterCompromis, choisirDomaine, routes, config, retirerDemo, orienterApi, configApi, construireExport, motifNonValidable, slug, DEPOTS, HEBERGEURS,
-  enregistrerJeton, jeton, valider, verifierProduction, vueProjet, publierGithub, deployerVercel, etatConnexions, ERREURS };
+  enregistrerJeton, jeton, valider, verifierProduction, vueProjet, publierGithub, livrer, choisirDestination, deployerVercel, etatConnexions, ERREURS };

@@ -17,6 +17,8 @@
 4. **Déployer sur Vercel** : les mêmes fichiers sont publiés en production sur Vercel ; l'adresse
    `https://<dépôt>.vercel.app` s'affiche sur la carte.
 
+Raccourci : **« Valider et livrer »** (page Prototypes) fait les étapes 2 et 3 en un clic (`POST /api/prototypes/<projet>/livrer`).
+
 « Mettre à jour GitHub » et « Redéployer sur Vercel » repartent du commit validé.
 
 ## Où mettre les jetons (Zaki)
@@ -56,3 +58,8 @@ Jetons à créer :
 Les apps existantes insèrent des données d'exemple quand leurs tables sont vides : la base de production d'un
 ancien projet démarre donc avec ces lignes. Les nouvelles constructions sautent ces lignes quand
 `MONDEV_SANS_DEMO=1` est défini. Le service de production le définit pour chaque application validée (22 décembre 2026), avec `MONDEV_CODE_INSTALLATION` : un code généré à la validation, gardé dans l'état de publication, transmis par `production.json` et affiché masqué au propriétaire dans la carte. Sans compte, l'application crée le premier compte seulement avec ce code.
+
+## Fenêtre « Déployer » (page Prototypes)
+
+Le bouton « Déployer » ouvre une fenêtre à trois choix : **Domaine perso** (par défaut, avec le nom de domaine), **Vercel**, **Plus tard**. Rien ne part avant le clic sur « Déployer » (« Enregistrer » pour « Plus tard »). Ordre des étapes : version validée si besoin, dépôt GitHub privé si besoin (`POST /api/prototypes/<projet>/livrer`), puis le choix (`POST /api/publication/<projet>/destination`). « Plus tard » valide si besoin puis marque le projet (`POST /api/publication/<projet>/attente`), sans GitHub ni Vercel. Vercel non connecté : refus avant tout envoi. Si une étape échoue après une étape réussie, la carte montre l'état réel et « Déployer » reprend la suite.
+Limite connue : pour « Domaine perso », le nom est enregistré mais l'hébergement du site sur le VPS (DNS, nginx, certificat) n'est pas encore branché ; la fenêtre et la carte le disent.
