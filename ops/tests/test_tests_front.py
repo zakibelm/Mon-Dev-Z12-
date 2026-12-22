@@ -78,5 +78,17 @@ class ProfilFront(unittest.TestCase):
         self.assertEqual(TURN.proof_details('tests', "{'tests': 0, 'pass': 0}")[0], {'tests': 0, 'pass': 0})
 
 
+
+class LimiteNginx(unittest.TestCase):
+    def test_demande_de_4000_caracteres_acceptee_par_nginx(self):
+        import json
+        import re
+        texte = (OPS / 'nginx' / 'mondev.z12.agency').read_text()
+        limites = [int(n) * 1024 for n in re.findall(r'client_max_body_size (\d+)k;', texte)]
+        corps = json.dumps({'text': 'é' * 4000, 'mode': 'fullstack', 'espace': 'autonome', 'dossier': 'x' * 120,
+                            'theme': 'é' * 200}, ensure_ascii=False).encode('utf-8')
+        self.assertTrue(limites)
+        self.assertTrue(all(limite >= len(corps) for limite in limites))
+
 if __name__ == '__main__':
     unittest.main()

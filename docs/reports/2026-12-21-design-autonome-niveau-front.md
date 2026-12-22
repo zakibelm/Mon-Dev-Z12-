@@ -93,3 +93,11 @@ Contrôles : Node 141/141 (test serveur complété).
 | Relecture sans fin : avec « APPROVED obligatoire », jamais validable | Validable si tous les tests réussissent sans test ignoré, sans preuve en échec, sans BLOCKED ni remarque high ou critique ; les remarques medium ou low sont gardées comme « réserves acceptées » et affichées dans la carte | Validation possible à « 95 % » sans masquer ce qui reste |
 
 Contrôles : Node 142/142 (test de validation mis à jour selon D13, nouveau test Front-end), Python 210/210. Non vérifié : la validation réelle de « Maison Saphir » sur le VPS.
+
+## Correctif : demande longue refusée par nginx (413)
+
+| Problème | Action | Résultat |
+|---|---|---|
+| La demande de la mission Full stack (2 023 caractères, 2 193 octets) a été refusée : nginx limitait `/api/` à 2 Ko, alors que l'API accepte 4 000 caractères ; l'Atelier affichait seulement « La demande n'a pas pu être enregistrée » | `client_max_body_size 16k` ; messages distincts pour 413 (trop longue) et 422 (refusée) dans l'Atelier ; test qui vérifie qu'une demande de 4 000 caractères accentués, avec thème et dossier, passe la limite | La demande du salon passe ; la vraie cause s'affiche |
+
+Contrôles : Python 213/213, Node 142/142.

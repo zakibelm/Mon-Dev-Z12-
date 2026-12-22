@@ -11,7 +11,8 @@ server {
     auth_basic_user_file /etc/nginx/mondev.htpasswd;
     proxy_pass http://unix:/run/mondev-api/api.sock;
     proxy_set_header Host $host;
-    client_max_body_size 2k;
+    # 16 Ko : une demande de 4 000 caractères (limite de l'API), accents compris, plus le thème et le dossier.
+    client_max_body_size 16k;
   }
   location / {
     auth_basic "Mon-Dev-Z12";
