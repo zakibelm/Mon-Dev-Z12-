@@ -413,6 +413,8 @@ def prochaine_etape(p):
         if m.get('relances', 0) < MISSION_RELANCES and (p.get('variante') or mode == 'code'):
             m['relances'] = m.get('relances', 0) + 1
             return 'build', None
+        if p.get('tours_construction', 0) >= MAX_BUILD_ROUNDS:
+            return None, ('bloquee', 'la construction a échoué : %d constructions sur %d utilisées. Lis le diagnostic dans la carte.' % (MAX_BUILD_ROUNDS, MAX_BUILD_ROUNDS))
         return None, ('bloquee', 'la construction a échoué après relance : lis le diagnostic dans la carte.')
     if et == 'correction_echec':
         return None, ('bloquee', 'la correction du plan a échoué : lis le message de la carte.')
@@ -441,6 +443,11 @@ def do_mission(j, pid):
     m['feu_pose'] = poser_feu(pid)
     p['mission'] = m
     journal(m, 'Mission lancée : feu vert pour toute la mission' + ('.' if m['feu_pose'] else ' (feu vert déjà ouvert).'))
+    # Nouvelle mission sur un projet dont la construction a échoué : le clic de Zaki ouvre un nouveau budget de
+    # constructions (la limite MAX_BUILD_ROUNDS vaut pour chaque mission ; avant : refus immédiat, 3 sur 3).
+    if p.get('etat') == 'construction_echec' and p.get('tours_construction', 0) >= MAX_BUILD_ROUNDS:
+        p['tours_construction'] = 0
+        journal(m, 'Nouveau budget de %d constructions pour cette mission.' % MAX_BUILD_ROUNDS)
 
 
 def do_mission_stop(j, pid):

@@ -152,6 +152,16 @@ class Mission(unittest.TestCase):
         self.assertIn('1 test(s) ignoré(s)', self.p['mission']['raison'])
         self.assertNotIn('aucun test', self.p['mission']['raison'])
 
+    def test_nouvelle_mission_rouvre_le_budget_de_constructions(self):
+        self.p.update(etat='construction_echec', tours_construction=TURN.MAX_BUILD_ROUNDS, variante='A', questions=[])
+        TURN.do_mission(self.j, self.p['id'])
+        self.assertEqual(self.p['tours_construction'], 0)
+        self.assertIn('Nouveau budget', self.p['mission']['journal'][-1]['texte'])
+        self.p['mission']['relances'] = TURN.MISSION_RELANCES
+        self.p['tours_construction'] = TURN.MAX_BUILD_ROUNDS
+        TURN.enchainer(self.j)
+        self.assertIn('constructions sur', self.p['mission']['raison'])
+
     def test_design_autonome_direction_recommandee_puis_variante(self):
         d = Path(TURN.PROJ, self.p['id'])
         ui = d / 'bac-a-sable' / 'ui'; ui.mkdir(parents=True)

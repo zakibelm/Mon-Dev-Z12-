@@ -111,3 +111,13 @@ Contrôles : Python 213/213, Node 142/142.
 
 Non retenu : autoriser le constructeur à lancer `node --test` (permissions d'orch-exec sur le VPS, hors dépôt) ; le banc lui renvoie déjà les résultats et les motifs. Décision laissée au propriétaire.
 Contrôles : Python 214/214 (3 nouveaux tests Full stack), Node 142/142.
+
+## Correctif : « Relancer la mission » bloquée par le compteur de constructions
+
+| Problème | Action | Résultat |
+|---|---|---|
+| La première mission avait épuisé les 3 constructions (`MAX_BUILD_ROUNDS`) ; la nouvelle mission remettait ses relances à zéro mais pas `tours_construction` : construction refusée en moins d'une seconde | `do_mission` ouvre un nouveau budget de constructions quand le projet est en échec de construction (le clic de Zaki vaut feu vert ; la limite reste valable dans chaque mission), noté au journal | La mission relancée reconstruit |
+| Le motif était remplacé par « la construction a échoué après relance » | Raison précise : « n constructions sur n utilisées » | Cause visible |
+
+Non retenu pour l'instant : repasser les preuves sans reconstruire quand le code existe déjà (la construction repasse les preuves elle-même).
+Contrôles : Python 215/215, Node 142/142.
