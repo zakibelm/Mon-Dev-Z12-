@@ -118,7 +118,9 @@ class SecretsEtEchecs(unittest.TestCase):
 
     def test_titres_des_tests_en_echec(self):
         tap = "not ok 1 - API-003 : refuse un creneau deja pris\n  ---\nnot ok 2 - tests/serveur/a.test.js\nok 3 - x\n"
-        self.assertEqual(PROVE.echecs_tap(tap), ['API-003 : refuse un creneau deja pris'])
+        # Node 20+ : la ligne d'un fichier n'est en échec que s'il échoue hors de ses tests ; elle est nommée.
+        self.assertEqual(PROVE.echecs_tap(tap), ['API-003 : refuse un creneau deja pris',
+                                                'fichier a.test.js : erreur hors des tests (chargement ou erreur asynchrone)'])
         compteurs, titres = TURN.proof_details('tests', "code=1; compteurs={'tests': 3, 'pass': 2, 'fail': 1}; echecs=[\"API-003 : refuse\"]")
         self.assertEqual(compteurs['fail'], 1)
         self.assertEqual(titres, ['API-003 : refuse'])

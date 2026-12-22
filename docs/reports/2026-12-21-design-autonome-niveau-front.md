@@ -204,3 +204,7 @@ Suite au rapport de déploiement de `85e1441` (6 points conformes) : textes « G
 - **Conseils de l'auditeur perdus dès la 2e correction** : la section « Recommandations du relecteur » du plan n'était ajoutée qu'une fois ; elle est maintenant remplacée à chaque revue (`append_plan(..., remplacer=True)`). Test : `ops/tests/test_conseils_auditeur.py`.
 - **Double bannière DÉMO** : les règles full stack demandaient à l'application son propre bandeau en plus de la bannière de Mon Dev. Désormais, pas de bandeau général dans l'application ; seule mention permise : les identifiants de démonstration sur l'écran de connexion (élément `data-mondev-demo`, retiré en production). S'applique aux prochaines constructions.
 - Contrôles : Node 157/0 échec ; Python OK.
+
+## Planning des coiffeurs : « troisième échec » sans nom (rapport du 22 déc., 18 h 12)
+
+Cause : `echecs_tap` écartait les lignes « not ok - fichier.test.cjs », prises pour des doublons. Sous Node 20+, elles ne paraissent que si le fichier échoue hors de ses tests (erreur au chargement, exception asynchrone) : c'est un échec compté. Elles sont maintenant nommées (« fichier X : erreur hors des tests ») dans le rapport et dans les consignes de correction du constructeur. Vérifié sur une vraie sortie de Node 22. Contrôles : Node 157/0 échec ; Python OK.

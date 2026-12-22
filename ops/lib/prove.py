@@ -172,10 +172,15 @@ def est_phrase(kind, texte):
 
 def echecs_tap(text, limite=10):
     """Titres des tests en échec (« not ok N - titre »), sans contenu de message, bornés."""
+    # Node 20+ : un fichier n'apparaît en « not ok » que s'il échoue hors de ses tests (erreur au chargement,
+    # exception asynchrone, sortie anormale). Ce n'est pas un doublon : c'est un échec compté, à nommer
+    # (constat du 22 déc. 2026 : « troisième échec » sans nom dans le rapport).
     vus = []
     for t in re.findall(r'^\s*not ok \d+ - (.{1,120})$', text, re.M):
         t = t.strip()
-        if t and t not in vus and not t.endswith('.cjs') and not t.endswith('.js'):
+        if re.search(r'\.(?:c|m)?js$', t):
+            t = 'fichier ' + t.rsplit('/', 1)[-1] + ' : erreur hors des tests (chargement ou erreur asynchrone)'
+        if t and t not in vus:
             vus.append(t)
     return vus[:limite]
 
