@@ -259,6 +259,7 @@ class ErgonomieConstructeur(unittest.TestCase):
     def test_regles_presentes(self):
         n = TURN.NIVEAU_FRONT
         for mot in ('chaque section de la page tient entiere', 'aucun texte coupe', 'menu lateral (sidebar) en verre depoli',
-                    'amene en douceur a la section choisie', 'indique la section courante', 'tiroir sur telephone'):
+                    'amene en douceur a la section choisie', 'indique la section courante', 'tiroir sur telephone',
+                    'couleur primaire', 'au moins 4,5:1', 'GSAP', 'Glassmorphisme'):
             self.assertIn(mot, n)
         self.assertTrue((OPS.parent / '.claude' / 'skills' / 'ergonomie-interface' / 'SKILL.md').is_file())

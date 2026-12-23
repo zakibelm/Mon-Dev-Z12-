@@ -1121,6 +1121,8 @@ L'interface est toujours moderne et dynamique, jamais un gabarit sobre et statiq
 - Tests navigateur (node:test dans tests/) : utilise require('playwright-core') (fourni par le banc de preuves, avec chromium) et sers la page par un petit serveur local ou par file://. Un test ne se saute jamais en silence : si playwright-core est introuvable, il echoue avec ce motif ; le banc signale tout test ignore.
 - Contenu de demonstration : par defaut au Quebec et en francais du Quebec : prix en dollars canadiens (12,50 $), adresses et numeros de telephone du Quebec (indicatifs 514, 438, 450, 418), dates et heures au format quebecois (2026-12-21, 14 h 30), sauf si la Demande dit autre chose. Les textes (horaires, pied de page, sections) restent coherents entre eux.
 - Si le plan contient une section « Theme de couleurs », toute la palette en derive ; sinon, la direction choisie la fixe.
+- Couleurs : une couleur primaire (actions principales, accents) et une couleur secondaire (fonds de sections, details), plus le fond et le texte, declarees en variables CSS ; contraste du texte d'au moins 4,5:1 (3:1 pour les grands titres et les icones), y compris sur le verre depoli et pour les etats desactives ou fermes.
+- Animations : GSAP (avec ScrollTrigger) quand il apporte un vrai mouvement (entree des sections au defilement, menu lateral, transitions) ; sinon CSS. Toujours une version sans mouvement pour prefers-reduced-motion.
 """
 
 

@@ -42,6 +42,14 @@ L'identité visuelle (palette, typographie, ton) reste la décision de Zaki : ce
 - Le prototype reste en ligne un mois au plus, même après la mise en ligne. Zaki le retire avec « Retirer le lien du prototype » quand il a fini (D18).
 - L'aperçu statique (« Aperçu navigateur ») n'a ni serveur ni images : on vérifie toujours sur le prototype vivant.
 
+## 6. Niveau visuel (déjà exigé, mis en avant)
+
+Assistant Frontend couvre déjà une bonne part de ce niveau ; Mon Dev le met en avant dans ses consignes (`NIVEAU_FRONT`) :
+- **Mouvement :** chaque section et chaque liste entrent avec une animation, transitions entre les écrans, menus animés, micro-interactions. GSAP (avec ScrollTrigger) quand il apporte un vrai mouvement ; sinon CSS. Toujours une version sans mouvement (`prefers-reduced-motion`).
+- **Glassmorphisme :** menus, cartes, fenêtres et menu latéral en verre dépoli (flou, fond semi-transparent, bordure fine, ombre douce).
+- **Couleurs :** une primaire (actions, accents), une secondaire (fonds, détails), plus fond et texte, en variables CSS ; elles dérivent du thème choisi par Zaki (ex. couleurs du logo).
+- **Contraste :** texte d'au moins 4,5:1 (3:1 pour les grands titres et les icônes), y compris sur le verre et pour les états désactivés ou fermés.
+
 ## Vérifier avant de dire « conforme »
 
 Section par section, à 1366 × 768, sur tablette et sur téléphone : chaque section entière et lisible, aucun texte coupé, menu latéral qui s'ouvre, se rétracte et amène à chaque section, images visibles sur le prototype vivant. Une capture par appareil dans le rapport.
