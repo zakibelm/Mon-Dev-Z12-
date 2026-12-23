@@ -271,3 +271,8 @@ Corrections :
 2. Consigne au constructeur (`do_note`) : la page appelle `assets/remarques/...` par un chemin relatif, le serveur du projet doit servir ce dossier avec le bon type, et un test le vérifie.
 3. « Appliquer mes remarques » : revue, corrections du plan (2 au plus) puis construction s'enchaînent seules (`suite_remarques`, 6 étapes au plus, arrêt si une étape ne change rien) ; arrêt sur BLOCKED, corrections épuisées, échec ou fin de construction. Le feu vert est posé et retiré à chaque étape (D17). Tests `SuiteRemarques`.
 Note : la liste « Voir ce qui part » montre la version validée ; le dossier `assets/remarques/` n'est pas exclu de l'export, il partira avec la nouvelle version validée.
+
+## L'« Aperçu navigateur » n'est pas le prototype (23 déc., 18 h 10)
+
+Capture de Zaki : onglet `about:blank`, thème noir, or et ivoire appliqué, case du logo vide et « Le serveur ne répond pas ». C'est l'aperçu statique (page écrite dans un cadre `srcdoc`, base `about:srcdoc`, sandbox sans même origine) : par conception il n'a ni API ni fichiers du projet, donc ni données ni images. Le logo vide qu'y a vu l'exécuteur ne prouve pas un défaut du salon ; seul le prototype vivant le dit.
+Correction : la barre de l'aperçu l'écrit désormais (« aperçu sans serveur : données et images absentes, le vrai test se fait sur le prototype vivant »). Le contrôle « image absente » de la preuve, ajouté plus tôt, vérifie le vrai serveur.
