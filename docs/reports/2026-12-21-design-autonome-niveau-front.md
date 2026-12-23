@@ -252,3 +252,13 @@ Cause (mon erreur) : la route des images, `location ~ ^/api/turns/p-[0-9]{8}-…
 2. `ops/deploy.sh` : si `nginx -t` refuse, les fichiers nginx de ce déploiement sont remis (anciens restaurés, nouveaux retirés), nginx est retesté, et le déploiement s'arrête sans recharger ni redémarrer.
 3. Test `ops/tests/test_nginx_conf.py` : expressions avec accolades obligatoirement entre guillemets (détecte la faute du 23 déc.), accolades équilibrées, remise en état présente avant tout rechargement.
 Contrôles : Node 161/0 échec ; Python 246 OK.
+
+## Mise à jour « H-Barber » : feu vert au clic, bascule sans coupure, redéploiement Vercel (23 déc., 13 h)
+
+Résultat rapporté par l'exécuteur : 136 tests sur 136, 10 contrôles sur 10, relecture APPROVED ; feu vert posé au clic puis retiré seul ; 25 mesures curl sur 2 min pendant « Valider la nouvelle version », 25 fois 200 (bascule à 13 h 02 min 40 s) ; Vercel affiche « H-Barber » ; données de production gardées. Limite : une coupure de moins de 5 s passerait entre deux mesures.
+
+Leçons et corrections :
+1. « Valider la nouvelle version » s'affichait dès qu'une remarque était enregistrée (commit de PLAN.md), avant toute construction. Corrigé : `aNouvelleVersion` ignore PLAN.md et `assets/remarques/` ; test dans `publication.test.cjs` (échoue avec l'ancien code, vérifié).
+2. L'Atelier redemandait `/api/turns` (84 Ko) toutes les 5 s, ce qui aggravait une connexion lente. Corrigé : ETag et 304 si la liste n'a pas changé (ETag affaibli par la compression accepté) ; rythme de 5 s pendant un passage, 20 s au repos, 60 s onglet caché, relecture au retour sur l'onglet. Test du 304 dans `server.test.cjs` ; tests navigateur de l'interface C réussis.
+3. La carte de publication restait figée sur l'ancien état quand la réponse tardait. Corrigé : après 30 s, elle relit l'état sur le serveur (boutons gardés inactifs tant que l'action n'a pas répondu), et elle le relit aussi après chaque action. Non vérifié à l'écran avec une connexion lente.
+4. La remarque enregistrée disait « Hbarber » : l'exécuteur l'a vu avant de lancer le passage. Ajouté au skill comme arrêt prévu.

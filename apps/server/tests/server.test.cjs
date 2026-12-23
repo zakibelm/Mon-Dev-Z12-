@@ -202,6 +202,23 @@ test('tours: aucun fichier => liste vide', async () => {
   _fs.rmSync(TST, { force: true });
   assert.deepStrictEqual(await getTurns(), { projets: [] });
 });
+test('tours: ETag et 304 quand la liste n’a pas changé (rafraîchissement léger de l’Atelier)', async () => {
+  _fs.writeFileSync(TST, JSON.stringify({ projets: [{ id: PID1, titre: 'Mon projet', etat: 'plan_pret' }] }));
+  const get = (h) => new Promise((resolve, reject) => {
+    const r = http.request({ host: '127.0.0.1', port, method: 'GET', path: '/api/turns', headers: h || {} }, (res) => {
+      let d = ''; res.on('data', (x) => { d += x; }); res.on('end', () => resolve({ status: res.statusCode, etag: res.headers.etag, body: d }));
+    }); r.on('error', reject); r.end();
+  });
+  const a = await get();
+  assert.strictEqual(a.status, 200); assert.match(a.etag, /^"[0-9a-f]{32}"$/);
+  const b = await get({ 'If-None-Match': a.etag });
+  assert.strictEqual(b.status, 304); assert.strictEqual(b.body, '');
+  assert.strictEqual((await get({ 'If-None-Match': 'W/' + a.etag })).status, 304, 'ETag affaibli par la compression accepté');
+  _fs.writeFileSync(TST, JSON.stringify({ projets: [{ id: PID1, titre: 'Mon projet', etat: 'revue_en_cours' }] }));
+  const c = await get({ 'If-None-Match': a.etag });
+  assert.strictEqual(c.status, 200); assert.notStrictEqual(c.etag, a.etag);
+  assert.strictEqual(JSON.parse(c.body).projets[0].etat, 'revue_en_cours');
+});
 test('tours: remarques a appliquer apres livraison, entier borne', async () => {
   _fs.writeFileSync(TST, JSON.stringify({ projets: [
     { id: PIDF, titre: 'Salles', etat: 'construit', phase: 'complet', mode_eff: 'fullstack', remarques_a_appliquer: 2 },

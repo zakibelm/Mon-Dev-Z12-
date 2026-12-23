@@ -10,6 +10,7 @@
     if (body !== undefined) o.body = JSON.stringify(body);
     return fetch(u, o).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; }, function () { return { ok: r.ok, status: r.status, j: null }; }); });
   }
+  var ACTION_LENTE_MS = window.MONDEV_ACTION_LENTE_MS || 30000;
   function date(iso) { var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleString('fr-CA', { dateStyle: 'medium', timeStyle: 'short' }); }
   function lien(href, txt) { var a = el('a', 'at-btn2', txt); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; }
   function erreur(r) {
@@ -27,15 +28,25 @@
     var base = '/api/publication/' + encodeURIComponent(pr.id);
 
     function occupe(on) { Array.prototype.forEach.call(sec.querySelectorAll('button,input'), function (b) { b.disabled = on; }); }
+    // État relu sur le serveur (GET : il calcule aussi « nouvelle version »), après chaque action ou si elle tarde.
+    function relire() { return jget(base).then(function (r) { if (r.ok && r.j) { dessiner(r.j); } }).catch(function () { }); }
     function action(libelle, m, u, body, apres) {
       occupe(true); statut.textContent = libelle;
+      var fini = false;
+      // Réponse lente (connexion encombrée, 23 déc. 2026) : la carte ne reste pas figée sur l'ancien état.
+      var lent = setTimeout(function () {
+        if (fini) { return; }
+        statut.textContent = 'Le serveur tarde à répondre. État de la carte rechargé ; l’action peut encore aboutir.';
+        relire().then(function () { if (!fini) { occupe(true); statut.textContent = 'Le serveur tarde à répondre. État de la carte rechargé ; l’action peut encore aboutir.'; } });
+      }, ACTION_LENTE_MS);
       jsend(m, u, body).then(function (r) {
-        occupe(false);
+        fini = true; clearTimeout(lent); occupe(false);
         if (!r.ok) { statut.textContent = erreur(r); statut.setAttribute('role', 'alert'); return; }
         statut.removeAttribute('role'); statut.setAttribute('role', 'status');
-        statut.textContent = apres ? apres(r.j) : '';
         dessiner(r.j);
-      }).catch(function () { occupe(false); statut.textContent = 'Le serveur ne répond pas. Réessaie.'; });
+        statut.textContent = apres ? apres(r.j) : '';
+        relire();
+      }).catch(function () { fini = true; clearTimeout(lent); occupe(false); statut.textContent = 'Le serveur ne répond pas. Réessaie.'; relire(); });
     }
 
     function dessiner(v) {

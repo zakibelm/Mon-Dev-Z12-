@@ -351,9 +351,11 @@ test('nouvelle version : validée directement par-dessus l’ancienne, sans retr
   const racine = path.join(PROJETS, PID);
   const g = (...a) => execFileSync('git', ['-C', racine, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { stdio: 'pipe' }).toString().trim();
   const ancienne = g('rev-parse', 'HEAD');
-  fs.writeFileSync(path.join(racine, 'nouveau.txt'), 'nouvelle version\n');
-  g('add', '-A'); g('commit', '-q', '-m', 'nouvelle version');
-  const nouvelle = g('rev-parse', 'HEAD');
+  // Une remarque seule (PLAN.md) ou une image jointe ne construit rien : pas de « nouvelle version ».
+  fs.appendFileSync(path.join(racine, 'PLAN.md'), '\n- Remarque de Zaki\n');
+  fs.mkdirSync(path.join(racine, 'assets', 'remarques'), { recursive: true });
+  fs.writeFileSync(path.join(racine, 'assets', 'remarques', 'logo.png'), 'x');
+  g('add', '-A'); g('commit', '-q', '-m', 'Remarque de Zaki');
   const { makeServer } = require('../server.cjs');
   const ro = makeServer(false);
   await new Promise((r) => ro.listen(0, '127.0.0.1', r));
@@ -365,6 +367,11 @@ test('nouvelle version : validée directement par-dessus l’ancienne, sans retr
   const prod = () => JSON.parse(fs.readFileSync(path.join(env.MONDEV_PUB_DIR, 'production.json'), 'utf8')).projets[PID];
   try {
     let v = await lire();
+    assert.strictEqual(v.nouvelle_version, false, 'une remarque seule n’affiche pas « Valider la nouvelle version »');
+    fs.writeFileSync(path.join(racine, 'nouveau.txt'), 'nouvelle version\n');
+    g('add', '-A'); g('commit', '-q', '-m', 'nouvelle version');
+    const nouvelle = g('rev-parse', 'HEAD');
+    v = await lire();
     assert.strictEqual(v.valide, true);
     assert.strictEqual(v.nouvelle_version, true);
     assert.strictEqual(prod().tete, ancienne, 'la production sert l’ancienne version jusqu’au clic');

@@ -145,6 +145,14 @@ function git(root, args, enc) {
     '-c', 'protocol.allow=never', '-C', root, ...args],
   { env: gitEnv, encoding: enc || 'utf8', maxBuffer: 64 * mib, timeout: 30000 }).then((r) => r.stdout);
 }
+// Une remarque de Zaki (PLAN.md) ou une image jointe (assets/remarques/) crée un commit sans rien construire :
+// ce n'est pas une nouvelle version à valider (23 déc. 2026 : bouton affiché avant toute construction).
+const NON_CONSTRUIT = (f) => f === 'PLAN.md' || f.startsWith('assets/remarques/');
+async function aNouvelleVersion(root, tete) {
+  if ((await teteGit(root)) === tete) return false;
+  const noms = String(await git(root, ['diff', '--name-only', tete, 'HEAD'])).split('\n').map((x) => x.trim()).filter(Boolean);
+  return noms.some((n) => !NON_CONSTRUIT(n));
+}
 async function teteGit(root) {
   const t = String(await git(root, ['rev-parse', '--verify', 'HEAD^{commit}'])).trim();
   if (!/^[0-9a-f]{40,64}$/.test(t)) throw new Error('tete');
@@ -711,7 +719,7 @@ function routes(req, res, allowWrite, send, opts) {
       // Nouvelle version construite depuis la validation : « Valider la nouvelle version » la remplace
       // directement, sans retrait (le retrait coupait la production ~7 min, 23 déc. 2026).
       const p = lireEtat(c).projets[pid] || {};
-      if (p.valide && p.tete) { try { v.nouvelle_version = (await teteGit(path.join(c.projets, pid))) !== p.tete; } catch { v.nouvelle_version = false; } }
+      if (p.valide && p.tete) { try { v.nouvelle_version = await aNouvelleVersion(path.join(c.projets, pid), p.tete); } catch { v.nouvelle_version = false; } }
       return send(res, 200, v);
     }
     if (action === 'export') return req.method === 'GET' ? send(res, 200, await apercuExport(c, pid, q && q.endsWith('client') ? 'client' : 'vps')) : send(res, 405, { error: 'method' });

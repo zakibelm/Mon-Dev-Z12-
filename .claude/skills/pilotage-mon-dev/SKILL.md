@@ -53,6 +53,10 @@ Leçons du projet test « Salon Nuit d'Or » (22 décembre 2026) : réservation 
 | Sur Vercel, connecté : « Le serveur ne répond pas » | Appel avec jeton (« Authorization ») bloqué par le navigateur : en-tête non autorisé par la production | Corrigé le 23 déc. ; si ça revient, vérifier la pré-vérification CORS de la production (en-têtes et méthodes) |
 | Réservation « de test » faite sur le site Vercel | Le site en ligne utilise la vraie base de production | Tester sur le prototype ; sur le site en ligne, annuler aussitôt avec le code |
 | Déploiement : `nginx -t` échoue | Configuration nginx invalide (ex. expression avec accolades sans guillemets) | Depuis le 23 déc., le déploiement remet seul l'ancienne configuration et s'arrête ; corriger sur GitHub, puis redéployer. Si un fichier fautif est déjà sur le disque, le remettre depuis la dernière sauvegarde **avant** de redéployer |
+| Remarque écrite autrement que voulu (ex. « Hbarber » au lieu de « H-Barber ») | Texte tapé vite, nom propre ambigu | Avant « Appliquer mes remarques », relire la remarque enregistrée ; ajouter une remarque qui donne l'orthographe exacte |
+| « Valider la nouvelle version » visible sans construction | Avant le 23 déc., une remarque (commit de PLAN.md) suffisait à l'afficher | Corrigé : le bouton n'apparaît qu'après une vraie construction ; ne valider qu'après un passage terminé à 100 % |
+| Vercel affiche l'ancien nom après « Valider la nouvelle version » | Vercel ne suit pas la production du VPS | « Déployer » → Vercel (« Changer la mise en ligne ») après chaque nouvelle version validée ; GitHub reste en retard tant que Zaki n'autorise pas sa mise à jour |
+| Carte figée sur l'ancien état après un clic | Connexion lente | Depuis le 23 déc., la carte se recharge seule après 30 s ; sinon lire l'état sur le serveur |
 | Changement de nginx, systemd, `deploy.sh`, script root | Fichiers sensibles | Les signaler et attendre le feu vert de Zaki avant le déploiement |
 
 ## Message type pour l'exécuteur

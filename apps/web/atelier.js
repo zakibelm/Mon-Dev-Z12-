@@ -899,8 +899,16 @@
     }
     setInterval(function () { if (!root.isConnected) { return; } tick(); }, 1000);
     var aOuvrir = null; try { aOuvrir = sessionStorage.getItem('mondev.ouvrir'); sessionStorage.removeItem('mondev.ouvrir'); } catch (e) { }
+    // Liste redemandée seulement si elle a changé (ETag, 304) ; rythme selon l'activité (23 déc. 2026 : 84 Ko toutes les 5 s).
+    var etagTurns = null;
     function loadTurns() {
-      fetch('/api/turns', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      var h = etagTurns ? { 'If-None-Match': etagTurns } : {};
+      fetch('/api/turns', { credentials: 'same-origin', cache: 'no-store', headers: h }).then(function (r) {
+        if (r.status === 304) { lastTurnsResponse = Date.now(); updateTurnsConnection(lastTurnsResponse); return null; }
+        if (!r.ok) { return null; }
+        etagTurns = r.headers.get('ETag');
+        return r.json();
+      }).then(function (j) {
         if (!j || !Array.isArray(j.projets)) { return; }
         j = Object.assign({}, j, { projets: j.projets.filter(dansEspace) });
         lastTurnsResponse = Date.now();
@@ -931,7 +939,16 @@
     }
     loadCredit();
     timer = setInterval(function () { if (!root.isConnected) { clearInterval(timer); timer = null; return; } loadCredit(); }, 30000);
-    var t2 = setInterval(function () { if (!root.isConnected) { clearInterval(t2); return; } loadTurns(); }, 5000);
+    // 5 s quand un passage tourne, 20 s au repos, 60 s quand l'onglet est caché ; retour immédiat à l'onglet.
+    function delaiTurns() {
+      if (document.hidden) { return 60000; }
+      var actif = lastJ && Array.isArray(lastJ.projets) && lastJ.projets.some(function (p) { return p.activite || /_en_cours$/.test(p.etat || '') || (p.mission && p.mission.statut === 'en_cours'); });
+      return actif ? 5000 : 20000;
+    }
+    function boucleTurns() { setTimeout(function () { if (!root.isConnected) { return; } loadTurns(); boucleTurns(); }, delaiTurns()); }
+    boucleTurns();
+    function auRetour() { if (!root.isConnected) { document.removeEventListener('visibilitychange', auRetour); return; } if (!document.hidden) { loadTurns(); } }
+    document.addEventListener('visibilitychange', auRetour);
     vie('monte', root, { msgs: msgs, frise: frise, repere: repere, barre: barre, indic: indic, tablist: tl });
   };
 })();

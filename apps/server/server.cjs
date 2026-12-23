@@ -708,7 +708,16 @@ function handler(allowWrite) {
       const url = prototypeUrl(proto[1]);
       return url ? send(res, 200, { url }) : send(res, 404, { error: 'introuvable' });
     }
-    if (req.url === '/api/turns') return req.method === 'GET' ? send(res, 200, readTurns()) : send(res, 405, { error: 'method' });
+    if (req.url === '/api/turns') {
+      if (req.method !== 'GET') return send(res, 405, { error: 'method' });
+      // Liste redemandée toutes les quelques secondes par l'Atelier (84 Ko, 23 déc. 2026) : 304 si rien n'a changé.
+      const corps = JSON.stringify(readTurns());
+      const etag = '"' + createHash('sha256').update(corps).digest('hex').slice(0, 32) + '"';
+      const recu = String(req.headers['if-none-match'] || '').split(',').map((x) => x.trim().replace(/^W\//, ''));
+      if (recu.includes(etag)) { res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-cache' }); return res.end(); }
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', ETag: etag });
+      return res.end(corps);
+    }
     if (req.url === '/api/turns/plan') {
       if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
       if (!(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, { error: 'json_required' });
