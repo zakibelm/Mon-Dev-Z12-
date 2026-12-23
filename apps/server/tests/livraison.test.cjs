@@ -58,7 +58,7 @@ async function banc(t, o) {
   return { d, env, gh, retires, appel, destination: (x) => Pub.choisirDestination(Pub.config(env), fetch, PID, x), livrer: () => appel('POST', '/api/prototypes/' + PID + '/livrer'), etat: () => Pub.vueProjet(Pub.config(env), PID) };
 }
 
-test('un clic : version validée, dépôt privé créé et rempli, prototype retiré', async (t) => {
+test('un clic : version validée, dépôt privé créé et rempli, prototype gardé en ligne (Zaki le retire)', async (t) => {
   const b = await banc(t);
   const r = await b.livrer();
   assert.strictEqual(r.status, 200);
@@ -67,7 +67,7 @@ test('un clic : version validée, dépôt privé créé et rempli, prototype ret
   assert.ok(b.gh.arbre.some((f) => f.path === 'index.html'));
   assert.ok(b.etat().valide);
   assert.strictEqual(b.etat().vercel, null, 'aucune mise en ligne');
-  assert.deepStrictEqual(b.retires, [PID]);
+  assert.deepStrictEqual(b.retires, [], 'jamais de retrait automatique : un mois au plus, ou le bouton');
   const l = (await b.appel('GET', '/api/prototypes')).j.prototypes[0];
   assert.deepStrictEqual([l.valide, l.github.depot], [true, 'zaki/salon-ete']);
 });
@@ -100,7 +100,7 @@ test('panne GitHub : prototype gardé, puis reprise au clic suivant', async (t) 
   assert.deepStrictEqual(b.retires, []);
   b.gh.panne = false;
   assert.strictEqual((await b.livrer()).status, 200);
-  assert.deepStrictEqual(b.retires, [PID]);
+  assert.deepStrictEqual(b.retires, []);
 });
 
 test('Full stack : production en panne, rien ne part sur GitHub', async (t) => {

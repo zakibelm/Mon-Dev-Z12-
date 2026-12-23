@@ -34,11 +34,11 @@
     var f = el('form'); f.method = 'dialog'; dlg.appendChild(f);
     var h = el('h2', '', 'Déployer « ' + p.titre + ' »'); h.id = 'md-dep-titre'; f.appendChild(h);
     var etapes = [];
-    if (!p.valide) { etapes.push('cette version devient la version validée, et le prototype de démonstration est effacé'); }
+    if (!p.valide) { etapes.push('cette version devient la version validée'); }
     if (!p.github) { etapes.push('elle est envoyée dans un dépôt GitHub privé (sauf « Plus tard »)'); }
     if (etapes.length) { f.appendChild(el('p', 'md-dep-note', 'Avant la mise en ligne : ' + etapes.join(' ; ') + '.')); }
     // Constat du 23 déc. (salon) : deux surprises après la livraison, dites maintenant avant le clic.
-    if (p.statut !== 'retire') { f.appendChild(el('p', 'md-dep-note', 'Le lien du prototype sera retiré à la livraison (« Remettre en ligne un mois » le rouvre).')); }
+    if (p.statut !== 'retire') { f.appendChild(el('p', 'md-dep-note', 'Le lien du prototype reste en ligne un mois au plus ; « Retirer le lien du prototype » le retire quand tu as fini.')); }
     if (p.mode === 'fullstack') { f.appendChild(el('p', 'md-dep-note', 'Le site en ligne utilise la vraie base de production : les réservations et comptes créés dessus sont réels.')); }
     var actuel = (p.destination && p.destination.type) || 'domaine';
     if (actuel === 'attente') { actuel = 'domaine'; }
@@ -92,11 +92,6 @@
       } else {
         if (!p.github) { suite = suite.then(function () { info.textContent = p.valide ? 'Envoi sur GitHub…' : 'Validation, puis envoi sur GitHub…'; return etape('POST', '/api/prototypes/' + p.id + '/livrer'); }); }
         suite = suite.then(function () { info.textContent = v === 'vercel' ? 'Déploiement sur Vercel…' : 'Enregistrement du domaine…'; return etape('POST', '/api/publication/' + p.id + '/destination', v === 'domaine' ? { type: 'domaine', domaine: dom } : { type: 'vercel' }); });
-        // Un seul lien par étape : le prototype remis en ligne est retiré aussi à un redéploiement, comme annoncé
-        // dans cette fenêtre (23 déc. 2026 : lien encore en ligne après « Changer la mise en ligne »).
-        if (p.github && p.statut !== 'retire') { // sans GitHub, « livrer » le retire déjà
-          suite = suite.then(function (j) { return req('POST', '/api/prototypes/' + p.id + '/retirer').then(function () { return j; }, function () { return j; }); });
-        }
       }
       suite.then(function (j) {
         fermer();
@@ -202,8 +197,8 @@
       if (p.statut !== 'retire' && !p.valide && (p.mode === 'fullstack' || p.mode === 'front')) {
         bouton('Valider sans livrer', null, function (b) {
           var texte = p.mode === 'front'
-            ? 'Cette version de « ' + p.titre + ' » devient la version validée. Le prototype de démonstration sera ensuite effacé. La mise en ligne se fait ensuite avec « Déployer », quand tu le demandes. Continuer ?'
-            : 'La version de production de « ' + p.titre + ' » va être créée à partir de cette version, avec une base propre, puis vérifiée. Le prototype de démonstration sera ensuite effacé. Continuer ?';
+            ? 'Cette version de « ' + p.titre + ' » devient la version validée. Le prototype reste en ligne un mois au plus (bouton pour le retirer avant). La mise en ligne se fait ensuite avec « Déployer », quand tu le demandes. Continuer ?'
+            : 'La version de production de « ' + p.titre + ' » va être créée à partir de cette version, avec une base propre, puis vérifiée. Le prototype reste en ligne un mois au plus (bouton pour le retirer avant). Continuer ?';
           if (!confirm(texte)) { return; }
           b.disabled = true; msg.textContent = 'Création et vérification de la production…';
           req('POST', '/api/prototypes/' + p.id + '/valider').then(function (r) {

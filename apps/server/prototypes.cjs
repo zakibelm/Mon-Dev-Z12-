@@ -92,11 +92,11 @@ function routes(req, res, allowWrite, send, opts) {
         return send(res, Number.isInteger(e.status) ? e.status : 500, { error: e.message, message: Publication.ERREURS[e.message] || 'Validation impossible.' });
       }
       const production = await Publication.verifierProduction(pc, (opts && opts.fetch) || globalThis.fetch, pid);
-      if (production.ok) await admin(c, s, 'POST', '/__admin/retirer/' + pid);
+      // Règle de Zaki (23 déc. 2026) : le prototype reste en ligne un mois au plus ; il le retire lui-même quand il a fini.
       return send(res, 200, Object.assign(Publication.vueProjet(pc, pid), { production }));
     }
     if (action === 'livrer') {
-      // « Valider et livrer » : le prototype n'est retiré qu'une fois le dépôt GitHub créé et rempli.
+      // « Valider et livrer » : version validée, puis dépôt GitHub créé et rempli.
       if (!Publication) return send(res, 405, { error: 'method' });
       const pc = Publication.config((opts && opts.env) || process.env);
       let v;
@@ -106,7 +106,7 @@ function routes(req, res, allowWrite, send, opts) {
         return send(res, statut, { error: code, message: code === 'fournisseur' ? 'GitHub a refusé l’envoi. Le prototype reste en ligne ; corrige puis clique de nouveau.' : Publication.ERREURS[code] || 'Livraison impossible.',
           detail: e.detail || undefined, fichier: e.fichier || undefined });
       }
-      await admin(c, s, 'POST', '/__admin/retirer/' + pid);
+      // Plus de retrait automatique à la livraison : un mois au plus, ou « Retirer le lien du prototype » (23 déc. 2026).
       return send(res, 200, v);
     }
     if (action === 'prolonger' || action === 'retirer') {

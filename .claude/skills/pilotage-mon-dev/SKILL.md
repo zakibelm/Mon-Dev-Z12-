@@ -49,7 +49,6 @@ Leçons du projet test « Salon Nuit d'Or » (22 décembre 2026) : réservation 
 | Domaine « en attente du DNS » | Enregistrement absent | A « @ » et « www » vers l'IP du VPS (sous-domaine : son nom, ex. « test »), puis « Vérifier le domaine » |
 | Domaine « certificat refusé » | DNS pas propagé ou port 80 bloqué | Attendre la propagation, vérifier le DNS, revérifier |
 | Domaine perso grisé | Site vitrine (pas encore branché) | Vercel |
-| Le lien du prototype ne marche plus après « Déployer » | Retrait automatique à la livraison (un seul lien par étape) | Normal ; « Remettre en ligne un mois » le rouvre si le client doit encore essayer |
 | Sur Vercel, connecté : « Le serveur ne répond pas » | Appel avec jeton (« Authorization ») bloqué par le navigateur : en-tête non autorisé par la production | Corrigé le 23 déc. ; si ça revient, vérifier la pré-vérification CORS de la production (en-têtes et méthodes) |
 | Réservation « de test » faite sur le site Vercel | Le site en ligne utilise la vraie base de production | Tester sur le prototype ; sur le site en ligne, annuler aussitôt avec le code |
 | Déploiement : `nginx -t` échoue | Configuration nginx invalide (ex. expression avec accolades sans guillemets) | Depuis le 23 déc., le déploiement remet seul l'ancienne configuration et s'arrête ; corriger sur GitHub, puis redéployer. Si un fichier fautif est déjà sur le disque, le remettre depuis la dernière sauvegarde **avant** de redéployer |
@@ -63,6 +62,7 @@ Leçons du projet test « Salon Nuit d'Or » (22 décembre 2026) : réservation 
 | « Le serveur ne répond pas » au premier chargement d'un prototype remis en ligne | Prototype qui se réveille, connexion lente | Recharger une fois ; si l'erreur revient, c'est l'arrêt prévu. Les nouvelles constructions réessaient seules une fois |
 | Premier écran trop grand : titre géant, action principale cachée, texte qui chevauche | Mise en page pensée pour grand écran | Remarque ciblée (premier écran tenu dans la hauteur visible à 1366 × 768 et 1280 × 720, sans chevauchement) ; règle ajoutée au constructeur le 23 déc. |
 | Retirer le lien d'un prototype validé | Avant le 23 déc., seul « Refuser et supprimer » le faisait | Bouton « Retirer le lien du prototype » sur un projet validé : la production et le site en ligne ne sont pas touchés |
+| Quand retirer le lien du prototype ? | Règle de Zaki (23 déc.) | Il reste en ligne un mois au plus, même après la validation et la mise en ligne ; Zaki le retire avec « Retirer le lien du prototype » quand il a fini |
 | Changement de nginx, systemd, `deploy.sh`, script root | Fichiers sensibles | Les signaler et attendre le feu vert de Zaki avant le déploiement |
 
 ## Message type pour l'exécuteur

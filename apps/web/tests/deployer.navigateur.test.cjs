@@ -60,7 +60,7 @@ test('fenêtre Déployer : domaine perso, Vercel, plus tard ; rien ne part avant
     let p = await ouvrir(nav, NEUF);
     assert.strictEqual(await p.isChecked('input[value="domaine"]'), true);
     const notes = await p.textContent('dialog.md-deployer');
-    assert.match(notes, /lien du prototype sera retiré/);
+    assert.match(notes, /un mois au plus/);
     assert.match(notes, /vraie base de production/);
     await p.fill('.md-dep-domaine', 'salon x'); await p.click('.md-dep-bas .btn');
     assert.match(await p.textContent('.md-dep-info'), /invalide/);
@@ -90,11 +90,11 @@ test('fenêtre Déployer : domaine perso, Vercel, plus tard ; rien ne part avant
     assert.strictEqual(await p.locator(`[data-prototype="${NEUF}"] button:has-text("Refuser et supprimer")`).count(), 1);
     await p.close();
 
-    // Redéploiement d'un projet déjà sur GitHub, prototype remis en ligne : Vercel, puis retrait du lien (un seul lien par étape).
+    // Redéploiement d'un projet déjà sur GitHub : Vercel seulement, le lien du prototype reste (Zaki le retire).
     p = await ouvrir(nav, REMIS, null, 'Changer la mise en ligne');
     await p.check('input[value="vercel"]'); await p.click('.md-dep-bas .btn');
     await p.waitForSelector('dialog.md-deployer', { state: 'detached' });
-    assert.deepStrictEqual(await appels(p), [`POST /api/publication/${REMIS}/destination {"type":"vercel"}`, `POST /api/prototypes/${REMIS}/retirer {}`]);
+    assert.deepStrictEqual(await appels(p), [`POST /api/publication/${REMIS}/destination {"type":"vercel"}`]);
     await p.close();
 
     // Plus tard : rien vers GitHub ni Vercel ; un projet pas encore validé est validé, puis marqué.
