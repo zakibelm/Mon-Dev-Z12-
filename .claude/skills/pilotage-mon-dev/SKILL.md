@@ -31,7 +31,7 @@ Leçons du projet test « Salon Nuit d'Or » (22 décembre 2026) : réservation 
 
 | Arrêt | Cause connue | Solution |
 |---|---|---|
-| Le passage refuse de partir | Feu vert absent | Le poser (`/etc/mondev/turns-enabled`), relancer, le retirer après |
+| Le passage refuse de partir (« Passages bloqués ») | Interrupteur d'urgence `/etc/mondev/turns-blocked` présent | Depuis D17, le clic vaut feu vert : plus rien à poser à la main. Retirer l'interrupteur d'urgence seulement si Zaki le demande |
 | Abonnement ou crédit épuisé | Limite de l'abonnement atteinte | Attendre la réinitialisation ; jamais de clé d'API payante |
 | Construction échouée, tests nommés | Code à corriger | Construction ciblée sur ces noms, « Ne change rien d'autre » |
 | Construction échouée, un échec **sans nom** | Défaut de Mon Dev (titre trop long, fichier qui plante, titre masqué) | Corriger Mon Dev d'abord, déployer, puis relancer ; sinon le constructeur tourne à l'aveugle |
@@ -59,7 +59,7 @@ Leçons du projet test « Salon Nuit d'Or » (22 décembre 2026) : réservation 
 Dans un bloc de code, dans cet ordre :
 1. **Déploiement** si Mon Dev a changé : `cd /srv/mondev-work/deploy && git pull --ff-only && sh ops/deploy.sh .`, avec la version attendue.
 2. **Action** : texte exact de la demande, entre guillemets français, terminé par « Ne change rien d'autre. ».
-3. **Feu vert** posé juste avant, retiré juste après, retrait vérifié.
+3. **Feu vert** : automatique au clic (D17). Vérifier seulement après le passage qu'il est bien retiré.
 4. **Vérifications en lecture seule**, numérotées, avec le résultat attendu.
 5. **L'arrêt possible et sa parade** : « si X arrive, fais Y et arrête-toi ».
 6. **Interdits** : GitHub, Vercel, « Déployer », « Refuser et supprimer », sauf autorisation de Zaki écrite dans le message.

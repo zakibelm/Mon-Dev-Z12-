@@ -589,6 +589,9 @@ function typeImage(b) {
   if (b.slice(0, 4).toString('latin1') === 'RIFF' && b.slice(8, 12).toString('latin1') === 'WEBP') return 'webp';
   return null;
 }
+// Feu vert au clic (23 déc. 2026) : le clic vaut feu vert pour ce passage (posé et retiré par l'orchestrateur).
+// Seul l'interrupteur d'urgence /etc/mondev/turns-blocked refuse encore un passage.
+function passagesBloques() { return fs.existsSync(process.env.MONDEV_TURNS_BLOCK || '/etc/mondev/turns-blocked'); }
 function writeTurnReq(obj) {
   const f = process.env.MONDEV_TURN_REQ || '/var/lib/mondev/turn-request.json';
   if (fs.existsSync(f)) return false;
@@ -858,7 +861,7 @@ const tm = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/review$/.exec(req.url);
     if (tab) {
       if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
       if (projetEnCours(tab[1])) return send(res, 409, { error: 'en_cours' });
-      if (!fs.existsSync('/etc/mondev/turns-enabled')) return send(res, 403, { error: 'turns_disabled' });
+      if (passagesBloques()) return send(res, 403, { error: 'turns_blocked' });
       if (!writeTurnReq({ action: 'accept_build', id: tab[1] })) return send(res, 409, { error: 'busy' });
       return send(res, 202, { ok: true });
     }
@@ -873,7 +876,7 @@ const tm = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/review$/.exec(req.url);
     if (trl) {
       if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
       if (projetEnCours(trl[1])) return send(res, 409, { error: 'en_cours' });
-      if (!fs.existsSync('/etc/mondev/turns-enabled')) return send(res, 403, { error: 'turns_disabled' });
+      if (passagesBloques()) return send(res, 403, { error: 'turns_blocked' });
       if (!writeTurnReq({ action: 'relecture', id: trl[1] })) return send(res, 409, { error: 'busy' });
       return send(res, 202, { ok: true });
     }
@@ -902,7 +905,7 @@ const tm = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/review$/.exec(req.url);
     const tr = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/resolve$/.exec(req.url);
     if (tr) {
       if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
-      if (!fs.existsSync('/etc/mondev/turns-enabled')) return send(res, 403, { error: 'turns_disabled' });
+      if (passagesBloques()) return send(res, 403, { error: 'turns_blocked' });
       if (!writeTurnReq({ action: 'resolve', id: tr[1] })) return send(res, 409, { error: 'busy' });
       return send(res, 202, { ok: true });
     }

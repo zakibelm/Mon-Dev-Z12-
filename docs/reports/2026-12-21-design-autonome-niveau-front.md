@@ -240,3 +240,7 @@ Constat : la discussion de l'Atelier n'acceptait que du texte ; impossible de do
 - Orchestrateur : copie dans `assets/remarques/` du projet (type revérifié, liens symboliques refusés), ajout à Git, et la remarque du plan cite les chemins avec la consigne de les utiliser telles quelles.
 - **Fichier sensible** : `ops/nginx/mondev.z12.agency`, nouvelle route `…/piece` à 3 Mo (le reste de l'API reste à 16 Ko).
 Tests : API (formats, taille, TCP refusé, noms forgés refusés, demande de passage) et orchestrateur (copie, faux PNG ignoré, plan). Contrôles CI : verts. Non vérifié : le bouton à l'écran et l'envoi réel sur le VPS.
+
+## Feu vert au clic (D17, demande de Zaki, 23 déc.)
+
+Constat : chaque passage demandait de poser le feu vert à la main dans le terminal du VPS ; Zaki ne l'aurait pas su sans qu'on le lui dise. Correction : le clic sur une action de l'Atelier vaut feu vert pour ce passage. `mondev-turn` le pose (marqué `clic-<projet>`), exécute, et le retire dans un `finally` ; jamais posé pendant une mission ni si l'interrupteur d'urgence `/etc/mondev/turns-blocked` existe ; un feu vert déjà ouvert est laissé tel quel. L'API ne refuse plus que sur l'interrupteur d'urgence (403 « turns_blocked »). Tests : `ops/tests/test_conseils_auditeur.py` (posé pendant, retiré après, retiré après une erreur, interrupteur, feu déjà ouvert, remarque sans feu) et `server.test.cjs` (relecture : 403 avec l'interrupteur, 202 sans). CLAUDE.md, D17 et skill mis à jour.

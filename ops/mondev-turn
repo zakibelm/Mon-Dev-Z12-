@@ -298,6 +298,12 @@ def journal(m, texte):
     m['journal'] = m['journal'][-40:]
 
 
+BLOQUE = os.environ.get('MONDEV_TURNS_BLOCK', '/etc/mondev/turns-blocked')
+# Actions lancées par un clic dans l'Atelier qui appellent le modèle : feu vert automatique pour ce seul passage.
+ACTIONS_CLIC = {'review', 'build', 'apply', 'resolve', 'relecture', 'accept_build', 'contrat', 'front', 'front2',
+                'direction', 'choix', 'clarify'}
+
+
 def poser_feu(pid):
     if os.path.exists(FLAG):
         return False
@@ -3948,51 +3954,64 @@ def main():
         save(j)
         if r.get('id') == active['id'] and r.get('action') in ETAPES_LIBELLE:
             return
-    if r.get('action') == 'plan' and set(r) <= {'action', 'text', 'mode', 'espace', 'dossier', 'theme'} and isinstance(r.get('text'), str) and 1 <= len(r['text'].strip()) <= 4000:
-        do_plan(j, r['text'], r.get('mode') if r.get('mode') in MODES else 'auto',
-                r.get('espace') if r.get('espace') in ESPACES else 'supervise',
-                r.get('dossier') if dossier_ok(r.get('dossier')) else '',
-                r.get('theme') if theme_ok(r.get('theme')) else '')
-    elif r.get('action') == 'review' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
-        do_review(j, r['id'])
-    elif r.get('action') == 'build' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
-        do_build(j, r['id'])
-    elif r.get('action') == 'accept_build' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
-        do_accept_build(j, r['id'])
-    elif r.get('action') == 'sensibles' and set(r) == {'action', 'id', 'decision'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']) and r['decision'] in ('accepter', 'refuser'):
-        do_sensitive(j, r['id'], r['decision'])
-    elif r.get('action') == 'relecture' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
-        do_inspection(j, r['id'])
-    elif r.get('action') == 'resolve' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
-        do_resolve(j, r['id'])
-    elif r.get('action') == 'apply' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
-        do_apply(j, r['id'])
-    elif r.get('action') == 'clarify' and set(r) == {'action', 'id', 'answers'} and isinstance(r['id'], str) and IDRE.match(r['id']) and isinstance(r['answers'], list):
-        do_clarify(j, r['id'], r['answers'])
-    elif r.get('action') == 'mission' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
-        do_mission(j, r['id'])
-    elif r.get('action') == 'mission_stop' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
-        do_mission_stop(j, r['id'])
-    elif r.get('action') == 'espace' and set(r) == {'action', 'id', 'espace'} and isinstance(r['id'], str) and IDRE.match(r['id']) and r['espace'] in ESPACES:
-        do_espace(j, r['id'], r['espace'])
-    elif r.get('action') == 'mode' and set(r) == {'action', 'id', 'mode'} and isinstance(r['id'], str) and IDRE.match(r['id']) and r['mode'] in MODES:
-        do_mode(j, r['id'], r['mode'])
-    elif r.get('action') == 'choix' and set(r) == {'action', 'id', 'variante'} and isinstance(r['id'], str) and IDRE.match(r['id']) and r['variante'] in ('A', 'B'):
-        do_choix(j, r['id'], r['variante'])
-    elif r.get('action') == 'direction' and set(r) == {'action', 'id', 'n'} and isinstance(r['id'], str) and IDRE.match(r['id']) and isinstance(r['n'], int):
-        do_direction(j, r['id'], r['n'])
-    elif (r.get('action') == 'note' and set(r) in ({'action', 'id', 'text'}, {'action', 'id', 'text', 'pieces'})
-          and isinstance(r['id'], str) and IDRE.match(r['id']) and isinstance(r['text'], str)):
-        do_note(j, r['id'], r['text'], r.get('pieces') or [])
-    elif r.get('action') == 'contrat' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
-        do_build(j, r['id'], 0)
-    elif r.get('action') == 'front' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
-        do_build(j, r['id'], 1)
-    elif r.get('action') == 'front2' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
-        do_build(j, r['id'], 2)
-    enchainer(j)
-    save(j)
+    # Feu vert au clic (demande de Zaki, 23 déc. 2026) : un clic sur une action qui appelle le modèle vaut feu vert
+    # pour CE passage. Il est posé ici, marqué au nom du projet, et retiré à la fin du passage, même en cas d'erreur.
+    # Interrupteur d'urgence : /etc/mondev/turns-blocked bloque tout, clic compris. Un feu vert déjà ouvert (à la main
+    # ou par une mission) n'est jamais retiré ici.
+    feu_clic = None
+    if (r.get('action') in ACTIONS_CLIC and isinstance(r.get('id'), str) and IDRE.match(r['id'])
+            and not os.path.exists(BLOQUE) and not mission_active(j)):
+        if poser_feu('clic-' + r['id']):
+            feu_clic = 'clic-' + r['id']
+    try:
+        if r.get('action') == 'plan' and set(r) <= {'action', 'text', 'mode', 'espace', 'dossier', 'theme'} and isinstance(r.get('text'), str) and 1 <= len(r['text'].strip()) <= 4000:
+            do_plan(j, r['text'], r.get('mode') if r.get('mode') in MODES else 'auto',
+                    r.get('espace') if r.get('espace') in ESPACES else 'supervise',
+                    r.get('dossier') if dossier_ok(r.get('dossier')) else '',
+                    r.get('theme') if theme_ok(r.get('theme')) else '')
+        elif r.get('action') == 'review' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
+            do_review(j, r['id'])
+        elif r.get('action') == 'build' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
+            do_build(j, r['id'])
+        elif r.get('action') == 'accept_build' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
+            do_accept_build(j, r['id'])
+        elif r.get('action') == 'sensibles' and set(r) == {'action', 'id', 'decision'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']) and r['decision'] in ('accepter', 'refuser'):
+            do_sensitive(j, r['id'], r['decision'])
+        elif r.get('action') == 'relecture' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
+            do_inspection(j, r['id'])
+        elif r.get('action') == 'resolve' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
+            do_resolve(j, r['id'])
+        elif r.get('action') == 'apply' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
+            do_apply(j, r['id'])
+        elif r.get('action') == 'clarify' and set(r) == {'action', 'id', 'answers'} and isinstance(r['id'], str) and IDRE.match(r['id']) and isinstance(r['answers'], list):
+            do_clarify(j, r['id'], r['answers'])
+        elif r.get('action') == 'mission' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
+            do_mission(j, r['id'])
+        elif r.get('action') == 'mission_stop' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
+            do_mission_stop(j, r['id'])
+        elif r.get('action') == 'espace' and set(r) == {'action', 'id', 'espace'} and isinstance(r['id'], str) and IDRE.match(r['id']) and r['espace'] in ESPACES:
+            do_espace(j, r['id'], r['espace'])
+        elif r.get('action') == 'mode' and set(r) == {'action', 'id', 'mode'} and isinstance(r['id'], str) and IDRE.match(r['id']) and r['mode'] in MODES:
+            do_mode(j, r['id'], r['mode'])
+        elif r.get('action') == 'choix' and set(r) == {'action', 'id', 'variante'} and isinstance(r['id'], str) and IDRE.match(r['id']) and r['variante'] in ('A', 'B'):
+            do_choix(j, r['id'], r['variante'])
+        elif r.get('action') == 'direction' and set(r) == {'action', 'id', 'n'} and isinstance(r['id'], str) and IDRE.match(r['id']) and isinstance(r['n'], int):
+            do_direction(j, r['id'], r['n'])
+        elif (r.get('action') == 'note' and set(r) in ({'action', 'id', 'text'}, {'action', 'id', 'text', 'pieces'})
+              and isinstance(r['id'], str) and IDRE.match(r['id']) and isinstance(r['text'], str)):
+            do_note(j, r['id'], r['text'], r.get('pieces') or [])
+        elif r.get('action') == 'contrat' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
+            do_build(j, r['id'], 0)
+        elif r.get('action') == 'front' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
+            do_build(j, r['id'], 1)
+        elif r.get('action') == 'front2' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
+            do_build(j, r['id'], 2)
+        enchainer(j)
+        save(j)
 
+    finally:
+        if feu_clic:
+            retirer_feu(feu_clic, {'feu_pose': True})
 
 if __name__ == '__main__':
     def stop_turn(signum, frame):

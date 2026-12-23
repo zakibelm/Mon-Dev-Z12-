@@ -363,9 +363,17 @@ test('fichiers sensibles: projection filtrée et décision envoyée au tour', as
   _fs.rmSync(TREQ, { force: true });
   assert.strictEqual((await postU('/api/turns/' + PIDF + '/sensibles/effacer')).status, 404);
   assert.strictEqual((await call({ host: '127.0.0.1', port, method: 'POST', path: '/api/turns/' + PIDF + '/sensibles/accepter' })).status, 405);
-  // La relance de la relecture exige les appels au modèle ouverts (absents en test).
+  // Feu vert au clic (23 déc. 2026) : la relance de la relecture part au clic ; seul l'interrupteur d'urgence la refuse.
+  const BLOC = path.join(os.tmpdir(), 'mondev-bloque-' + process.pid);
+  process.env.MONDEV_TURNS_BLOCK = BLOC;
+  _fs.writeFileSync(BLOC, '');
   assert.strictEqual((await postU('/api/turns/' + PIDF + '/relecture')).status, 403);
   assert.strictEqual(_fs.existsSync(TREQ), false);
+  _fs.rmSync(BLOC, { force: true });
+  assert.strictEqual((await postU('/api/turns/' + PIDF + '/relecture')).status, 202);
+  assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'relecture', id: PIDF });
+  _fs.rmSync(TREQ, { force: true });
+  delete process.env.MONDEV_TURNS_BLOCK;
 });
 test('fichiers sensibles: décision refusée pendant un travail en cours', async () => {
   _fs.rmSync(TREQ, { force: true });

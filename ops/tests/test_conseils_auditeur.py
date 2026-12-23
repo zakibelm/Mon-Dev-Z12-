@@ -129,3 +129,60 @@ class ImagesJointes(unittest.TestCase):
         plan = Path(self.d, PID, 'PLAN.md').read_text(encoding='utf-8')
         self.assertIn('## Remarque de Zaki\n\nRemarque simple\n', plan)
         self.assertFalse(Path(self.d, PID, 'assets').exists())
+
+
+class FeuVertAuClic(unittest.TestCase):
+    """Feu vert au clic (23 déc. 2026) : posé pour le seul passage demandé par un clic, retiré à la fin, même en cas
+    d'erreur ; jamais posé si l'interrupteur d'urgence est présent ; un feu vert déjà ouvert n'est pas retiré."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.flag, self.bloque = os.path.join(self.d, 'turns-enabled'), os.path.join(self.d, 'turns-blocked')
+        self.req = os.path.join(self.d, 'turn-request.json')
+        for nom in ('FLAG', 'BLOQUE', 'REQ', 'load', 'save', 'do_review', 'recover_frozen_renewals',
+                    'clear_abandoned_activities', 'record_blocked_renewals', 'recover_resolutions', 'mission_active'):
+            self.addCleanup(setattr, TURN, nom, getattr(TURN, nom))
+        TURN.FLAG, TURN.BLOQUE, TURN.REQ = self.flag, self.bloque, self.req
+        TURN.load = lambda: {'projets': [{'id': PID, 'etat': 'plan_pret'}]}
+        TURN.save = lambda j, **k: None
+        TURN.recover_frozen_renewals = lambda j: set()
+        TURN.clear_abandoned_activities = lambda j: False
+        TURN.record_blocked_renewals = lambda j, b: False
+        TURN.recover_resolutions = lambda j: False
+        TURN.mission_active = lambda j: None
+        self.vu = []
+
+    def lancer(self, action='review'):
+        Path(self.req).write_text(json.dumps({'action': action, 'id': PID}), encoding='utf-8')
+        TURN.main()
+
+    def test_pose_pendant_le_passage_puis_retire(self):
+        TURN.do_review = lambda j, pid: self.vu.append(os.path.exists(self.flag))
+        self.lancer()
+        self.assertEqual(self.vu, [True], 'feu vert présent pendant le passage')
+        self.assertFalse(os.path.exists(self.flag), 'retiré à la fin')
+
+    def test_retire_meme_si_le_passage_echoue(self):
+        def boum(j, pid):
+            raise RuntimeError('panne')
+        TURN.do_review = boum
+        with self.assertRaises(RuntimeError):
+            self.lancer()
+        self.assertFalse(os.path.exists(self.flag))
+
+    def test_interrupteur_d_urgence(self):
+        Path(self.bloque).write_text('', encoding='utf-8')
+        TURN.do_review = lambda j, pid: self.vu.append(os.path.exists(self.flag))
+        self.lancer()
+        self.assertEqual(self.vu, [False])
+
+    def test_feu_deja_ouvert_garde(self):
+        Path(self.flag).write_text('pose a la main\n', encoding='utf-8')
+        TURN.do_review = lambda j, pid: None
+        self.lancer()
+        self.assertTrue(os.path.exists(self.flag))
+
+    def test_remarque_sans_feu(self):
+        Path(self.req).write_text(json.dumps({'action': 'note', 'id': PID, 'text': 'x'}), encoding='utf-8')
+        TURN.main()
+        self.assertFalse(os.path.exists(self.flag))

@@ -535,7 +535,7 @@
         var bs = box.querySelectorAll('button'); var previous = Array.from(bs, function (button) { return button.disabled; }); for (var i = 0; i < bs.length; i++) { bs[i].disabled = true; }
         var o = { method: 'POST', credentials: 'same-origin' };
         if (body) { o.headers = { 'Content-Type': 'application/json' }; o.body = JSON.stringify(body); }
-        fetch('/api/turns/' + pr.id + '/' + path, o).then(function (r) { if (r.status !== 202) { box.appendChild(el('div', 'at-empty', path === 'resolve' && r.status === 403 ? 'Correction désactivée : les appels au modèle sont fermés.' : 'Échec (' + r.status + '). Réessaie dans un instant.')); for (var i = 0; i < bs.length; i++) { bs[i].disabled = previous[i]; } } setTimeout(loadTurns, 1500); });
+        fetch('/api/turns/' + pr.id + '/' + path, o).then(function (r) { if (r.status !== 202) { box.appendChild(el('div', 'at-empty', r.status === 403 ? 'Passages bloqués par l’interrupteur d’urgence du serveur.' : 'Échec (' + r.status + '). Réessaie dans un instant.')); for (var i = 0; i < bs.length; i++) { bs[i].disabled = previous[i]; } } setTimeout(loadTurns, 1500); });
       });
       actions(box).appendChild(b);
       if (path === 'build' || path === 'accept-build' || path === 'front2') { box.hasBuildAction = true; }
