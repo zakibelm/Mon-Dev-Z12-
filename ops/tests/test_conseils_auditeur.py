@@ -5,6 +5,7 @@ import importlib.util
 import os
 import sys
 import tempfile
+import json
 import unittest
 from pathlib import Path
 
@@ -63,3 +64,33 @@ class BanniereUnique(unittest.TestCase):
         self.assertIn('Pas de bandeau de demonstration general', TURN.FULLSTACK_REGLES)
         self.assertIn('seulement sur l\'ecran de connexion', TURN.FULLSTACK_REGLES)
         self.assertNotIn('une seule ligne courte, en gras et centree', TURN.FULLSTACK_REGLES)
+
+
+class NomsDesEchecs(unittest.TestCase):
+    """22 déc. 2026 : 1 échec sur 135, sans nom, trois tours sans changement. Titre de plus de 120 caractères,
+    puis titre masqué au constructeur faute d'identifiant du plan."""
+
+    def setUp(self):
+        sys.path.insert(0, str(OPS / 'lib'))
+        import prove
+        self.prove = prove
+
+    def test_titre_long_garde_et_borne(self):
+        long = 'FR-031 : ' + 'le planning par défaut répartit les coiffeuses de façon équilibrée sur les jours ' * 3
+        noms = self.prove.echecs_tap('not ok 7 - ' + long + '\n')
+        self.assertEqual(len(noms), 1)
+        self.assertTrue(noms[0].startswith('FR-031 : le planning'))
+        self.assertLessEqual(len(noms[0]), 200)
+
+    def test_constructeur_recoit_le_titre_sans_identifiant(self):
+        saved = (TURN.read_proof_checks, TURN.contract_ids_for)
+        self.addCleanup(lambda: (setattr(TURN, 'read_proof_checks', saved[0]), setattr(TURN, 'contract_ids_for', saved[1])))
+        echecs = ['SC-002 : vingt paires simultanées', 'fichier planning.test.cjs : erreur hors des tests (chargement ou erreur asynchrone)',
+                  'agenda\x07 du   jour affiche qui travaille']
+        TURN.read_proof_checks = lambda pid, report: [{'name': 'tests', 'status': 'fail',
+            'reason': "code=1; compteurs={'tests': 135, 'pass': 132, 'fail': 3}; echecs=" + json.dumps(echecs, ensure_ascii=False)}]
+        TURN.contract_ids_for = lambda pid: {'SC-002'}
+        payload = json.loads(TURN.feedback_text(PID, '/x/report.json', ['tests']))
+        titres = [r['titre'] for r in payload['resultats'][0]['tests_en_echec']]
+        self.assertEqual(titres, ['SC-002', 'fichier planning.test.cjs : erreur hors des tests (chargement ou erreur asynchrone)',
+                                  'agenda du jour affiche qui travaille'])

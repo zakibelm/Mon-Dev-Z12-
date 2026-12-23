@@ -1908,6 +1908,11 @@ def proof_summary(pid, report, mode=None):
                     for m in CONTRACT_ID.findall(title) if m in scopes]
             if refs:
                 item['references'] = list(dict.fromkeys(refs))[:8]
+            # Titres des tests en échec, pas seulement les identifiants du plan : un test sans identifiant reconnu
+            # échouait sans que le constructeur sache lequel (constat du 22 déc. 2026, 3 tours sans changement).
+            noms = [t[:200] for t in titles if isinstance(t, str) and t.strip()][:8]
+            if noms:
+                item['echecs'] = noms
         result.append(item)
     return result
 
@@ -2056,6 +2061,12 @@ def proof_failure_message(pid, status, report, failed):
     return 'preuves_projet_echec', 'Contrôles en échec : ' + ', '.join(failed) + '.', True
 
 
+def titre_lisible(titre):
+    """Titre d'un test en échec pour le constructeur : caractères imprimables, espaces simplifiés, 200 au plus."""
+    t = ' '.join(''.join(c if c.isprintable() else ' ' for c in str(titre)).split())
+    return (t[:199].rstrip() + '…') if len(t) > 200 else (t or '[sans titre]')
+
+
 def feedback_text(pid, report, failed):
     controls = sorted(set(failed) & FEEDBACK_CONTROLS)
     payload = {'controles_en_echec': controls, 'resultats': []}
@@ -2072,9 +2083,12 @@ def feedback_text(pid, report, failed):
         if control not in ('tests', 'frozen') or control not in controls or entry.get('status') != 'fail':
             continue
         counters, titles = proof_details(control, entry.get('reason'))
+        # Identifiant du plan s'il y en a un ; sinon le titre lui-même, nettoyé et borné. Avant, « [MASQUÉ] » :
+        # un test sans identifiant reconnu (ou un fichier en erreur) échouait sans que le constructeur sache
+        # lequel, et il n'a rien changé en trois tours (22 déc. 2026).
         result = {'controle': control, 'compteurs': counters, 'tests_en_echec': [
-            {'ordre': i, 'titre': next((ref for ref in CONTRACT_ID.findall(title)
-                                      if ref in plan_ids), '[MASQUÉ]')}
+            {'ordre': i, 'titre': next((ref for ref in CONTRACT_ID.findall(title) if ref in plan_ids), None)
+             or titre_lisible(title)}
             for i, title in enumerate(titles, 1) if isinstance(title, str)
         ]}
         if control == 'frozen':

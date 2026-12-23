@@ -176,8 +176,12 @@ def echecs_tap(text, limite=10):
     # exception asynchrone, sortie anormale). Ce n'est pas un doublon : c'est un échec compté, à nommer
     # (constat du 22 déc. 2026 : « troisième échec » sans nom dans le rapport).
     vus = []
-    for t in re.findall(r'^\s*not ok \d+ - (.{1,120})$', text, re.M):
+    # Titres longs acceptés (plus de 20 tests du salon dépassaient 120 caractères et échouaient sans nom),
+    # coupés à 200 caractères pour borner le rapport.
+    for t in re.findall(r'^\s*not ok \d+ - (.{1,400})$', text, re.M):
         t = t.strip()
+        if len(t) > 200:
+            t = t[:199].rstrip() + '…'
         if re.search(r'\.(?:c|m)?js$', t):
             t = 'fichier ' + t.rsplit('/', 1)[-1] + ' : erreur hors des tests (chargement ou erreur asynchrone)'
         if t and t not in vus:

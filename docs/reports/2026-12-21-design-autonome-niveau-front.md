@@ -208,3 +208,8 @@ Suite au rapport de déploiement de `85e1441` (6 points conformes) : textes « G
 ## Planning des coiffeurs : « troisième échec » sans nom (rapport du 22 déc., 18 h 12)
 
 Cause : `echecs_tap` écartait les lignes « not ok - fichier.test.cjs », prises pour des doublons. Sous Node 20+, elles ne paraissent que si le fichier échoue hors de ses tests (erreur au chargement, exception asynchrone) : c'est un échec compté. Elles sont maintenant nommées (« fichier X : erreur hors des tests ») dans le rapport et dans les consignes de correction du constructeur. Vérifié sur une vraie sortie de Node 22. Contrôles : Node 157/0 échec ; Python OK.
+
+Suite (rapport de 20 h 20, 1 échec sur 135 sans nom, trois tours sans changement) : deux causes, corrigées.
+1. `echecs_tap` ne lisait que les titres de 120 caractères ou moins (plus de 20 tests du salon dépassent) : 400 acceptés, coupés à 200 (constat et essai de l'exécuteur).
+2. Le constructeur ne recevait que l'identifiant du plan extrait du titre, sinon « [MASQUÉ] » : un test sans identifiant reconnu, ou un fichier en erreur, échouait sans qu'il sache lequel. Il reçoit maintenant le titre lisible (caractères imprimables, 200 au plus), et la carte l'affiche aussi.
+Tests : `ops/tests/test_conseils_auditeur.py` (titre long, titre sans identifiant jusqu'aux consignes du constructeur). Contrôles : Node 157/0 échec ; Python 235 OK.
