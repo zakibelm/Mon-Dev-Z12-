@@ -186,3 +186,68 @@ class FeuVertAuClic(unittest.TestCase):
         Path(self.req).write_text(json.dumps({'action': 'note', 'id': PID, 'text': 'x'}), encoding='utf-8')
         TURN.main()
         self.assertFalse(os.path.exists(self.flag))
+
+
+class SuiteRemarques(unittest.TestCase):
+    """« Appliquer mes remarques » (23 déc. 2026) : revue, corrections du plan si besoin, puis construction,
+    enchaînées sans nouveau clic ; arrêt sur BLOCKED, corrections épuisées, échec ou fin de construction."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.req = os.path.join(self.d, 'turn-request.json')
+        self.addCleanup(setattr, TURN, 'REQ', TURN.REQ)
+        TURN.REQ = self.req
+
+    def suite(self, **p):
+        base = {'id': PID, 'variante': 'A', 'suite_remarques': {'etapes': 0}, 'tours_correction': 0}
+        base.update(p)
+        return {'projets': [base]}
+
+    def demande(self):
+        if not os.path.exists(self.req):
+            return None
+        d = json.loads(Path(self.req).read_text(encoding='utf-8'))
+        os.unlink(self.req)
+        return d['action']
+
+    def test_revue_approuvee_puis_construction(self):
+        j = self.suite(etat='revue_terminee', verdict='APPROVE')
+        TURN.enchainer(j)
+        self.assertEqual(self.demande(), 'build')
+        j['projets'][0].update(etat='construit', verdict='APPROVE')
+        TURN.enchainer(j)
+        self.assertIsNone(self.demande())
+        self.assertNotIn('suite_remarques', j['projets'][0], 'suite terminée après la construction')
+
+    def test_revise_corrige_puis_revoit_puis_construit(self):
+        j = self.suite(etat='revue_terminee', verdict='REVISE', remarques=[{'id': 'R1', 'gravite': 'medium'}])
+        TURN.enchainer(j); self.assertEqual(self.demande(), 'resolve')
+        j['projets'][0].update(etat='plan_pret', verdict=None, remarques=[], tours_correction=1)
+        TURN.enchainer(j); self.assertEqual(self.demande(), 'review')
+        j['projets'][0].update(etat='revue_terminee', verdict='APPROVE')
+        TURN.enchainer(j); self.assertEqual(self.demande(), 'build')
+
+    def test_arrets(self):
+        for p, motif in ((dict(etat='revue_terminee', verdict='BLOCKED'), 'BLOCKED'),
+                         (dict(etat='revue_terminee', verdict='REVISE', remarques=[{'id': 'R1'}], tours_correction=2), 'Deux corrections'),
+                         (dict(etat='construction_echec'), '')):
+            j = self.suite(**p)
+            TURN.enchainer(j)
+            self.assertIsNone(self.demande(), motif)
+            self.assertNotIn('suite_remarques', j['projets'][0])
+            self.assertIn(motif, j['projets'][0].get('message', ''))
+
+    def test_attend_pendant_un_passage_et_sans_suite_ne_fait_rien(self):
+        j = self.suite(etat='revue_en_cours')
+        TURN.enchainer(j)
+        self.assertIsNone(self.demande()); self.assertIn('suite_remarques', j['projets'][0])
+        j = {'projets': [{'id': PID, 'etat': 'revue_terminee', 'verdict': 'APPROVE', 'variante': 'A'}]}
+        TURN.enchainer(j)
+        self.assertIsNone(self.demande(), 'sans « Appliquer mes remarques », rien ne s’enchaîne')
+
+    def test_pas_de_boucle(self):
+        j = self.suite(etat='plan_pret')
+        TURN.enchainer(j); self.assertEqual(self.demande(), 'review')
+        TURN.enchainer(j)
+        self.assertIsNone(self.demande(), 'même étape sans changement : arrêt')
+        self.assertNotIn('suite_remarques', j['projets'][0])

@@ -473,10 +473,59 @@ def ecrire_requete(obj):
     os.replace(t, REQ)
 
 
+SUITE_MAX = 6  # revue, 2 corrections + 2 revues, construction
+
+
+def etape_suite_remarques(p):
+    """Étape suivante d'« Appliquer mes remarques ». Renvoie (action, None), (None, None) pour attendre,
+    ou (None, message) pour terminer la suite."""
+    et, v = p.get('etat'), str(p.get('verdict') or '').upper()
+    if p.get('activite') is not None or str(et).endswith('_en_cours'):
+        return None, None
+    if et == 'plan_pret':
+        return 'review', None
+    if et == 'revue_terminee':
+        if v.startswith('APPROVE') and (p.get('variante') or p.get('approval')):
+            return 'build', None
+        if v.startswith('REVISE') and p.get('remarques'):
+            if (p.get('tours_correction') or 0) < 2:
+                return 'resolve', None
+            return None, 'Deux corrections du plan n\'ont pas suffi : relis les remarques de la revue, puis relance.'
+        if v == 'BLOCKED':
+            return None, 'La revue bloque le plan (verdict BLOCKED) : relis la remarque.'
+    return None, ''
+
+
+def enchainer_remarques(j):
+    if os.path.exists(REQ):
+        return
+    for p in j.get('projets') or []:
+        suite = p.get('suite_remarques')
+        if not isinstance(suite, dict):
+            continue
+        action, fin = etape_suite_remarques(p)
+        if action and suite.get('etapes', 0) < SUITE_MAX:
+            signature = [action, p.get('etat'), p.get('verdict'), p.get('tours_correction')]
+            if suite.get('derniere') != signature:
+                suite['derniere'] = signature
+                suite['etapes'] = suite.get('etapes', 0) + 1
+                ecrire_requete({'action': action, 'id': p['id']})
+                return
+            fin = 'La dernière étape n\'a rien changé : lis le message de la carte.'
+        elif action:
+            fin = 'Trop d\'étapes enchaînées : relis la carte, puis relance.'
+        if fin is None:
+            continue
+        p.pop('suite_remarques', None)
+        if fin:
+            p['message'] = fin
+
+
 def enchainer(j):
     """Après chaque étape : planifie la suivante de la mission en cours, ou la termine."""
     p = mission_active(j)
     if not p:
+        enchainer_remarques(j)
         return
     m = p['mission']
     if os.path.exists(STOP_MISSION):
@@ -708,7 +757,11 @@ def do_note(j, pid, text, pieces=None):
     if copies:
         jointes = (NLX * 2 + 'Image(s) jointe(s) par Zaki, deja dans le depot : '
                    + ', '.join('`' + c + '`' for c in copies)
-                   + '. Utilise-les telles quelles (logo, photo ou capture de reference), sans les modifier ni les renommer.')
+                   + '. Utilise-les telles quelles (logo, photo ou capture de reference), sans modifier ni renommer le fichier '
+                   + '(cadrage et taille par CSS si besoin). La page les appelle par un chemin relatif (assets/remarques/...), '
+                   + 'et le serveur du projet DOIT servir ce dossier avec le bon type (image/png, image/jpeg, image/webp) : '
+                   + 'sinon l\'image est absente du prototype, de la production et de Vercel (constat du 23 dec. 2026). '
+                   + 'Ajoute un test qui demande chaque image au serveur et attend 200 avec un type image.')
     with open(plan, 'a', encoding='utf-8') as f:
         f.write(NLX * 2 + '## Remarque de Zaki' + NLX * 2 + text.strip() + jointes + NLX)
     p.pop('reserves_acceptees', None)
@@ -3333,6 +3386,9 @@ def do_review(j, pid):
         # compteurs (3 constructions, 2 corrections), comme apres un renouvellement du gel.
         p['tours_construction'] = 0
         p['tours_correction'] = 0
+        # « Appliquer mes remarques » : revue, corrections du plan si besoin, puis construction, enchaînées
+        # (23 déc. 2026 : le passage s'arrêtait après la revue, même approuvée).
+        p['suite_remarques'] = {'etapes': 0}
     p.update(etat='revue_en_cours', message='Revue en cours (un seul appel modele).' + notice, debut=iso(),
              reviewed_builder=None, approval=None, approval_sha=None, verdict=None, reprise=bool(resume))
     save(j)

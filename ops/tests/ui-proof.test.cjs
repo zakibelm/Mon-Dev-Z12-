@@ -244,3 +244,29 @@ test('parcours réel : donnée protégée jamais rendue, même avec le courriel 
     fs.rmSync(projet, { recursive: true, force: true });
   }
 });
+
+// Logo joint présent dans le dépôt mais non servi comme image (23 déc. 2026) : la preuve doit le voir.
+test('parcours réel : image jointe non servie refusée, puis acceptée une fois servie', { skip: SAUT }, async () => {
+  const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex');
+  for (const [servie, port] of [[false, 18431], [true, 18432]]) {
+    const projet = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-image-'));
+    fs.cpSync(path.join(__dirname, 'fixtures', 'fullstack-vivant'), projet, { recursive: true });
+    fs.mkdirSync(path.join(projet, 'assets', 'remarques'), { recursive: true });
+    fs.writeFileSync(path.join(projet, 'assets', 'remarques', 'logo.png'), PNG);
+    const index = path.join(projet, 'index.html');
+    fs.writeFileSync(index, fs.readFileSync(index, 'utf8').replace(/<body([^>]*)>/i, '<body$1><img src="assets/remarques/logo.png" alt="Logo">'));
+    if (servie) {
+      const srv = path.join(projet, 'serveur', 'src', 'index.js');
+      fs.writeFileSync(srv, fs.readFileSync(srv, 'utf8').replace("'.js': 'text/javascript' }", "'.js': 'text/javascript', '.png': 'image/png' }"));
+    }
+    const enfant = await demarrer(projet, port);
+    try {
+      const r = prouver(port);
+      if (servie) assert.strictEqual(r.status, 'pass', r.reason);
+      else { assert.strictEqual(r.status, 'fail'); assert.match(r.reason, /image absente : \/assets\/remarques\/logo\.png/); }
+    } finally {
+      enfant.kill();
+      fs.rmSync(projet, { recursive: true, force: true });
+    }
+  }
+});

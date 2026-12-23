@@ -757,7 +757,7 @@
         act(box, 'Refaire les 2 variantes', 'front2', pr);
       }
       if (pr.phase === 'complet' && pr.remarques_a_appliquer > 0 && !running && (pr.etat === 'revue_terminee' || pr.etat === 'construction_echec')) {
-        box.appendChild(el('div', 'at-empty', 'Remarques ajoutées depuis la livraison : la modification repart avec une nouvelle revue et des compteurs neufs. Le prototype repart avec des données de démonstration neuves.'));
+        box.appendChild(el('div', 'at-empty', 'Remarques ajoutées depuis la livraison : la modification repart avec une nouvelle revue et des compteurs neufs ; corrections du plan et construction s’enchaînent ensuite seules. Le prototype repart avec des données de démonstration neuves.'));
         act(box, 'Appliquer mes remarques', 'review', pr);
       }
       if (!running && (pr.etat === 'construction_echec' || (pr.etat === 'construit' && pr.phase === 'complet'))) {

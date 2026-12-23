@@ -262,3 +262,12 @@ Leçons et corrections :
 2. L'Atelier redemandait `/api/turns` (84 Ko) toutes les 5 s, ce qui aggravait une connexion lente. Corrigé : ETag et 304 si la liste n'a pas changé (ETag affaibli par la compression accepté) ; rythme de 5 s pendant un passage, 20 s au repos, 60 s onglet caché, relecture au retour sur l'onglet. Test du 304 dans `server.test.cjs` ; tests navigateur de l'interface C réussis.
 3. La carte de publication restait figée sur l'ancien état quand la réponse tardait. Corrigé : après 30 s, elle relit l'état sur le serveur (boutons gardés inactifs tant que l'action n'a pas répondu), et elle le relit aussi après chaque action. Non vérifié à l'écran avec une connexion lente.
 4. La remarque enregistrée disait « Hbarber » : l'exécuteur l'a vu avant de lancer le passage. Ajouté au skill comme arrêt prévu.
+
+## Logo H-Barber : image absente et passage arrêté après la revue (23 déc., 17 h 48)
+
+Constat de l'exécuteur : construction à 139 tests sur 139, 10 contrôles sur 10, mais le logo joint apparaît en case vide dans l'aperçu ; « Appliquer mes remarques » s'est arrêté après la revue, même approuvée. Rien n'a été validé ni déployé.
+Corrections :
+1. Preuve d'interface (`ops/lib/ui-proof.cjs`) : chaque image de même origine (balises img, icône d'onglet) doit être servie en 2xx avec un type image, sinon échec « image absente ». Test navigateur : refusée quand le serveur la sert en octet-stream, acceptée une fois servie en image/png.
+2. Consigne au constructeur (`do_note`) : la page appelle `assets/remarques/...` par un chemin relatif, le serveur du projet doit servir ce dossier avec le bon type, et un test le vérifie.
+3. « Appliquer mes remarques » : revue, corrections du plan (2 au plus) puis construction s'enchaînent seules (`suite_remarques`, 6 étapes au plus, arrêt si une étape ne change rien) ; arrêt sur BLOCKED, corrections épuisées, échec ou fin de construction. Le feu vert est posé et retiré à chaque étape (D17). Tests `SuiteRemarques`.
+Note : la liste « Voir ce qui part » montre la version validée ; le dossier `assets/remarques/` n'est pas exclu de l'export, il partira avec la nouvelle version validée.

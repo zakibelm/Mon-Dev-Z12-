@@ -57,6 +57,8 @@ Leçons du projet test « Salon Nuit d'Or » (22 décembre 2026) : réservation 
 | « Valider la nouvelle version » visible sans construction | Avant le 23 déc., une remarque (commit de PLAN.md) suffisait à l'afficher | Corrigé : le bouton n'apparaît qu'après une vraie construction ; ne valider qu'après un passage terminé à 100 % |
 | Vercel affiche l'ancien nom après « Valider la nouvelle version » | Vercel ne suit pas la production du VPS | « Déployer » → Vercel (« Changer la mise en ligne ») après chaque nouvelle version validée ; GitHub reste en retard tant que Zaki n'autorise pas sa mise à jour |
 | Carte figée sur l'ancien état après un clic | Connexion lente | Depuis le 23 déc., la carte se recharge seule après 30 s ; sinon lire l'état sur le serveur |
+| « Appliquer mes remarques » s'arrête après la revue | Avant le 23 déc., seule la revue partait | Corrigé : revue, corrections du plan (2 au plus) et construction s'enchaînent ; arrêt sur BLOCKED, corrections épuisées ou échec |
+| Image jointe (« + ») absente du site, case vide | Le serveur du projet ne servait pas `assets/remarques/` comme image | Corrigé le 23 déc. : la preuve d'interface échoue sur toute image non servie, et le constructeur reçoit la consigne de servir ce dossier avec un test |
 | Changement de nginx, systemd, `deploy.sh`, script root | Fichiers sensibles | Les signaler et attendre le feu vert de Zaki avant le déploiement |
 
 ## Message type pour l'exécuteur

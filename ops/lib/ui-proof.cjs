@@ -261,6 +261,31 @@ async function atteindre(page, ecran, accueil, attendre) {
   await attendre();
 }
 
+async function imagesAbsentes(page) {
+  return page.evaluate(async () => {
+    const vus = new Set();
+    const urls = [];
+    const ajouter = (brut) => {
+      if (!brut) return;
+      let u;
+      try { u = new URL(brut, document.baseURI); } catch { return; }
+      if (u.origin !== location.origin || vus.has(u.href)) return;
+      vus.add(u.href); urls.push(u);
+    };
+    for (const im of document.querySelectorAll('img[src]')) ajouter(im.getAttribute('src'));
+    for (const l of document.querySelectorAll('link[rel~="icon"][href], link[rel="apple-touch-icon"][href]')) ajouter(l.getAttribute('href'));
+    const out = [];
+    for (const u of urls.slice(0, 20)) {
+      try {
+        const r = await fetch(u.href, { cache: 'no-store' });
+        const type = r.headers.get('content-type') || '';
+        if (!r.ok || !/^image\//i.test(type)) out.push(u.pathname + ' (HTTP ' + r.status + (r.ok ? ', type ' + (type.split(';')[0] || 'inconnu') : '') + ')');
+      } catch { out.push(u.pathname + ' (injoignable)'); }
+    }
+    return out;
+  }).catch(() => []);
+}
+
 async function prouver(url, chromium) {
   const details = { donnees: 0, ecrans: 0, ecriture: null, liens_inertes: 0 };
   const origine = new URL(url).origin;
@@ -315,6 +340,12 @@ async function prouver(url, chromium) {
     }
     await calme();
     if (erreurs.length) return { status: 'fail', reason: 'erreur JavaScript au chargement : ' + erreurs[0], details };
+
+    // 1 bis. Images du site (balises img et icone d'onglet, meme origine) : chacune doit etre servie avec un type
+    // image. Constat du 23 dec. 2026 : logo joint present dans le depot mais case vide, le serveur ne le servait pas.
+    const absentes = await imagesAbsentes(page);
+    details.images_absentes = absentes.length;
+    if (absentes.length) return { status: 'fail', reason: 'image absente : ' + absentes.slice(0, 3).join(', '), details };
 
     // 2. Donnees de l'API
     const utiles = reponses.filter((r) => r.statut >= 200 && r.statut < 300 && jsonNonVide(r.json));
