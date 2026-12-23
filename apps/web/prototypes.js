@@ -215,8 +215,13 @@
         });
       }
       if (p.statut !== 'retire') {
-        bouton('Refuser et supprimer', 'at-btn2 at-discret', function (b) {
-          if (!confirm('Le lien de « ' + p.titre + ' » ne fonctionnera plus pour le client, et son back-end est arrêté. Son clone (interface, back-end et données) est effacé. Le projet reste dans l’Atelier, et tu pourras remettre le prototype en ligne. Supprimer ?')) { return; }
+        // Projet validé : retirer le lien du prototype ne touche ni la production ni le site en ligne (23 déc. 2026 :
+        // « Refuser et supprimer » faisait peur pour un simple retrait du lien remis en ligne).
+        bouton(p.valide ? 'Retirer le lien du prototype' : 'Refuser et supprimer', 'at-btn2 at-discret', function (b) {
+          var texte = p.valide
+            ? 'Le lien du prototype de « ' + p.titre + ' » ne fonctionnera plus, et son clone de démonstration est effacé. La production et le site en ligne ne sont pas touchés. « Remettre en ligne un mois » le rouvre. Retirer ?'
+            : 'Le lien de « ' + p.titre + ' » ne fonctionnera plus pour le client, et son back-end est arrêté. Son clone (interface, back-end et données) est effacé. Le projet reste dans l’Atelier, et tu pourras remettre le prototype en ligne. Supprimer ?';
+          if (!confirm(texte)) { return; }
           b.disabled = true; req('POST', '/api/prototypes/' + p.id + '/retirer').then(function (r) { b.disabled = false; if (r.ok) { charger(); } else { msg.textContent = (r.j && r.j.message) || 'Échec.'; } });
         });
       }

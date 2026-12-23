@@ -83,6 +83,13 @@ test('fenêtre Déployer : domaine perso, Vercel, plus tard ; rien ne part avant
     assert.deepStrictEqual(await appels(p), [`POST /api/prototypes/${VALIDE}/livrer {}`, `POST /api/publication/${VALIDE}/destination {"type":"vercel"}`]);
     await p.close();
 
+    // Projet validé, prototype remis en ligne : « Retirer le lien du prototype », jamais « Refuser et supprimer ».
+    p = await nav.newPage(); await p.setContent(html({ github: { connecte: true }, vercel: { connecte: true } }));
+    assert.strictEqual(await p.locator(`[data-prototype="${REMIS}"] button:has-text("Retirer le lien du prototype")`).count(), 1);
+    assert.strictEqual(await p.locator(`[data-prototype="${REMIS}"] button:has-text("Refuser et supprimer")`).count(), 0);
+    assert.strictEqual(await p.locator(`[data-prototype="${NEUF}"] button:has-text("Refuser et supprimer")`).count(), 1);
+    await p.close();
+
     // Redéploiement d'un projet déjà sur GitHub, prototype remis en ligne : Vercel, puis retrait du lien (un seul lien par étape).
     p = await ouvrir(nav, REMIS, null, 'Changer la mise en ligne');
     await p.check('input[value="vercel"]'); await p.click('.md-dep-bas .btn');
