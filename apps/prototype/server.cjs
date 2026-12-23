@@ -573,7 +573,10 @@ function creerService(options) {
     const prefixe = req.headers['x-mondev-domaine'] === '1' ? '' : '/a/' + m[1];
     if (req.method === 'OPTIONS') {
       res.writeHead(204, Object.assign({ 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Accept', 'Access-Control-Max-Age': '600', 'Cache-Control': 'no-store' }, CORS));
+        // Authorization : les interfaces livrées (Vercel, autre hébergeur) appellent l'API avec un jeton « Bearer »
+        // une fois connectées. Sans cet en-tête autorisé, le navigateur bloquait tout appel connecté (« le serveur
+        // ne répond pas », salon sur Vercel, 23 déc. 2026). Pas de cookies entre origines : Allow-Origin reste « * ».
+        'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization', 'Access-Control-Max-Age': '600', 'Cache-Control': 'no-store' }, CORS));
       return res.end();
     }
     relayer(req, res, m[1], prefixe, (m[2] || '/') + requete).catch(() => {

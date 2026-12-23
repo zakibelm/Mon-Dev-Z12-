@@ -92,6 +92,13 @@ test('pré-vérification CORS : 204 sans passer par le back-end', async () => {
   assert.strictEqual(r.status, 204);
   assert.strictEqual(r.headers['access-control-allow-origin'], '*');
   assert.match(r.headers['access-control-allow-methods'], /POST/);
+  // Interface livrée sur Vercel, connectée : appel avec jeton « Bearer » (salon, 23 déc. 2026).
+  const j = await appel(base + '/api/notes', { method: 'OPTIONS', headers: { Origin: 'https://x.vercel.app',
+    'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'authorization, content-type' } });
+  assert.strictEqual(j.status, 204);
+  const permis = String(j.headers['access-control-allow-headers']).toLowerCase().split(/\s*,\s*/);
+  assert.ok(permis.includes('authorization') && permis.includes('content-type'), permis.join(','));
+  assert.match(j.headers['access-control-allow-methods'], /PUT/);
 });
 
 test('domaine du client (X-Mondev-Domaine: 1) : redirections et cookies à la racine ; sinon sous /a/<projet>', async () => {
