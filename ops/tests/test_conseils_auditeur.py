@@ -251,3 +251,14 @@ class SuiteRemarques(unittest.TestCase):
         TURN.enchainer(j)
         self.assertIsNone(self.demande(), 'même étape sans changement : arrêt')
         self.assertNotIn('suite_remarques', j['projets'][0])
+
+
+class ErgonomieConstructeur(unittest.TestCase):
+    """Métier d'ergonomie (skill ergonomie-interface, 23 déc. 2026) : toujours dans le niveau front-end attendu."""
+
+    def test_regles_presentes(self):
+        n = TURN.NIVEAU_FRONT
+        for mot in ('chaque section de la page tient entiere', 'aucun texte coupe', 'menu lateral (sidebar) en verre depoli',
+                    'amene en douceur a la section choisie', 'indique la section courante', 'tiroir sur telephone'):
+            self.assertIn(mot, n)
+        self.assertTrue((OPS.parent / '.claude' / 'skills' / 'ergonomie-interface' / 'SKILL.md').is_file())
