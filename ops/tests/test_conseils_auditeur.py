@@ -229,13 +229,19 @@ class SuiteRemarques(unittest.TestCase):
 
     def test_arrets(self):
         for p, motif in ((dict(etat='revue_terminee', verdict='BLOCKED'), 'BLOCKED'),
-                         (dict(etat='revue_terminee', verdict='REVISE', remarques=[{'id': 'R1'}], tours_correction=2), 'Deux corrections'),
+                         (dict(etat='revue_terminee', verdict='REVISE', remarques=[{'id': 'R1', 'gravite': 'high'}], tours_correction=2), 'remarque grave'),
                          (dict(etat='construction_echec'), '')):
             j = self.suite(**p)
             TURN.enchainer(j)
             self.assertIsNone(self.demande(), motif)
             self.assertNotIn('suite_remarques', j['projets'][0])
             self.assertIn(motif, j['projets'][0].get('message', ''))
+
+    def test_apres_deux_corrections_reserves_moyennes_construites(self):
+        j = self.suite(etat='revue_terminee', verdict='REVISE', tours_correction=2,
+                       remarques=[{'id': 'R1', 'gravite': 'medium'}, {'id': 'R2', 'gravite': 'low'}])
+        TURN.enchainer(j)
+        self.assertEqual(self.demande(), 'accept_build', 'règle des 95 % : réserves moyennes acceptées')
 
     def test_attend_pendant_un_passage_et_sans_suite_ne_fait_rien(self):
         j = self.suite(etat='revue_en_cours')

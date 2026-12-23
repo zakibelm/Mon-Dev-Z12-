@@ -414,7 +414,7 @@ def prochaine_etape(p):
     if et == 'revue_terminee' and v.startswith('REVISE') and p.get('remarques'):
         if (p.get('tours_correction') or 0) < 2:
             return 'resolve', None
-        if mode == 'code' and all(str(r.get('gravite', '')).strip().lower() in ('low', 'medium') for r in p['remarques'] if isinstance(r, dict)):
+        if reserves_mineures(p):
             journal(m, 'Corrections épuisées, réserves mineures : construction en acceptant les réserves.')
             return 'accept_build', None
         return None, ('bloquee', 'deux corrections du plan n\'ont pas suffi : relis les remarques de la revue.')
@@ -473,6 +473,12 @@ def ecrire_requete(obj):
     os.replace(t, REQ)
 
 
+def reserves_mineures(p):
+    """Toutes les remarques restantes sont low ou medium (aucune high, critical ou sans gravité)."""
+    rs = [r for r in p.get('remarques') or [] if isinstance(r, dict)]
+    return bool(rs) and all(str(r.get('gravite', '')).strip().lower() in ('low', 'medium') for r in rs)
+
+
 SUITE_MAX = 6  # revue, 2 corrections + 2 revues, construction
 
 
@@ -490,7 +496,9 @@ def etape_suite_remarques(p):
         if v.startswith('REVISE') and p.get('remarques'):
             if (p.get('tours_correction') or 0) < 2:
                 return 'resolve', None
-            return None, 'Deux corrections du plan n\'ont pas suffi : relis les remarques de la revue, puis relance.'
+            if reserves_mineures(p):
+                return 'accept_build', None
+            return None, 'Deux corrections du plan n\'ont pas suffi et une remarque grave reste : relis-la, puis relance.'
         if v == 'BLOCKED':
             return None, 'La revue bloque le plan (verdict BLOCKED) : relis la remarque.'
     return None, ''
@@ -3937,8 +3945,10 @@ def do_accept_build(j, pid):
     if p.get('etat') not in ('revue_terminee', 'construction_echec') or verdict_up(p) != 'REVISE':
         p['message'] = 'L’acceptation des réserves exige le verdict REVISE après une revue terminée ou une construction en échec.'
         return
-    if p.get('mode_eff') != 'code':
-        p['message'] = 'L’acceptation des réserves est disponible en mode Code.'
+    # Règle des 95 % (23 déc. 2026) : après deux corrections du plan, des réserves low ou medium seulement
+    # ne bloquent plus la construction, quel que soit le mode ; une remarque high ou critical bloque toujours.
+    if p.get('mode_eff') not in ('code', 'fullstack', 'front'):
+        p['message'] = 'L’acceptation des réserves n’est pas disponible pour ce mode.'
         return
     ids = reserve_ids(p)
     if not ids:

@@ -63,6 +63,8 @@ Leçons du projet test « Salon Nuit d'Or » (22 décembre 2026) : réservation 
 | Premier écran trop grand : titre géant, action principale cachée, texte qui chevauche | Mise en page pensée pour grand écran | Remarque ciblée (premier écran tenu dans la hauteur visible à 1366 × 768 et 1280 × 720, sans chevauchement) ; règle ajoutée au constructeur le 23 déc. |
 | Retirer le lien d'un prototype validé | Avant le 23 déc., seul « Refuser et supprimer » le faisait | Bouton « Retirer le lien du prototype » sur un projet validé : la production et le site en ligne ne sont pas touchés |
 | Quand retirer le lien du prototype ? | Règle de Zaki (23 déc.) | Il reste en ligne un mois au plus, même après la validation et la mise en ligne ; Zaki le retire avec « Retirer le lien du prototype » quand il a fini |
+| Deux corrections du plan épuisées, seulement des remarques moyennes ou mineures | Chaque revue ajoute des détails | Depuis le 23 déc., construction avec réserves acceptées (notées dans le plan), quel que soit le mode ; une remarque grave arrête toujours |
+| Remarque grave sur le sens de la demande (ex. menu des sections vs écrans séparés) | Demande interprétée trop largement | Une décision courte dans le plan (« seulement les sections de l'écran ouvert »), puis nouvelle revue |
 | Changement de nginx, systemd, `deploy.sh`, script root | Fichiers sensibles | Les signaler et attendre le feu vert de Zaki avant le déploiement |
 
 ## Message type pour l'exécuteur

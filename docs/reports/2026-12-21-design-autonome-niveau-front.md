@@ -289,3 +289,8 @@ Non vérifié en réel : ces trois corrections (prochain passage).
 ## Premier écran trop grand (23 déc., 18 h 24)
 
 Capture de Zaki sur Vercel : titre géant (« Votre prochaine coupe, à l'heure près. ») sur la moitié gauche, cadran coupé en bas, cartes Femme/Homme sous la ligne de flottaison, texte « 10 h 00 à 18 h 00 » qui passe sur l'aiguille du cadran. Règle ajoutée au constructeur : premier écran tenu dans la hauteur visible (1366 × 768, 1280 × 720 et mobile), dimensions en clamp() et svh, aucun chevauchement. Pour le salon : remarque ciblée au prochain passage.
+
+## Menu latéral : arrêt sur remarque grave, règle des 95 % pour le plan (23 déc., 18 h 52)
+
+Constat de l'exécuteur : la suite « Appliquer mes remarques » s'est arrêtée après deux corrections du plan avec seulement deux remarques moyennes (méthode de test) ; une revue relancée à la main a ensuite fait ressortir une remarque grave (le menu de l'espace salon listerait des écrans séparés, pas des sections). Rien n'a été construit.
+Correction : après deux corrections, des remarques toutes low ou medium déclenchent la construction avec réserves acceptées (`accept_build`, notées dans le plan), désormais en mode Full stack et Front-end aussi, dans la suite des remarques comme dans les missions ; une remarque high, critical ou sans gravité arrête toujours. Tests `SuiteRemarques`.
