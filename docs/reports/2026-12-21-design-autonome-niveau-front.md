@@ -244,3 +244,11 @@ Tests : API (formats, taille, TCP refusé, noms forgés refusés, demande de pas
 ## Feu vert au clic (D17, demande de Zaki, 23 déc.)
 
 Constat : chaque passage demandait de poser le feu vert à la main dans le terminal du VPS ; Zaki ne l'aurait pas su sans qu'on le lui dise. Correction : le clic sur une action de l'Atelier vaut feu vert pour ce passage. `mondev-turn` le pose (marqué `clic-<projet>`), exécute, et le retire dans un `finally` ; jamais posé pendant une mission ni si l'interrupteur d'urgence `/etc/mondev/turns-blocked` existe ; un feu vert déjà ouvert est laissé tel quel. L'API ne refuse plus que sur l'interrupteur d'urgence (403 « turns_blocked »). Tests : `ops/tests/test_conseils_auditeur.py` (posé pendant, retiré après, retiré après une erreur, interrupteur, feu déjà ouvert, remarque sans feu) et `server.test.cjs` (relecture : 403 avec l'interrupteur, 202 sans). CLAUDE.md, D17 et skill mis à jour.
+
+## Déploiement de 6b261c5 refusé par nginx (23 déc., 12 h 19)
+
+Cause (mon erreur) : la route des images, `location ~ ^/api/turns/p-[0-9]{8}-…/piece$`, sans guillemets ; nginx lit `{8}` comme un bloc (« unknown directive "8}-[0-9]" »). Le déploiement s'est arrêté avant le rechargement : rien n'a été coupé, mais le fichier fautif restait sur le disque (risque au prochain redémarrage de nginx). Corrections :
+1. Expression entre guillemets. Vérifié avec un vrai nginx 1.24 : la version corrigée passe `nginx -t`, l'ancienne reproduit exactement l'erreur du serveur.
+2. `ops/deploy.sh` : si `nginx -t` refuse, les fichiers nginx de ce déploiement sont remis (anciens restaurés, nouveaux retirés), nginx est retesté, et le déploiement s'arrête sans recharger ni redémarrer.
+3. Test `ops/tests/test_nginx_conf.py` : expressions avec accolades obligatoirement entre guillemets (détecte la faute du 23 déc.), accolades équilibrées, remise en état présente avant tout rechargement.
+Contrôles : Node 161/0 échec ; Python 246 OK.

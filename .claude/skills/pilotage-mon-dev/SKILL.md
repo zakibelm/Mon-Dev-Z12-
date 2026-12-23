@@ -52,6 +52,7 @@ Leçons du projet test « Salon Nuit d'Or » (22 décembre 2026) : réservation 
 | Le lien du prototype ne marche plus après « Déployer » | Retrait automatique à la livraison (un seul lien par étape) | Normal ; « Remettre en ligne un mois » le rouvre si le client doit encore essayer |
 | Sur Vercel, connecté : « Le serveur ne répond pas » | Appel avec jeton (« Authorization ») bloqué par le navigateur : en-tête non autorisé par la production | Corrigé le 23 déc. ; si ça revient, vérifier la pré-vérification CORS de la production (en-têtes et méthodes) |
 | Réservation « de test » faite sur le site Vercel | Le site en ligne utilise la vraie base de production | Tester sur le prototype ; sur le site en ligne, annuler aussitôt avec le code |
+| Déploiement : `nginx -t` échoue | Configuration nginx invalide (ex. expression avec accolades sans guillemets) | Depuis le 23 déc., le déploiement remet seul l'ancienne configuration et s'arrête ; corriger sur GitHub, puis redéployer. Si un fichier fautif est déjà sur le disque, le remettre depuis la dernière sauvegarde **avant** de redéployer |
 | Changement de nginx, systemd, `deploy.sh`, script root | Fichiers sensibles | Les signaler et attendre le feu vert de Zaki avant le déploiement |
 
 ## Message type pour l'exécuteur

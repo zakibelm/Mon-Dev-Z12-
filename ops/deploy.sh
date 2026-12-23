@@ -10,6 +10,9 @@ D=${DESTDIR:-}
 if [ ! -d "$S/apps/server" ] || [ ! -d "$S/ops" ]; then echo "checkout invalide : $S" >&2; exit 1; fi
 BK=/srv/mondev-work/backups/deploy-$(date +%Y%m%d-%H%M%S)
 N=0
+# Fichiers nginx remplaces ou crees par ce deploiement : remis en etat si nginx -t refuse (jamais de
+# configuration cassee laissee sur le disque, 23 dec. 2026).
+NGX=$(mktemp)
 
 put() { # put <source> <cible> [droits si nouveau fichier]
   t=$(readlink -f "$D$2" 2>/dev/null || echo "$D$2")
@@ -20,6 +23,9 @@ put() { # put <source> <cible> [droits si nouveau fichier]
     mkdir -p "$BK"; cp -a "$t" "$BK/$(echo "$t" | tr / _)"
     u=$(stat -c %u "$t"); g=$(stat -c %g "$t"); m=$(stat -c %a "$t")
   else u=0; g=0; m=${3:-644}; fi
+  case "$t" in "$D"/etc/nginx/*)
+    if [ -e "$BK/$(echo "$t" | tr / _)" ]; then echo "$t|$BK/$(echo "$t" | tr / _)" >> "$NGX"; else echo "$t|-" >> "$NGX"; fi ;;
+  esac
   install -D -o "$u" -g "$g" -m "$m" "$1" "$t"
   echo "maj   : $t"
 }
@@ -103,7 +109,17 @@ if [ ! -s /etc/mondev/prototype.key ]; then
 fi
 # Etat de publication partage : l'API ecrit, le service de production lit production.json.
 install -d -o mondev-api -g mondev-proto -m 2750 /var/lib/mondev-publication
-nginx -t
+if ! nginx -t; then
+  # Remise en etat : anciens fichiers nginx restaures, fichiers nouveaux retires, puis nouveau test.
+  while IFS='|' read -r cible ancien; do
+    if [ "$ancien" = - ]; then rm -f "$cible"; else cp -a "$ancien" "$cible"; fi
+    echo "remis : $cible"
+  done < "$NGX"
+  if nginx -t; then echo "ECHEC : nginx refuse la nouvelle configuration ; ancienne configuration remise, nginx non recharge, services non redemarres." >&2
+  else echo "ECHEC GRAVE : nginx refuse aussi la configuration remise ; ne pas redemarrer nginx, voir $BK" >&2; fi
+  rm -f "$NGX"; exit 1
+fi
+rm -f "$NGX"
 systemctl reload nginx
 systemctl daemon-reload
 systemctl restart mondev-api
