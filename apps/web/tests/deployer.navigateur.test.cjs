@@ -26,7 +26,7 @@ function chromium() {
   return null;
 }
 const NAV = chromium();
-const VALIDE = 'p-20261222-014438-50bd', NEUF = 'p-20261221-120000-aaaa', VITRINE = 'p-20261220-100000-cccc';
+const VALIDE = 'p-20261222-014438-50bd', NEUF = 'p-20261221-120000-aaaa', VITRINE = 'p-20261220-100000-cccc', REMIS = 'p-20261219-090000-dddd';
 
 function html(connexions) {
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><style>${fs.readFileSync(path.join(WEB, 'etabli.css'), 'utf8').replace(/@font-face\{[^}]*\}/g, '')}</style></head>
@@ -36,17 +36,18 @@ window.fetch = function (u, o) { var m = (o && o.method) || 'GET'; if (m === 'PO
   var j = u === '/api/prototypes' ? { disponible: true, prototypes: [
       { id: '${VALIDE}', titre: 'Salon', mode: 'fullstack', statut: 'retire', espace: 'autonome', lien: '#', valide: true, github: null, destination: null },
       { id: '${NEUF}', titre: 'Salon 2', mode: 'fullstack', statut: 'ouvert', espace: 'supervise', lien: '#', valide: false, ip: '203.0.113.10' },
-      { id: '${VITRINE}', titre: 'Vitrine', mode: 'front', statut: 'ouvert', espace: 'supervise', lien: '#', valide: false }] }
+      { id: '${VITRINE}', titre: 'Vitrine', mode: 'front', statut: 'ouvert', espace: 'supervise', lien: '#', valide: false },
+      { id: '${REMIS}', titre: 'Salon remis en ligne', mode: 'fullstack', statut: 'ouvert', espace: 'supervise', lien: '#', valide: true, github: { depot: 'x/y' }, destination: { type: 'vercel' } }] }
     : u === '/api/publication/connexions' ? ${JSON.stringify(connexions)} : { vercel: { url: 'https://vitrine.vercel.app' } };
   return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(j); } }); };
 </script><script>${fs.readFileSync(path.join(WEB, 'prototypes.js'), 'utf8')}</script>
 <script>window.mondevPrototypes.page(document.getElementById('m'));</script></body></html>`;
 }
 
-async function ouvrir(nav, pid, connexions) {
+async function ouvrir(nav, pid, connexions, bouton) {
   const p = await nav.newPage();
   await p.setContent(html(connexions || { github: { connecte: true }, vercel: { connecte: true } }));
-  await p.click(`[data-prototype="${pid}"] button:has-text("Déployer")`);
+  await p.click(`[data-prototype="${pid}"] button:has-text("${bouton || 'Déployer'}")`);
   await p.waitForSelector('dialog.md-deployer[open]');
   return p;
 }
@@ -80,6 +81,13 @@ test('fenêtre Déployer : domaine perso, Vercel, plus tard ; rien ne part avant
     await p.check('input[value="vercel"]'); await p.click('.md-dep-bas .btn');
     await p.waitForSelector('dialog.md-deployer', { state: 'detached' });
     assert.deepStrictEqual(await appels(p), [`POST /api/prototypes/${VALIDE}/livrer {}`, `POST /api/publication/${VALIDE}/destination {"type":"vercel"}`]);
+    await p.close();
+
+    // Redéploiement d'un projet déjà sur GitHub, prototype remis en ligne : Vercel, puis retrait du lien (un seul lien par étape).
+    p = await ouvrir(nav, REMIS, null, 'Changer la mise en ligne');
+    await p.check('input[value="vercel"]'); await p.click('.md-dep-bas .btn');
+    await p.waitForSelector('dialog.md-deployer', { state: 'detached' });
+    assert.deepStrictEqual(await appels(p), [`POST /api/publication/${REMIS}/destination {"type":"vercel"}`, `POST /api/prototypes/${REMIS}/retirer {}`]);
     await p.close();
 
     // Plus tard : rien vers GitHub ni Vercel ; un projet pas encore validé est validé, puis marqué.

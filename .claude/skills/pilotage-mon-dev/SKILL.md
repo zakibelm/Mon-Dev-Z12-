@@ -60,6 +60,7 @@ Leçons du projet test « Salon Nuit d'Or » (22 décembre 2026) : réservation 
 | « Appliquer mes remarques » s'arrête après la revue | Avant le 23 déc., seule la revue partait | Corrigé : revue, corrections du plan (2 au plus) et construction s'enchaînent ; arrêt sur BLOCKED, corrections épuisées ou échec |
 | Image jointe (« + ») absente du site, case vide | Le serveur du projet ne servait pas `assets/remarques/` comme image | Corrigé le 23 déc. : la preuve d'interface échoue sur toute image non servie, et le constructeur reçoit la consigne de servir ce dossier avec un test |
 | « Le serveur ne répond pas » et images vides dans l'onglet Démo (`about:blank`) | C'est l'aperçu statique, sans serveur ni fichiers | Normal : vérifier sur le prototype vivant (« Remettre en ligne un mois » si son lien est retiré, avec l'accord de Zaki) |
+| « Le serveur ne répond pas » au premier chargement d'un prototype remis en ligne | Prototype qui se réveille, connexion lente | Recharger une fois ; si l'erreur revient, c'est l'arrêt prévu. Les nouvelles constructions réessaient seules une fois |
 | Changement de nginx, systemd, `deploy.sh`, script root | Fichiers sensibles | Les signaler et attendre le feu vert de Zaki avant le déploiement |
 
 ## Message type pour l'exécuteur

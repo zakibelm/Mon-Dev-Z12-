@@ -276,3 +276,12 @@ Note : la liste « Voir ce qui part » montre la version validée ; le dossier `
 
 Capture de Zaki : onglet `about:blank`, thème noir, or et ivoire appliqué, case du logo vide et « Le serveur ne répond pas ». C'est l'aperçu statique (page écrite dans un cadre `srcdoc`, base `about:srcdoc`, sandbox sans même origine) : par conception il n'a ni API ni fichiers du projet, donc ni données ni images. Le logo vide qu'y a vu l'exécuteur ne prouve pas un défaut du salon ; seul le prototype vivant le dit.
 Correction : la barre de l'aperçu l'écrit désormais (« aperçu sans serveur : données et images absentes, le vrai test se fait sur le prototype vivant »). Le contrôle « image absente » de la preuve, ajouté plus tôt, vérifie le vrai serveur.
+
+## Logo H-Barber en ligne (23 déc., 18 h 15)
+
+Résultat rapporté par l'exécuteur : « Appliquer mes remarques » a enchaîné revue, corrections et construction après un seul clic (vérifié en réel) ; 140 tests sur 140, 10 contrôles sur 10, aucune « image absente » ; feu vert retiré (terminal) ; logo et rendez-vous vérifiés sur le prototype vivant ; validation à 18 h 15 ; paquet de 8 fichiers, logo compris ; logo, icône d'onglet et thème noir, or et ivoire en ligne sur Vercel ; espace admin refusé sans connexion.
+Leçons et corrections :
+1. Après « Changer la mise en ligne », le prototype remis en ligne restait ouvert alors que la fenêtre annonçait son retrait : il est maintenant retiré aussi à un redéploiement (un seul lien par étape).
+2. « Voir ce qui part » précise que la liste vient de la version validée, et signale une version plus récente construite.
+3. Erreur « Le serveur ne répond pas » au premier chargement d'un prototype qui se réveille : règle du constructeur, une lecture qui échoue au chargement est réessayée une fois après environ 1,5 s ; jamais pour une écriture. Le contrôle « API coupée » de la preuve reste valable (le second essai échoue aussi).
+Non vérifié en réel : ces trois corrections (prochain passage).

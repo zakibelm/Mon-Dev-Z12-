@@ -161,7 +161,9 @@
         jget(base + '/export?choix=' + choix()).then(function (r) {
           if (!r.ok) { statut.textContent = erreur(r); return; }
           var d = r.j.demo || {};
-          var t = r.j.fichiers.length + ' fichiers : ' + r.j.fichiers.map(function (f) { return f.chemin; }).join(', ') + '. ';
+          // La liste vient toujours de la version validée (23 déc. 2026 : confusion avec une version construite non validée).
+          var t = 'Version validée du ' + date(v.valide_le) + (v.nouvelle_version ? ' (une version plus récente est construite : elle partira après « Valider la nouvelle version »)' : '') + '. ';
+          t += r.j.fichiers.length + ' fichiers : ' + r.j.fichiers.map(function (f) { return f.chemin; }).join(', ') + '. ';
           t += d.retraits ? 'Mention démo retirée (' + d.retraits + ' élément' + (d.retraits > 1 ? 's' : '') + '). ' : 'Aucun bandeau démo repéré. ';
           if (d.restes && d.restes.length) { t += 'Encore à vérifier : ' + d.restes.join(' | '); }
           statut.textContent = t;

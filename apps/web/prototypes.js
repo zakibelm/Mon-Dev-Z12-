@@ -92,6 +92,11 @@
       } else {
         if (!p.github) { suite = suite.then(function () { info.textContent = p.valide ? 'Envoi sur GitHub…' : 'Validation, puis envoi sur GitHub…'; return etape('POST', '/api/prototypes/' + p.id + '/livrer'); }); }
         suite = suite.then(function () { info.textContent = v === 'vercel' ? 'Déploiement sur Vercel…' : 'Enregistrement du domaine…'; return etape('POST', '/api/publication/' + p.id + '/destination', v === 'domaine' ? { type: 'domaine', domaine: dom } : { type: 'vercel' }); });
+        // Un seul lien par étape : le prototype remis en ligne est retiré aussi à un redéploiement, comme annoncé
+        // dans cette fenêtre (23 déc. 2026 : lien encore en ligne après « Changer la mise en ligne »).
+        if (p.github && p.statut !== 'retire') { // sans GitHub, « livrer » le retire déjà
+          suite = suite.then(function (j) { return req('POST', '/api/prototypes/' + p.id + '/retirer').then(function () { return j; }, function () { return j; }); });
+        }
       }
       suite.then(function (j) {
         fermer();
