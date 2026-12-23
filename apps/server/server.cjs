@@ -578,6 +578,17 @@ function prototypeUrl(pid) {
   const base = (process.env.MONDEV_PROTO_BASE || 'https://prototype.z12labs.cloud').replace(/\/+$/, '');
   return base + '/p/' + pid + '/' + token + '/';
 }
+const PIECE_MAX = 2 * 1024 * 1024;
+const PIECE_RE = /^[0-9a-f]{16}\.(?:png|jpg|webp)$/;
+function piecesDir() { return process.env.MONDEV_PIECES_DIR || '/var/lib/mondev/pieces'; }
+// Type d'image d'après ses premiers octets : 'png', 'jpg', 'webp', ou null.
+function typeImage(b) {
+  if (!Buffer.isBuffer(b) || b.length < 16) return null;
+  if (b.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
+  if (b.slice(0, 4).toString('latin1') === 'RIFF' && b.slice(8, 12).toString('latin1') === 'WEBP') return 'webp';
+  return null;
+}
 function writeTurnReq(obj) {
   const f = process.env.MONDEV_TURN_REQ || '/var/lib/mondev/turn-request.json';
   if (fs.existsSync(f)) return false;
@@ -791,6 +802,29 @@ send(res, 202, { ok: true });
 });
 return;
 }
+// Image jointe à une remarque (logo, capture) : PNG, JPEG ou WebP, 2 Mo au plus, type vérifié sur les premiers
+// octets (jamais sur l'extension ni le Content-Type seul). SVG refusé : il peut contenir du code.
+const tpi = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/piece$/.exec(req.url);
+if (tpi) {
+  if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
+  const parts = []; let taille = 0; let trop = false;
+  // Au-delà de 2 Mo, le reste est lu sans être gardé (nginx coupe à 3 Mo), puis refus 413.
+  req.on('data', (d) => { taille += d.length; if (taille > PIECE_MAX) { trop = true; parts.length = 0; } else parts.push(d); });
+  req.on('end', () => {
+    if (trop) return send(res, 413, { error: 'trop_grand' });
+    const buf = Buffer.concat(parts);
+    const ext = typeImage(buf);
+    if (!ext) return send(res, 415, { error: 'type_image' });
+    const nom = require('node:crypto').createHash('sha256').update(buf).digest('hex').slice(0, 16) + '.' + ext;
+    try {
+      const dir = path.join(piecesDir(), tpi[1]);
+      fs.mkdirSync(dir, { recursive: true, mode: 0o750 });
+      fs.writeFileSync(path.join(dir, nom), buf, { mode: 0o640 });
+    } catch (e) { return send(res, 500, { error: 'ecriture' }); }
+    send(res, 201, { fichier: nom, octets: buf.length });
+  });
+  return;
+}
 const tno = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/note$/.exec(req.url);
 if (tno) {
 if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
@@ -800,7 +834,9 @@ req.on('end', () => {
 let mj;
 try { mj = JSON.parse(mb); } catch (e) { return send(res, 400, { error: 'bad_json' }); }
 if (!mj || typeof mj.text !== 'string' || !mj.text.trim() || mj.text.length > 3000) return send(res, 422, { error: 'bad_text' });
-if (!writeTurnReq({ action: 'note', id: tno[1], text: mj.text })) return send(res, 409, { error: 'busy' });
+const pieces = Array.isArray(mj.pieces) ? mj.pieces : [];
+if (pieces.length > 4 || pieces.some((x) => typeof x !== 'string' || !PIECE_RE.test(x) || !fs.existsSync(path.join(piecesDir(), tno[1], x)))) return send(res, 422, { error: 'bad_pieces' });
+if (!writeTurnReq(Object.assign({ action: 'note', id: tno[1], text: mj.text }, pieces.length ? { pieces } : {}))) return send(res, 409, { error: 'busy' });
 send(res, 202, { ok: true });
 });
 return;
@@ -909,4 +945,4 @@ if (require.main === module) {
   try { fs.unlinkSync(SOCK); } catch (e) {}
   makeServer(true).listen(SOCK, () => fs.chmodSync(SOCK, 0o660));
 }
-module.exports = { makeServer };
+module.exports = { makeServer, typeImage };

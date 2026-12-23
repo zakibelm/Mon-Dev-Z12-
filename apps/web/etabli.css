@@ -339,3 +339,15 @@ a.brand:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .md-dep-bas button{min-height:44px;min-width:120px}
 .md-deployer button.btn{background:var(--accent)!important;color:var(--sur-accent)!important;border-color:transparent!important;font-weight:600!important}
 @media (prefers-reduced-motion:reduce){.md-deployer[open]{animation:none}.md-dep-choix{transition:none}}
+
+/* Bouton « + » : joindre une image à une remarque (Atelier). */
+.at-joindre{flex:none;align-self:flex-end;width:44px;height:44px;border-radius:50%;border:1px solid var(--trait-fort);background:var(--verre-clair);color:var(--texte);
+  font-size:22px;line-height:1;cursor:pointer;transition:border-color .2s var(--ease),background .2s var(--ease)}
+.at-joindre:hover{border-color:var(--accent-bord);background:var(--accent-doux)}
+.at-joindre:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.at-jointes{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.at-jointes[hidden]{display:none}
+.at-jointe{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:4px 6px 4px 10px;border:1px solid var(--trait);border-radius:999px;background:var(--verre-clair);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.at-jointe-x{border:0;background:transparent;color:var(--texte-2);font-size:16px;cursor:pointer;min-width:28px;min-height:28px}
+@media (prefers-reduced-motion:reduce){.at-joindre{transition:none}}
+.at-in{flex-wrap:wrap}

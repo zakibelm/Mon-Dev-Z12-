@@ -6,6 +6,14 @@ server {
   limit_req_status 429;
   root /var/www/mondev-site;
   add_header X-Robots-Tag "noindex, nofollow" always;
+  # Image jointe à une remarque (Atelier) : seule route qui accepte plus de 16 Ko ; l'API refuse au-delà de 2 Mo.
+  location ~ ^/api/turns/p-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}/piece$ {
+    auth_basic "Mon-Dev-Z12";
+    auth_basic_user_file /etc/nginx/mondev.htpasswd;
+    proxy_pass http://unix:/run/mondev-api/api.sock;
+    proxy_set_header Host $host;
+    client_max_body_size 3m;
+  }
   location /api/ {
     auth_basic "Mon-Dev-Z12";
     auth_basic_user_file /etc/nginx/mondev.htpasswd;

@@ -436,3 +436,38 @@ test('tours: espace, dossier, mission et heures transmis à l’interface (born�
   assert.strictEqual(b.espace, 'supervise');
   assert.strictEqual(b.mission, null);
 });
+
+// --- image jointe à une remarque (bouton « + » de l'Atelier, 23 déc. 2026) ---
+const PIECES = path.join(os.tmpdir(), 'mondev-pieces-' + process.pid);
+process.env.MONDEV_PIECES_DIR = PIECES;
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]);
+const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40, 2)]);
+const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP'), Buffer.alloc(40, 3)]);
+const piece = (corps, ct, chemin) => call({ socketPath: sock, method: 'POST', path: chemin || '/api/turns/' + PID1 + '/piece', headers: { 'Content-Type': ct || 'image/png' } }, corps);
+test('image jointe : PNG, JPEG et WebP acceptés d’après leurs octets, rangés sous le projet', async () => {
+  for (const [buf, ext] of [[PNG, 'png'], [JPG, 'jpg'], [WEBP, 'webp']]) {
+    const r = await piece(buf, 'image/' + (ext === 'jpg' ? 'jpeg' : ext));
+    assert.strictEqual(r.status, 201, r.body);
+    const j = JSON.parse(r.body);
+    assert.match(j.fichier, new RegExp('^[0-9a-f]{16}\\.' + ext + '$'));
+    assert.ok(_fs.readFileSync(path.join(PIECES, PID1, j.fichier)).equals(buf));
+  }
+});
+test('image jointe : SVG, texte déguisé et fichier trop lourd refusés ; écriture refusée sur TCP', async () => {
+  assert.strictEqual((await piece(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), 'image/svg+xml')).status, 415);
+  assert.strictEqual((await piece(Buffer.from('ceci n est pas une image, juste du texte'), 'image/png')).status, 415);
+  assert.strictEqual((await piece(Buffer.concat([PNG, Buffer.alloc(2 * 1024 * 1024)]))).status, 413);
+  const t = await call({ host: '127.0.0.1', port, method: 'POST', path: '/api/turns/' + PID1 + '/piece', headers: { 'Content-Type': 'image/png' } }, PNG);
+  assert.strictEqual(t.status, 405);
+});
+test('remarque avec image : la demande de passage cite l’image ; nom inconnu ou forgé refusé', async () => {
+  _fs.rmSync(TREQ, { force: true });
+  const nom = JSON.parse((await piece(PNG)).body).fichier;
+  const note = (corps) => uds('POST', JSON.stringify(corps), 'application/json', '/api/turns/' + PID1 + '/note');
+  assert.strictEqual((await note({ text: 'Logo', pieces: ['../../etc/passwd'] })).status, 422);
+  assert.strictEqual((await note({ text: 'Logo', pieces: ['0123456789abcdef.png'] })).status, 422, 'image jamais envoyée');
+  assert.strictEqual((await note({ text: 'Utilise ce logo dans l’en-tête', pieces: [nom] })).status, 202);
+  assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'note', id: PID1, text: 'Utilise ce logo dans l’en-tête', pieces: [nom] });
+  _fs.rmSync(TREQ, { force: true });
+  _fs.rmSync(PIECES, { recursive: true, force: true });
+});

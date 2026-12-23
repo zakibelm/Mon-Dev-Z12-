@@ -72,7 +72,32 @@
     msgs.appendChild(el('div', 'at-msg at-sys', 'Bonjour. Décris ce que tu veux construire. Ton message devient un projet avec un plan ; tu lances ensuite la revue, un tour à la fois.'));
     var inp = el('div', 'at-in'); var ta = el('textarea'); ta.placeholder = 'Attribue une tâche ou pose une question…'; ta.rows = 2; ta.maxLength = 4000;
     ta.id = 'at-saisie'; ta.setAttribute('aria-label', 'Message pour la boucle'); ta.setAttribute('autocomplete', 'off');
-    var send = el('button', 'at-envoyer', 'Envoyer'); send.type = 'button'; inp.appendChild(ta); inp.appendChild(send);
+    var send = el('button', 'at-envoyer', 'Envoyer'); send.type = 'button';
+    // « + » : joindre une image (logo, photo, capture) à une remarque sur le projet ouvert.
+    var plus = el('button', 'at-joindre', '+'); plus.type = 'button';
+    plus.setAttribute('aria-label', 'Joindre une image (PNG, JPEG ou WebP, 2 Mo au plus)'); plus.title = 'Joindre une image';
+    var fichierIn = el('input'); fichierIn.type = 'file'; fichierIn.accept = 'image/png,image/jpeg,image/webp'; fichierIn.multiple = true; fichierIn.hidden = true;
+    var jointes = []; var jrow = el('div', 'at-jointes'); jrow.hidden = true;
+    function peindreJointes() {
+      jrow.textContent = ''; jrow.hidden = !jointes.length;
+      jointes.forEach(function (fi, i) {
+        var c = el('span', 'at-jointe', fi.name); var x = el('button', 'at-jointe-x', '×'); x.type = 'button';
+        x.setAttribute('aria-label', 'Retirer ' + fi.name);
+        x.addEventListener('click', function () { jointes.splice(i, 1); peindreJointes(); });
+        c.appendChild(x); jrow.appendChild(c);
+      });
+    }
+    plus.addEventListener('click', function () { fichierIn.click(); });
+    fichierIn.addEventListener('change', function () {
+      Array.prototype.forEach.call(fichierIn.files || [], function (fi) {
+        if (jointes.length >= 4) { return; }
+        if (!/^image\/(png|jpeg|webp)$/.test(fi.type)) { msgs.appendChild(el('div', 'at-msg at-sys', fi.name + ' : format refusé (PNG, JPEG ou WebP seulement ; SVG refusé).')); return; }
+        if (fi.size > 2 * 1024 * 1024) { msgs.appendChild(el('div', 'at-msg at-sys', fi.name + ' : trop lourde (2 Mo au plus).')); return; }
+        jointes.push(fi);
+      });
+      fichierIn.value = ''; peindreJointes();
+    });
+    inp.appendChild(plus); inp.appendChild(fichierIn); inp.appendChild(ta); inp.appendChild(send); inp.appendChild(jrow);
     var mrow = el('div', 'at-mode'); var msel = document.createElement('select'); msel.id = 'at-mode-demande'; msel.setAttribute('aria-label', 'Mode de la nouvelle demande');
     [['auto', 'Auto'], ['code', 'Code'], ['front', 'Front-end'], ['fullstack', 'Full stack']].forEach(function (o) { var op0 = document.createElement('option'); op0.value = o[0]; op0.textContent = o[1]; msel.appendChild(op0); });
     try { msel.value = localStorage.getItem('at-mode') || 'auto'; } catch (e) { }
@@ -155,13 +180,25 @@
       var theme = tin.value.trim();
       if (!tgt && ESPACE === 'autonome' && !theme) { msgs.appendChild(el('div', 'at-msg at-sys', 'Espace Autonome : indique d’abord le thème de couleurs. Ensuite, la mission choisit seule le design, toujours moderne, animé et en verre dépoli.')); tin.focus(); return; }
       if (theme && /[\u0000-\u001f\u007f<>`]/.test(theme)) { msgs.appendChild(el('div', 'at-msg at-sys', 'Thème de couleurs invalide : pas de balises ni de caractères spéciaux.')); return; }
+      if (jointes.length && !tgt) { msgs.appendChild(el('div', 'at-msg at-sys', 'Les images se joignent à une remarque sur un projet ouvert : crée d’abord le projet, puis ouvre-le.')); return; }
       send.disabled = true;
-      msgs.appendChild(el('div', 'at-msg at-me', v));
-      fetch(tgt ? '/api/turns/' + tgt + '/note' : '/api/turns/plan', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(tgt ? { text: v } : Object.assign({ text: v, mode: msel.value, espace: ESPACE, dossier: dossier }, theme ? { theme: theme } : {})) }).then(function (r) {
+      msgs.appendChild(el('div', 'at-msg at-me', v + (jointes.length ? ' (' + jointes.length + ' image' + (jointes.length > 1 ? 's' : '') + ' jointe' + (jointes.length > 1 ? 's' : '') + ')' : '')));
+      // Images d'abord (une requête chacune), puis la remarque qui les cite.
+      var envoiPieces = jointes.reduce(function (pr, fi) {
+        return pr.then(function (noms) {
+          return fetch('/api/turns/' + tgt + '/piece', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': fi.type }, body: fi }).then(function (r) {
+            if (r.status !== 201) { throw new Error(fi.name + (r.status === 413 ? ' : trop lourde (2 Mo au plus).' : r.status === 415 ? ' : ce n’est pas une image PNG, JPEG ou WebP.' : ' : envoi refusé (' + r.status + ').')); }
+            return r.json().then(function (j) { return noms.concat([j.fichier]); });
+          });
+        });
+      }, Promise.resolve([]));
+      envoiPieces.then(function (noms) {
+      return fetch(tgt ? '/api/turns/' + tgt + '/note' : '/api/turns/plan', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(tgt ? Object.assign({ text: v }, noms.length ? { pieces: noms } : {}) : Object.assign({ text: v, mode: msel.value, espace: ESPACE, dossier: dossier }, theme ? { theme: theme } : {})) });
+      }).then(function (r) {
         msgs.appendChild(el('div', 'at-msg at-sys', r.status === 202 && tgt ? "✓ Remarque ajoutée au plan du projet ouvert. Rien de payant ne tourne. Pour une autre demande, clique Nouveau projet." : r.status === 202 ? 'Projet créé : le plan est prêt. Clique sur « Lancer la revue » juste en dessous.' : r.status === 409 ? 'Une demande est déjà en cours, réessaie dans un instant.' : r.status === 413 ? 'Demande trop longue pour le serveur : raccourcis-la (4 000 caractères au plus).' : r.status === 422 ? 'Demande refusée : texte vide ou trop long (4 000 caractères au plus), dossier ou thème invalide.' : 'La demande n’a pas pu être enregistrée.'));
-        if (r.status === 202) { ta.value = ''; tin.value = ''; setTimeout(loadTurns, 2500); }
+        if (r.status === 202) { ta.value = ''; tin.value = ''; jointes = []; peindreJointes(); setTimeout(loadTurns, 2500); }
         send.disabled = false; msgs.scrollTop = msgs.scrollHeight;
-      }).catch(function () { msgs.appendChild(el('div', 'at-msg at-sys', 'Erreur réseau.')); send.disabled = false; });
+      }).catch(function (e) { msgs.appendChild(el('div', 'at-msg at-sys', e && e.message && !/fetch|network/i.test(e.message) ? 'Image non envoyée : ' + e.message + ' La remarque n’est pas partie.' : 'Erreur réseau.')); send.disabled = false; });
     }
     send.addEventListener('click', post);
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); post(); } });

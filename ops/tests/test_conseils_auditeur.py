@@ -94,3 +94,38 @@ class NomsDesEchecs(unittest.TestCase):
         titres = [r['titre'] for r in payload['resultats'][0]['tests_en_echec']]
         self.assertEqual(titres, ['SC-002', 'fichier planning.test.cjs : erreur hors des tests (chargement ou erreur asynchrone)',
                                   'agenda du jour affiche qui travaille'])
+
+
+class ImagesJointes(unittest.TestCase):
+    """Bouton « + » de l'Atelier (23 déc. 2026) : l'image déposée par l'API est copiée dans assets/remarques/
+    du projet et citée dans la remarque du plan ; un fichier non image ou un nom forgé est ignoré."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.pieces = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.d, PID))
+        Path(self.d, PID, 'PLAN.md').write_text('# Plan\n', encoding='utf-8')
+        for nom in ('PROJ', 'PIECES', 'DRY'):
+            self.addCleanup(setattr, TURN, nom, getattr(TURN, nom))
+        TURN.PROJ, TURN.PIECES, TURN.DRY = self.d, self.pieces, True
+        os.makedirs(os.path.join(self.pieces, PID))
+        self.png = b'\x89PNG\r\n\x1a\n' + b'\x01' * 40
+        Path(self.pieces, PID, 'aaaaaaaaaaaaaaaa.png').write_bytes(self.png)
+        Path(self.pieces, PID, 'bbbbbbbbbbbbbbbb.png').write_bytes(b'<svg><script>alert(1)</script></svg>' + b' ' * 20)
+
+    def test_image_copiee_et_citee(self):
+        j = {'projets': [{'id': PID, 'etat': 'construit', 'phase': 'complet'}]}
+        TURN.do_note(j, PID, 'Utilise ce logo dans l en-tete', ['aaaaaaaaaaaaaaaa.png', 'bbbbbbbbbbbbbbbb.png', '../x.png'])
+        self.assertEqual(Path(self.d, PID, 'assets', 'remarques', 'aaaaaaaaaaaaaaaa.png').read_bytes(), self.png)
+        self.assertFalse(Path(self.d, PID, 'assets', 'remarques', 'bbbbbbbbbbbbbbbb.png').exists(), 'faux PNG ignoré')
+        plan = Path(self.d, PID, 'PLAN.md').read_text(encoding='utf-8')
+        self.assertIn('Utilise ce logo dans l en-tete', plan)
+        self.assertIn('`assets/remarques/aaaaaaaaaaaaaaaa.png`', plan)
+        self.assertNotIn('bbbbbbbbbbbbbbbb', plan)
+
+    def test_sans_image_inchange(self):
+        j = {'projets': [{'id': PID, 'etat': 'construit', 'phase': 'complet'}]}
+        TURN.do_note(j, PID, 'Remarque simple')
+        plan = Path(self.d, PID, 'PLAN.md').read_text(encoding='utf-8')
+        self.assertIn('## Remarque de Zaki\n\nRemarque simple\n', plan)
+        self.assertFalse(Path(self.d, PID, 'assets').exists())

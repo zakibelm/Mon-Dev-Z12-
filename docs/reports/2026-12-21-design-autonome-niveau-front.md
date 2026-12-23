@@ -231,3 +231,12 @@ Salon livré sur GitHub (dépôt privé zakibelm/salon-de-coiffure) puis Vercel 
 ## Espace admin bloqué sur Vercel une fois connecté (23 déc., 11 h 53)
 
 Constat de Zaki : connexion réussie sur le site Vercel, puis « Le serveur ne répond pas » dans Paramètres. Cause (lue dans le dépôt livré) : `config-api.js` envoie les appels `api/` vers la production du VPS (autre origine) et le salon ajoute `Authorization: Bearer` une fois connecté ; la pré-vérification CORS de la production n'autorisait que `Content-Type, Accept`, donc le navigateur bloquait tout appel connecté. La connexion elle-même passait (pas de jeton). Correction : `Authorization` ajouté aux en-têtes permis (Allow-Origin reste « * », aucun cookie entre origines). Test : pré-vérification PUT avec `authorization, content-type` acceptée. Le contrôle « interface » ne pouvait pas le voir : le prototype est servi sur la même origine. Contrôles : Node 158/0 échec. À vérifier sur le VPS après déploiement : Paramètres sur Vercel, connecté.
+
+## Bouton « + » : joindre une image à une remarque (demande de Zaki, 23 déc.)
+
+Constat : la discussion de l'Atelier n'acceptait que du texte ; impossible de donner un logo ou une capture. Ajout :
+- Atelier : bouton « + » à gauche de la saisie, jusqu'à 4 images PNG, JPEG ou WebP de 2 Mo au plus, retirables avant l'envoi ; seulement sur un projet ouvert. Les images partent d'abord, puis la remarque qui les cite.
+- API : `POST /api/turns/<projet>/piece` (socket d'écriture seulement), type vérifié sur les premiers octets (SVG et texte déguisé refusés, 415), 2 Mo au plus (413), rangé dans `/var/lib/mondev/pieces/<projet>/<empreinte>.<ext>`. La note accepte `pieces` (noms vérifiés et existants).
+- Orchestrateur : copie dans `assets/remarques/` du projet (type revérifié, liens symboliques refusés), ajout à Git, et la remarque du plan cite les chemins avec la consigne de les utiliser telles quelles.
+- **Fichier sensible** : `ops/nginx/mondev.z12.agency`, nouvelle route `…/piece` à 3 Mo (le reste de l'API reste à 16 Ko).
+Tests : API (formats, taille, TCP refusé, noms forgés refusés, demande de passage) et orchestrateur (copie, faux PNG ignoré, plan). Contrôles CI : verts. Non vérifié : le bouton à l'écran et l'envoi réel sur le VPS.

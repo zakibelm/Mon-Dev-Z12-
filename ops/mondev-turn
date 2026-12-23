@@ -636,7 +636,60 @@ def do_direction(j, pid, n, auteur='decision de Zaki'):
     p['direction'] = n
     p.update(questions=[], phase='front1_choisi', message='Direction %d (%s) enregistree. Rien ne tourne encore. Prochaine etape : Construire les 2 variantes (ce tour utilise ton abonnement).' % (n, nom))
 
-def do_note(j, pid, text):
+PIECES = os.environ.get('MONDEV_PIECES_DIR', '/var/lib/mondev/pieces')
+PIECE_RE = re.compile(r'^[0-9a-f]{16}\.(png|jpg|webp)$')
+PIECE_MAX = 2 * 1024 * 1024
+
+
+def type_image(data):
+    """Même règle que l'API : PNG, JPEG ou WebP d'après les premiers octets ; sinon None."""
+    if len(data) < 16:
+        return None
+    if data[:8] == b'\x89PNG\r\n\x1a\n':
+        return 'png'
+    if data[:3] == b'\xff\xd8\xff':
+        return 'jpg'
+    if data[:4] == b'RIFF' and data[8:12] == b'WEBP':
+        return 'webp'
+    return None
+
+
+def copier_pieces(pid, pieces):
+    """Copie les images jointes (déposées par l'API) dans assets/remarques/ du projet. Renvoie les chemins copiés."""
+    if not isinstance(pieces, list) or len(pieces) > 4:
+        return []
+    dest = os.path.join(PROJ, pid, 'assets', 'remarques')
+    copies = []
+    for nom in pieces:
+        if not isinstance(nom, str) or not PIECE_RE.match(nom):
+            continue
+        src = os.path.join(PIECES, pid, nom)
+        if os.path.islink(src) or not os.path.isfile(src) or os.path.getsize(src) > PIECE_MAX:
+            continue
+        with open(src, 'rb') as f:
+            data = f.read(PIECE_MAX + 1)
+        if type_image(data) != nom.rsplit('.', 1)[1]:
+            continue
+        for d in (os.path.join(PROJ, pid, 'assets'), dest):
+            if os.path.islink(d):
+                return copies
+        os.makedirs(dest, exist_ok=True)
+        cible = os.path.join(dest, nom)
+        if os.path.islink(cible):
+            continue
+        with open(cible, 'wb') as f:
+            f.write(data)
+        copies.append('assets/remarques/' + nom)
+    if copies and not DRY:
+        try:
+            subprocess.run(['chown', '-R', 'orch-exec:orch-exec', os.path.join(PROJ, pid, 'assets')], check=True)
+            as_orch('git', '-C', os.path.join(PROJ, pid), 'add', '--', *copies)
+        except Exception:
+            pass
+    return copies
+
+
+def do_note(j, pid, text, pieces=None):
     p = find(j, pid)
     if not p or not isinstance(text, str) or not text.strip() or len(text) > 3000:
         return
@@ -644,8 +697,14 @@ def do_note(j, pid, text):
     if os.path.islink(plan) or not os.path.isfile(plan):
         return
     NLX = chr(10)
+    copies = copier_pieces(pid, pieces or [])
+    jointes = ''
+    if copies:
+        jointes = (NLX * 2 + 'Image(s) jointe(s) par Zaki, deja dans le depot : '
+                   + ', '.join('`' + c + '`' for c in copies)
+                   + '. Utilise-les telles quelles (logo, photo ou capture de reference), sans les modifier ni les renommer.')
     with open(plan, 'a', encoding='utf-8') as f:
-        f.write(NLX * 2 + '## Remarque de Zaki' + NLX * 2 + text.strip() + NLX)
+        f.write(NLX * 2 + '## Remarque de Zaki' + NLX * 2 + text.strip() + jointes + NLX)
     p.pop('reserves_acceptees', None)
     if not DRY:
         try:
@@ -3922,8 +3981,9 @@ def main():
         do_choix(j, r['id'], r['variante'])
     elif r.get('action') == 'direction' and set(r) == {'action', 'id', 'n'} and isinstance(r['id'], str) and IDRE.match(r['id']) and isinstance(r['n'], int):
         do_direction(j, r['id'], r['n'])
-    elif r.get('action') == 'note' and set(r) == {'action', 'id', 'text'} and isinstance(r['id'], str) and IDRE.match(r['id']) and isinstance(r['text'], str):
-        do_note(j, r['id'], r['text'])
+    elif (r.get('action') == 'note' and set(r) in ({'action', 'id', 'text'}, {'action', 'id', 'text', 'pieces'})
+          and isinstance(r['id'], str) and IDRE.match(r['id']) and isinstance(r['text'], str)):
+        do_note(j, r['id'], r['text'], r.get('pieces') or [])
     elif r.get('action') == 'contrat' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
         do_build(j, r['id'], 0)
     elif r.get('action') == 'front' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
