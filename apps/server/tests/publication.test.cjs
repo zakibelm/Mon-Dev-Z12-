@@ -344,3 +344,34 @@ test('vérification de la production : prête, absente, en panne', async () => {
   r = await Pub.verifierProduction(c(), async () => { throw new Error('ECONNREFUSED'); }, PID);
   assert.strictEqual(r.ok, false); assert.match(r.raison, /ne répond pas/);
 });
+
+test('nouvelle version : validée directement par-dessus l’ancienne, sans retrait ni coupure de la production', async () => {
+  Object.assign(process.env, env);
+  await Pub.valider(c(), PID);
+  const racine = path.join(PROJETS, PID);
+  const g = (...a) => execFileSync('git', ['-C', racine, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { stdio: 'pipe' }).toString().trim();
+  const ancienne = g('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(racine, 'nouveau.txt'), 'nouvelle version\n');
+  g('add', '-A'); g('commit', '-q', '-m', 'nouvelle version');
+  const nouvelle = g('rev-parse', 'HEAD');
+  const { makeServer } = require('../server.cjs');
+  const ro = makeServer(false);
+  await new Promise((r) => ro.listen(0, '127.0.0.1', r));
+  const lire = () => new Promise((resolve) => {
+    http.get({ host: '127.0.0.1', port: ro.address().port, path: '/api/publication/' + PID }, (res) => {
+      let d = ''; res.on('data', (x) => { d += x; }); res.on('end', () => resolve(JSON.parse(d)));
+    });
+  });
+  const prod = () => JSON.parse(fs.readFileSync(path.join(env.MONDEV_PUB_DIR, 'production.json'), 'utf8')).projets[PID];
+  try {
+    let v = await lire();
+    assert.strictEqual(v.valide, true);
+    assert.strictEqual(v.nouvelle_version, true);
+    assert.strictEqual(prod().tete, ancienne, 'la production sert l’ancienne version jusqu’au clic');
+    await Pub.valider(c(), PID); // sans DELETE : jamais de moment sans version validée
+    assert.strictEqual(prod().tete, nouvelle);
+    v = await lire();
+    assert.strictEqual(v.valide, true);
+    assert.strictEqual(v.nouvelle_version, false);
+  } finally { ro.close(); }
+});

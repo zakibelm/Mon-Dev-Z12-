@@ -464,7 +464,7 @@ function vueProjet(c, pid) {
     installation: p.valide && !front && /^[A-Za-z0-9_-]{24,64}$/.test(p.installation || '') ? p.installation : null };
   // Remarques graves de la relecture en cours, pour que Zaki les accepte ou non comme compromis.
   const brutVue = projetBrut(c, pid);
-  if (!p.valide && brutVue) v.graves = gravesRelecture(brutVue).map((r) => Object.assign({}, r, { acceptee: v.compromis.some((x) => cleRemarque(x) === cleRemarque(r)) }));
+  if (brutVue) v.graves = gravesRelecture(brutVue).map((r) => Object.assign({}, r, { acceptee: v.compromis.some((x) => cleRemarque(x) === cleRemarque(r)) }));
   if (p.github) v.github = { depot: p.github.depot, url: p.github.url, commit: p.github.commit, le: p.github.le, tete: p.github.tete };
   if (p.vercel) v.vercel = { projet: p.vercel.projet, url: p.vercel.url, le: p.vercel.le, etat: p.vercel.etat, tete: p.vercel.tete };
   if (p.production) v.production = p.production;
@@ -652,7 +652,7 @@ const ERREURS = {
   preuves_echec: 'Des preuves sont en échec : corrige le prototype avant de le valider.', secrets: 'Le contrôle des secrets n’est pas vert.',
   non_valide: 'Valide d’abord le prototype.', github_non_connecte: 'GitHub n’est pas connecté (Paramètres > Connexions).',
   vercel_non_connecte: 'Vercel n’est pas connecté (Paramètres > Connexions).', github_dabord: 'Envoie d’abord le projet sur GitHub.',
-  version_depassee: 'Le projet a été reconstruit depuis la validation. Dans la carte du projet, retire la validation, puis valide et livre la nouvelle version.',
+  version_depassee: 'Le projet a été reconstruit depuis la validation. Dans la carte du projet, clique « Valider la nouvelle version », puis livre-la.',
   production_pas_prete: 'La version est validée, mais la production ne répond pas encore : rien n’est parti sur GitHub. Réessaie dans un instant.',
   destination: 'Choix inconnu.', domaine_front: 'Domaine perso pour un site vitrine : pas encore branché. Choisis Vercel pour l’instant.',
   domaine_pris: 'Ce domaine est déjà choisi pour un autre projet.', pas_de_domaine: 'Aucun domaine perso choisi pour ce projet.', domaine: 'Nom de domaine invalide (exemple : salon-exemple.ca).',
@@ -705,7 +705,15 @@ function routes(req, res, allowWrite, send, opts) {
     const m = /^\/api\/publication\/(p-\d{8}-\d{6}-[0-9a-f]{4})(?:\/(valider|verifier|github|vercel|export|compromis|attente|destination|verifier-domaine))?(\?choix=(?:vps|client))?$/.exec(u);
     if (!m) return send(res, 404, { error: 'not_found' });
     const [, pid, action, q] = m;
-    if (!action) return req.method === 'GET' ? send(res, 200, vueProjet(c, pid)) : send(res, 405, { error: 'method' });
+    if (!action) {
+      if (req.method !== 'GET') return send(res, 405, { error: 'method' });
+      const v = vueProjet(c, pid);
+      // Nouvelle version construite depuis la validation : « Valider la nouvelle version » la remplace
+      // directement, sans retrait (le retrait coupait la production ~7 min, 23 déc. 2026).
+      const p = lireEtat(c).projets[pid] || {};
+      if (p.valide && p.tete) { try { v.nouvelle_version = (await teteGit(path.join(c.projets, pid))) !== p.tete; } catch { v.nouvelle_version = false; } }
+      return send(res, 200, v);
+    }
     if (action === 'export') return req.method === 'GET' ? send(res, 200, await apercuExport(c, pid, q && q.endsWith('client') ? 'client' : 'vps')) : send(res, 405, { error: 'method' });
     if (action === 'verifier') {
       if (req.method !== 'POST') return send(res, 405, { error: 'method' });

@@ -38,7 +38,7 @@ Leçons du projet test « Salon Nuit d'Or » (22 décembre 2026) : réservation 
 | Limite de 3 tours internes atteinte | Même échec à chaque tour | Lire la cause, nouvelle construction ciblée ; ne pas relancer à l'identique |
 | Un test exige l'ancien comportement | La règle a changé | Le remplacer par une vérification au moins aussi stricte, en le disant dans la demande |
 | Relecture REVISE avec une remarque high | Défaut réel | La corriger, ou compromis accepté par Zaki si l'impact réel est faible (D14) ; **la sécurité se corrige toujours** |
-| « Valider » absent ou version dépassée | Nouvelle construction depuis la validation | Retirer la validation, accepter les compromis, valider |
+| Nouvelle version construite depuis la validation | Correction après validation | « Valider la nouvelle version » dans la carte (accepter d'abord les compromis voulus) : la production bascule sans coupure. **Ne plus retirer la validation** : le retrait coupait la production (~7 min le 23 déc.) |
 | Production avec données de démo | Variables de production absentes | `MONDEV_SANS_DEMO=1` et code d'installation ; redémarrer `mondev-production` |
 | Pas de « Première installation » | Mauvaise adresse (prototype au lieu de production) | Vérifier l'adresse dans la barre du navigateur |
 | L'exécuteur s'arrête au mot de passe | Il ne tape ni mot de passe ni code | Zaki les saisit lui-même ; jamais de mot de passe dans le chat |

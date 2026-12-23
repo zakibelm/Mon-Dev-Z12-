@@ -63,6 +63,27 @@
         return;
       }
       corps.appendChild(el('div', 'at-empty at-fort', 'Prototype validé le ' + date(v.valide_le) + '.'));
+      // Nouvelle version construite depuis la validation : elle remplace l'ancienne d'un coup, sans retrait.
+      // La production continue de servir l'ancienne jusqu'au clic, puis bascule ; ses données sont gardées.
+      if (v.nouvelle_version) {
+        var nv = el('div', 'at-empty', 'Une nouvelle version a été construite depuis cette validation. La production sert encore l’ancienne.');
+        var gravesNv = (v.graves || []).filter(function (r) { return !r.acceptee; });
+        gravesNv.forEach(function (r) {
+          var bcn = el('button', 'at-btn2', 'Accepter ' + r.id + ' comme compromis'); bcn.type = 'button';
+          bcn.addEventListener('click', function () {
+            if (!confirm('Accepter la remarque grave ' + r.id + ' comme compromis ? Elle restera notée dans l’historique du projet.')) { return; }
+            action('Enregistrement…', 'POST', base + '/compromis', { id: r.id }, function () { return 'Remarque ' + r.id + ' acceptée comme compromis.'; });
+          });
+          nv.appendChild(el('div', 'at-empty', '[' + r.gravite + '] ' + r.id + ' : ' + (r.constat || '')));
+          nv.appendChild(bcn);
+        });
+        var bnv = el('button', 'at-btn2 at-primaire', 'Valider la nouvelle version'); bnv.type = 'button';
+        bnv.addEventListener('click', function () {
+          if (!window.confirm('La production passera à la nouvelle version sans coupure ; ses données sont gardées. Continuer ?')) { return; }
+          action('Validation…', 'POST', base + '/valider', {}, function () { return 'Nouvelle version validée : la production l’utilise maintenant.'; });
+        });
+        nv.appendChild(bnv); corps.appendChild(nv);
+      }
       // Mise en ligne en attente (le client n'a pas encore donné son accord pour GitHub et Vercel).
       var att = el('div', 'at-empty', v.attente ? 'Mise en ligne en attente depuis le ' + date(v.attente.le) + '.' : 'Mise en ligne quand tu le décides : bouton « Déployer » de la page Prototypes (domaine du client, Vercel ou plus tard).');
       var ba = el('button', 'at-btn2', v.attente ? 'Retirer « en attente »' : 'En attente'); ba.type = 'button';
