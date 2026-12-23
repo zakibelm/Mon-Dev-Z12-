@@ -1,0 +1,83 @@
+---
+name: pilotage-mon-dev
+description: Piloter un projet Mon Dev Z12 de bout en bout avec l'exécuteur : étapes, arrêts prévus et leurs solutions, validation à 95 %, mise en ligne.
+---
+
+# Piloter un projet Mon Dev Z12
+
+Leçons du projet test « Salon Nuit d'Or » (22 décembre 2026) : réservation full stack, espace admin, planning, production et domaine perso. Tout en français. Principe : **prévoir les étapes, prévoir les arrêts, prévoir les solutions**, et annoncer à Zaki, avant chaque étape, l'arrêt possible et sa parade.
+
+## Rôles (ne jamais les mélanger)
+
+- **Zaki décide** : identité visuelle, compromis, validation, mise en ligne, GitHub, Vercel, domaine.
+- **Claude (conversation de pilotage) corrige Mon Dev** sur GitHub (zakibelm/Mon-Dev-Z12-), fusionne dans `main` après les contrôles de la CI, et donne des messages prêts à coller pour l'exécuteur. Jamais de code modifié sur le serveur.
+- **L'exécuteur** (agent Claude dans le Chrome de Zaki, terminal VPS via hPanel) déploie, pose et retire le feu vert, lance les constructions, vérifie, rend un rapport.
+- **Une seule session à la fois.** Si Zaki colle dans la conversation de pilotage un message destiné à l'exécuteur, demander d'abord s'il faut le faire soi-même. Sans terminal root, ne pas tenter le feu vert.
+
+## Les étapes, avec leur critère de sortie
+
+| Étape | On passe à la suivante quand |
+|---|---|
+| 1. Demande (mode Autonome : thème de couleurs demandé d'abord) | Le plan existe, avec des identifiants de tâches et de tests |
+| 2. Revue du plan par l'auditeur | Ses conseils sont dans le plan, section « Recommandations du relecteur » |
+| 3. Construction | Tous les tests passent, aucun ignoré, relecture du code rendue |
+| 4. Prototype (lien d'un mois) | Les deux côtés essayés à l'écran : client puis admin, même adresse |
+| 5. Remarques du client | Toutes regroupées dans **une seule** correction |
+| 6. Validation | Règle des 95 % respectée (plus bas), « Production prête ✓ » |
+| 7. « Déployer » | Domaine perso en ligne ✓, ou Vercel, ou « plus tard » noté |
+| 8. Premier compte admin | Installation fermée, 1 compte, aucune trace de démo, 401 sans connexion |
+
+## Arrêts prévus et leurs solutions
+
+| Arrêt | Cause connue | Solution |
+|---|---|---|
+| Le passage refuse de partir | Feu vert absent | Le poser (`/etc/mondev/turns-enabled`), relancer, le retirer après |
+| Abonnement ou crédit épuisé | Limite de l'abonnement atteinte | Attendre la réinitialisation ; jamais de clé d'API payante |
+| Construction échouée, tests nommés | Code à corriger | Construction ciblée sur ces noms, « Ne change rien d'autre » |
+| Construction échouée, un échec **sans nom** | Défaut de Mon Dev (titre trop long, fichier qui plante, titre masqué) | Corriger Mon Dev d'abord, déployer, puis relancer ; sinon le constructeur tourne à l'aveugle |
+| Limite de 3 tours internes atteinte | Même échec à chaque tour | Lire la cause, nouvelle construction ciblée ; ne pas relancer à l'identique |
+| Un test exige l'ancien comportement | La règle a changé | Le remplacer par une vérification au moins aussi stricte, en le disant dans la demande |
+| Relecture REVISE avec une remarque high | Défaut réel | La corriger, ou compromis accepté par Zaki si l'impact réel est faible (D14) ; **la sécurité se corrige toujours** |
+| « Valider » absent ou version dépassée | Nouvelle construction depuis la validation | Retirer la validation, accepter les compromis, valider |
+| Production avec données de démo | Variables de production absentes | `MONDEV_SANS_DEMO=1` et code d'installation ; redémarrer `mondev-production` |
+| Pas de « Première installation » | Mauvaise adresse (prototype au lieu de production) | Vérifier l'adresse dans la barre du navigateur |
+| L'exécuteur s'arrête au mot de passe | Il ne tape ni mot de passe ni code | Zaki les saisit lui-même ; jamais de mot de passe dans le chat |
+| Identifiant refusé | « @ » non accepté | Identifiant = courriel accepté ; message clair en cas de refus |
+| « Mes rendez-vous ne s'enregistrent pas » | Confirmation hors écran, ou autre base | Lire la base d'abord ; prototype et production ont deux bases |
+| Page vide ou très lente | Lien Chrome ↔ VPS lent | Mesurer la réponse du serveur avant d'accuser le code ; passer par le terminal |
+| Deux validations en même temps | Deux sessions sur la même action | Une seule session ; vérifier qu'aucun passage ne tourne avant d'agir |
+| Domaine « en attente du DNS » | Enregistrement absent | A « @ » et « www » vers l'IP du VPS (sous-domaine : son nom, ex. « test »), puis « Vérifier le domaine » |
+| Domaine « certificat refusé » | DNS pas propagé ou port 80 bloqué | Attendre la propagation, vérifier le DNS, revérifier |
+| Domaine perso grisé | Site vitrine (pas encore branché) | Vercel |
+| Changement de nginx, systemd, `deploy.sh`, script root | Fichiers sensibles | Les signaler et attendre le feu vert de Zaki avant le déploiement |
+
+## Message type pour l'exécuteur
+
+Dans un bloc de code, dans cet ordre :
+1. **Déploiement** si Mon Dev a changé : `cd /srv/mondev-work/deploy && git pull --ff-only && sh ops/deploy.sh .`, avec la version attendue.
+2. **Action** : texte exact de la demande, entre guillemets français, terminé par « Ne change rien d'autre. ».
+3. **Feu vert** posé juste avant, retiré juste après, retrait vérifié.
+4. **Vérifications en lecture seule**, numérotées, avec le résultat attendu.
+5. **L'arrêt possible et sa parade** : « si X arrive, fais Y et arrête-toi ».
+6. **Interdits** : GitHub, Vercel, « Déployer », « Refuser et supprimer », sauf autorisation de Zaki écrite dans le message.
+7. **Rapport court** : tests (réussis, échecs avec noms complets, ignorés), relecture, remarques graves, chaque point fait ou non et vérifié ou non. Jamais de mot de passe ni de code.
+
+## Règle de validation
+
+- Viser **95 % et plus, pas 100 %**. Le client décide en dernier.
+- Validable (D13) : tous les tests passent, aucun ignoré, aucune remarque high ou critique non acceptée.
+- Compromis (D14) : décision de Zaki, notée, avec l'impact réel expliqué.
+
+## Ce que Mon Dev doit garantir (acquis du 22 décembre)
+
+- Un seul lien par étape : prototype, puis domaine du client ou Vercel ; GitHub pour Zaki seulement ; l'adresse api n'est jamais montrée (D16).
+- Accès admin visible (« Connexion », « Paramètres ») ; compte de démo capable d'essayer les réglages, jamais ses identifiants.
+- Une seule bannière de démo, celle de Mon Dev.
+- Conseils de l'auditeur remplacés à chaque revue ; nom complet de chaque test en échec transmis au constructeur.
+
+## Avant de dire « validable » ou « réussi »
+
+- Distinguer **vérifié** (commande lancée, sortie vue, écran regardé) de **non vérifié**.
+- Contrôles avant chaque fusion : `node --test apps/web/tests/*.test.cjs apps/server/tests/*.test.cjs apps/prototype/tests/*.test.cjs ops/tests/*.test.cjs` et `python3 -m unittest discover -s ops/tests`.
+- Chaque correction de Mon Dev : un test, une ligne dans le rapport du lot, une décision dans `docs/DECISIONS.md` si la règle change.
+- Un problème arrive toujours avec sa solution : problème → action → bénéfice.

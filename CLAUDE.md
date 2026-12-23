@@ -16,6 +16,8 @@ Plateforme personnelle de développement full-stack (alternative à Lovable) : C
 | `vendor/assistant-frontend` | sous-module vers Assistant-frontend- (privé, absent de la CI) : ne pas modifier ici |
 | `docs/` | cahier des charges, plan directeur, SOP, sécurité, décisions, critères C01–C12, rapports |
 
+Pour piloter un projet de bout en bout avec l'exécuteur (étapes, arrêts prévus et solutions, messages types, validation à 95 %) : skill `.claude/skills/pilotage-mon-dev/SKILL.md`.
+
 À lire avant un lot : `docs/SOP.md` (procédures, section 22 « Instructions permanentes »), `docs/PLAN_DIRECTEUR.md`, `docs/CRITERES_ACCEPTATION.md`. Avant une interface : `docs/REGLES-FRONTEND.md`. Avant ops ou sécurité : `docs/SECURITY.md`, `docs/FICHIERS_SENSIBLES_ET_RELECTURE.md`.
 
 ## Règles
