@@ -49,6 +49,8 @@ Leçons du projet test « Salon Nuit d'Or » (22 décembre 2026) : réservation 
 | Domaine « en attente du DNS » | Enregistrement absent | A « @ » et « www » vers l'IP du VPS (sous-domaine : son nom, ex. « test »), puis « Vérifier le domaine » |
 | Domaine « certificat refusé » | DNS pas propagé ou port 80 bloqué | Attendre la propagation, vérifier le DNS, revérifier |
 | Domaine perso grisé | Site vitrine (pas encore branché) | Vercel |
+| Le lien du prototype ne marche plus après « Déployer » | Retrait automatique à la livraison (un seul lien par étape) | Normal ; « Remettre en ligne un mois » le rouvre si le client doit encore essayer |
+| Réservation « de test » faite sur le site Vercel | Le site en ligne utilise la vraie base de production | Tester sur le prototype ; sur le site en ligne, annuler aussitôt avec le code |
 | Changement de nginx, systemd, `deploy.sh`, script root | Fichiers sensibles | Les signaler et attendre le feu vert de Zaki avant le déploiement |
 
 ## Message type pour l'exécuteur
@@ -61,6 +63,10 @@ Dans un bloc de code, dans cet ordre :
 5. **L'arrêt possible et sa parade** : « si X arrive, fais Y et arrête-toi ».
 6. **Interdits** : GitHub, Vercel, « Déployer », « Refuser et supprimer », sauf autorisation de Zaki écrite dans le message.
 7. **Rapport court** : tests (réussis, échecs avec noms complets, ignorés), relecture, remarques graves, chaque point fait ou non et vérifié ou non. Jamais de mot de passe ni de code.
+
+## Après chaque test
+
+Mon Dev est le produit ; un projet d'essai n'est qu'un banc d'essai. Après chaque test : synthèse, liste des corrections de Mon Dev (faites sur GitHub, avec un test), et nouveaux arrêts ajoutés au tableau ci-dessus avec leur solution.
 
 ## Règle de validation
 

@@ -58,6 +58,9 @@ test('fenêtre Déployer : domaine perso, Vercel, plus tard ; rien ne part avant
     // Domaine perso (choix par défaut) : nom invalide refusé sans appel ; nom valide : GitHub d'abord, puis le domaine.
     let p = await ouvrir(nav, NEUF);
     assert.strictEqual(await p.isChecked('input[value="domaine"]'), true);
+    const notes = await p.textContent('dialog.md-deployer');
+    assert.match(notes, /lien du prototype sera retiré/);
+    assert.match(notes, /vraie base de production/);
     await p.fill('.md-dep-domaine', 'salon x'); await p.click('.md-dep-bas .btn');
     assert.match(await p.textContent('.md-dep-info'), /invalide/);
     assert.deepStrictEqual(await appels(p), []);

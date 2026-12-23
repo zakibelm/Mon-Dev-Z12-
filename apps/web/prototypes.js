@@ -37,6 +37,9 @@
     if (!p.valide) { etapes.push('cette version devient la version validée, et le prototype de démonstration est effacé'); }
     if (!p.github) { etapes.push('elle est envoyée dans un dépôt GitHub privé (sauf « Plus tard »)'); }
     if (etapes.length) { f.appendChild(el('p', 'md-dep-note', 'Avant la mise en ligne : ' + etapes.join(' ; ') + '.')); }
+    // Constat du 23 déc. (salon) : deux surprises après la livraison, dites maintenant avant le clic.
+    if (p.statut !== 'retire') { f.appendChild(el('p', 'md-dep-note', 'Le lien du prototype sera retiré à la livraison (« Remettre en ligne un mois » le rouvre).')); }
+    if (p.mode === 'fullstack') { f.appendChild(el('p', 'md-dep-note', 'Le site en ligne utilise la vraie base de production : les réservations et comptes créés dessus sont réels.')); }
     var actuel = (p.destination && p.destination.type) || 'domaine';
     if (actuel === 'attente') { actuel = 'domaine'; }
     var champ;
