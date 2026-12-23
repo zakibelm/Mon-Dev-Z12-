@@ -285,3 +285,7 @@ Leçons et corrections :
 2. « Voir ce qui part » précise que la liste vient de la version validée, et signale une version plus récente construite.
 3. Erreur « Le serveur ne répond pas » au premier chargement d'un prototype qui se réveille : règle du constructeur, une lecture qui échoue au chargement est réessayée une fois après environ 1,5 s ; jamais pour une écriture. Le contrôle « API coupée » de la preuve reste valable (le second essai échoue aussi).
 Non vérifié en réel : ces trois corrections (prochain passage).
+
+## Premier écran trop grand (23 déc., 18 h 24)
+
+Capture de Zaki sur Vercel : titre géant (« Votre prochaine coupe, à l'heure près. ») sur la moitié gauche, cadran coupé en bas, cartes Femme/Homme sous la ligne de flottaison, texte « 10 h 00 à 18 h 00 » qui passe sur l'aiguille du cadran. Règle ajoutée au constructeur : premier écran tenu dans la hauteur visible (1366 × 768, 1280 × 720 et mobile), dimensions en clamp() et svh, aucun chevauchement. Pour le salon : remarque ciblée au prochain passage.

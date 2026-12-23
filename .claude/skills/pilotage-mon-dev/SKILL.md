@@ -61,6 +61,7 @@ Leçons du projet test « Salon Nuit d'Or » (22 décembre 2026) : réservation 
 | Image jointe (« + ») absente du site, case vide | Le serveur du projet ne servait pas `assets/remarques/` comme image | Corrigé le 23 déc. : la preuve d'interface échoue sur toute image non servie, et le constructeur reçoit la consigne de servir ce dossier avec un test |
 | « Le serveur ne répond pas » et images vides dans l'onglet Démo (`about:blank`) | C'est l'aperçu statique, sans serveur ni fichiers | Normal : vérifier sur le prototype vivant (« Remettre en ligne un mois » si son lien est retiré, avec l'accord de Zaki) |
 | « Le serveur ne répond pas » au premier chargement d'un prototype remis en ligne | Prototype qui se réveille, connexion lente | Recharger une fois ; si l'erreur revient, c'est l'arrêt prévu. Les nouvelles constructions réessaient seules une fois |
+| Premier écran trop grand : titre géant, action principale cachée, texte qui chevauche | Mise en page pensée pour grand écran | Remarque ciblée (premier écran tenu dans la hauteur visible à 1366 × 768 et 1280 × 720, sans chevauchement) ; règle ajoutée au constructeur le 23 déc. |
 | Changement de nginx, systemd, `deploy.sh`, script root | Fichiers sensibles | Les signaler et attendre le feu vert de Zaki avant le déploiement |
 
 ## Message type pour l'exécuteur
