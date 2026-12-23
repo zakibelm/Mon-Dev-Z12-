@@ -66,7 +66,7 @@ function valeurChamp(champ, marque, maintenant) {
   if (['hidden', 'submit', 'button', 'reset', 'file', 'image', 'range', 'color'].includes(type)) {
     return { action: 'ignorer' };
   }
-  if (type === 'email') return { action: 'remplir', valeur: 'essai@exemple.ca' };
+  if (type === 'email') return { action: 'remplir', valeur: COURRIEL_BANC };
   if (type === 'number') return { action: 'remplir', valeur: nombre(champ.min, champ.max) };
   if (type === 'date') return { action: 'remplir', valeur: dateFuture(champ.min, champ.max, maintenant) };
   if (type === 'datetime-local') {
@@ -218,6 +218,32 @@ function indexFormulaire(page) {
       if (textes.length > score) { score = textes.length; meilleur = i; }
     }
     return meilleur;
+  }, [...TYPES_TEXTE]).catch(() => -1);
+}
+
+// Courriel saisi par le banc dans tout champ de courriel (à la création comme pour relire une donnée protégée).
+const COURRIEL_BANC = 'essai@exemple.ca';
+
+// Petit formulaire qui demande un courriel pour afficher une donnée : au plus 2 champs texte visibles,
+// dont un champ de courriel (type email, ou nom, id ou libellé « courriel » / « email »). Renvoie son index, ou -1.
+// Le champ trouvé reçoit l'attribut data-banc-courriel.
+function indexFormulaireCourriel(page) {
+  return page.evaluate((types) => {
+    const visibleEl = (x) => !!(x.offsetWidth || x.offsetHeight || x.getClientRects().length);
+    const forms = Array.from(document.querySelectorAll('form'));
+    for (let i = 0; i < forms.length; i++) {
+      const f = forms[i];
+      const textes = Array.from(f.querySelectorAll('input, textarea')).filter((x) => visibleEl(x) && !x.disabled &&
+        (x.tagName === 'TEXTAREA' || types.includes((x.getAttribute('type') || '').toLowerCase())));
+      if (!textes.length || textes.length > 2) continue;
+      const courriel = textes.find((x) => {
+        const libelle = (x.labels && x.labels[0] ? x.labels[0].textContent : '') + ' ' + (x.getAttribute('aria-label') || '');
+        return (x.getAttribute('type') || '').toLowerCase() === 'email' ||
+          /courriel|e-?mail/i.test((x.getAttribute('name') || '') + ' ' + (x.id || '') + ' ' + libelle);
+      });
+      if (courriel) { courriel.setAttribute('data-banc-courriel', '1'); return i; }
+    }
+    return -1;
   }, [...TYPES_TEXTE]).catch(() => -1);
 }
 
@@ -403,10 +429,26 @@ async function prouver(url, chromium) {
       return marques.some((m) => t.includes(normaliser(m))) ||
         reponses.slice(avant).some((r) => r.methode === 'GET' && r.json !== undefined && marques.some((m) => JSON.stringify(r.json).includes(m)));
     };
-    let relue = await relueIci();
+    // Donnée protégée (ex. rendez-vous) : après rechargement, la page peut demander le courriel avant
+    // de l'afficher (correction de sécurité REV-03, 22 déc. 2026). Le banc saisit alors le courriel qu'il a
+    // utilisé à la création, envoie, et exige que la donnée réapparaisse : sans formulaire de courriel, ou
+    // si la donnée ne réapparaît pas, le contrôle échoue comme avant.
+    const deverrouiller = async () => {
+      const n = await indexFormulaireCourriel(page);
+      if (n < 0) return false;
+      try { await page.locator('form').nth(n).locator('[data-banc-courriel]').first().fill(COURRIEL_BANC, { timeout: 2000 }); }
+      catch { return false; }
+      await envoyer(page, n);
+      await page.waitForTimeout(300);
+      await calme();
+      const ok = await relueIci();
+      if (ok) details.relue_apres_courriel = true;
+      return ok;
+    };
+    let relue = await relueIci() || await deverrouiller();
     for (const ecran of relue ? [] : ecransForm) {
       await atteindre(page, ecran, url, calme);
-      if (await relueIci()) { relue = true; break; }
+      if (await relueIci() || await deverrouiller()) { relue = true; break; }
     }
     if (!relue) return { status: 'fail', reason: 'la donnee creee (' + details.ecriture + ') n est pas relue apres rechargement', details };
     if (erreurs.length) return { status: 'fail', reason: 'erreur JavaScript : ' + erreurs[0], details };

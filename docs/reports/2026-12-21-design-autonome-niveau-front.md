@@ -213,3 +213,8 @@ Suite (rapport de 20 h 20, 1 échec sur 135 sans nom, trois tours sans changemen
 1. `echecs_tap` ne lisait que les titres de 120 caractères ou moins (plus de 20 tests du salon dépassent) : 400 acceptés, coupés à 200 (constat et essai de l'exécuteur).
 2. Le constructeur ne recevait que l'identifiant du plan extrait du titre, sinon « [MASQUÉ] » : un test sans identifiant reconnu, ou un fichier en erreur, échouait sans qu'il sache lequel. Il reçoit maintenant le titre lisible (caractères imprimables, 200 au plus), et la carte l'affiche aussi.
 Tests : `ops/tests/test_conseils_auditeur.py` (titre long, titre sans identifiant jusqu'aux consignes du constructeur). Contrôles : Node 157/0 échec ; Python 235 OK.
+
+## Contrôle « interface » et donnée protégée (rapport du 23 déc., 10 h 03)
+
+La correction de sécurité REV-03 du salon (le courriel est demandé avant d'afficher un rendez-vous après rechargement) faisait échouer le contrôle « interface » : « la donnée créée n'est pas relue après rechargement ». Correction de `ops/lib/ui-proof.cjs` : si la donnée n'est pas relue et qu'un petit formulaire (2 champs texte au plus) demande un courriel, le banc saisit le courriel utilisé à la création, envoie, et exige que la donnée réapparaisse. Sans formulaire de courriel, ou si la donnée ne réapparaît pas, échec comme avant.
+Tests réels (navigateur, ici avec Chrome) : 14/14, dont « donnée protégée relue après le bon courriel » (réussi ; l'ancien contrôle échouait sur ce cas, vérifié) et « donnée jamais rendue, même avec le courriel » (refusé). Contrôles CI : verts.

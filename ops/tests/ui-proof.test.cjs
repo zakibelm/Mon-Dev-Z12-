@@ -203,3 +203,44 @@ test('message d erreur visible quand l API ne repond pas', () => {
   assert.ok(U.erreurVisible('Erreur : le livre n a pas été enregistré'));
   assert.ok(!U.erreurVisible('Catalogue Kamouraska Anne Hébert'));
 });
+
+// Donnée protégée (REV-03 du salon, 22 déc. 2026) : après rechargement, le catalogue demande le courriel
+// avant d'afficher la donnée créée. Le banc saisit le courriel utilisé à la création et exige la donnée.
+function varianteCourriel(prefixe, accepter) {
+  return varianteTemoin(prefixe, (h) => h
+    .replace("async function catalogue() {\n  let livres;",
+      "async function catalogue() {\n  let livres;\n" +
+      "  if (sessionStorage.getItem('cree') && !sessionStorage.getItem('ok')) {\n" +
+      "    vue.innerHTML = '<h1>Catalogue</h1><form id=\"c\"><label>Votre courriel <input type=\"email\" name=\"courriel\" required></label><button type=\"submit\">Afficher</button></form><p id=\"m\"></p>';\n" +
+      "    document.getElementById('c').addEventListener('submit', (e) => { e.preventDefault();\n" +
+      "      if (" + accepter + " && e.target.courriel.value === 'essai@exemple.ca') { sessionStorage.setItem('ok', '1'); catalogue(); }\n" +
+      "      else { document.getElementById('m').textContent = 'Courriel inconnu.'; } });\n" +
+      "    return;\n  }")
+    .replace("    e.target.reset();\n    location.hash = '#/catalogue';", "    sessionStorage.setItem('cree', '1');\n    e.target.reset();\n    location.hash = '#/catalogue';"));
+}
+
+test('parcours réel : donnée protégée relue après le bon courriel (accepté)', { skip: SAUT }, async () => {
+  const projet = varianteCourriel('ui-courriel-', 'true');
+  const enfant = await demarrer(projet, 18426);
+  try {
+    const r = prouver(18426);
+    assert.strictEqual(r.status, 'pass', r.reason);
+    assert.strictEqual(r.details.relue_apres_courriel, true);
+  } finally {
+    enfant.kill();
+    fs.rmSync(projet, { recursive: true, force: true });
+  }
+});
+
+test('parcours réel : donnée protégée jamais rendue, même avec le courriel (refusé)', { skip: SAUT }, async () => {
+  const projet = varianteCourriel('ui-courriel-ko-', 'false');
+  const enfant = await demarrer(projet, 18427);
+  try {
+    const r = prouver(18427);
+    assert.strictEqual(r.status, 'fail');
+    assert.match(r.reason, /n est pas relue apres rechargement/);
+  } finally {
+    enfant.kill();
+    fs.rmSync(projet, { recursive: true, force: true });
+  }
+});
