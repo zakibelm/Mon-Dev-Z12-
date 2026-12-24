@@ -281,3 +281,25 @@ class ErgonomieConstructeur(unittest.TestCase):
                     'couleur primaire', 'au moins 4,5:1', 'GSAP', 'Glassmorphisme'):
             self.assertIn(mot, n)
         self.assertTrue((OPS.parent / '.claude' / 'skills' / 'ergonomie-interface' / 'SKILL.md').is_file())
+
+
+class RefConstructionReussie(unittest.TestCase):
+    """Le prototype ne sert que la dernière construction réussie (23 déc. 2026 : point de reprise en échec servi)."""
+
+    def test_migration_prend_le_dernier_commit_de_construction(self):
+        import subprocess as sp
+        d = tempfile.mkdtemp(); pid = PID
+        rep = os.path.join(d, pid); os.makedirs(rep)
+        g = lambda *a: sp.run(['git', '-C', rep, *a], capture_output=True, text=True, check=True).stdout.strip()
+        g('init', '-q'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't')
+        for sujet in ('Plan', 'Construction par Claude', 'Point de reprise : construction en echec', 'Remarque de Zaki'):
+            Path(rep, 'f.txt').write_text(sujet); g('add', '-A'); g('commit', '-q', '-m', sujet)
+        attendu = g('log', '--format=%H', '--grep=^Construction par', '-n', '1')
+        saved = (TURN.PROJ, TURN.DRY)
+        self.addCleanup(lambda: (setattr(TURN, 'PROJ', saved[0]), setattr(TURN, 'DRY', saved[1])))
+        TURN.PROJ, TURN.DRY = d, True
+        TURN.assurer_ref_construction(pid)
+        self.assertEqual(g('rev-parse', TURN.REF_CONSTRUITE), attendu)
+        Path(rep, 'f.txt').write_text('v2'); g('add', '-A'); g('commit', '-q', '-m', 'Construction par Codex')
+        TURN.marquer_construction(rep)
+        self.assertEqual(g('rev-parse', TURN.REF_CONSTRUITE), g('rev-parse', 'HEAD'))

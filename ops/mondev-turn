@@ -479,6 +479,35 @@ def reserves_mineures(p):
     return bool(rs) and all(str(r.get('gravite', '')).strip().lower() in ('low', 'medium') for r in rs)
 
 
+REF_CONSTRUITE = 'refs/mondev/construction-reussie'
+
+
+def marquer_construction(d, sha='HEAD'):
+    """Pose la référence de la dernière construction réussie : le prototype ne sert qu'elle (23 déc. 2026)."""
+    try:
+        as_orch('git', '-C', d, 'update-ref', REF_CONSTRUITE, sha, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def assurer_ref_construction(pid):
+    """Projets construits avant la référence : dernier commit « Construction par … », s'il existe."""
+    d = os.path.join(PROJ, pid)
+    try:
+        if not os.path.isdir(os.path.join(d, '.git')):
+            return
+        if as_orch('git', '-C', d, 'rev-parse', '-q', '--verify', REF_CONSTRUITE, timeout=10).returncode == 0:
+            return
+        r = as_orch('git', '-C', d, 'log', '-n', '500', '--format=%H %s', timeout=10)
+        for ligne in (r.stdout or '').splitlines():
+            sha, _, sujet = ligne.partition(' ')
+            if sujet.startswith('Construction par ') and re.fullmatch(r'[0-9a-f]{40,64}', sha):
+                marquer_construction(d, sha)
+                return
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 SUITE_MAX = 6  # revue, 2 corrections + 2 revues, construction
 
 
@@ -3109,6 +3138,7 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
                       'Relance sans changement de fichier : preuves repassees.') if ok else 'La construction a echoue (code %s, statut %s, %d fichier(s)).' % (code, st, nf))
     if ok:
         p['message'] += record_sensitive(p, pid, sensitive_before, d)
+        marquer_construction(d)
     if ok and stage is None:
         p['phase'] = 'complet'
         p['message'] += taches_bilan(d)
@@ -3534,7 +3564,10 @@ RESOLVE_PROMPT = (
     'Tu rédiges UNE section Markdown nommée « ## Décisions » pour un plan de développement. '
     'Pour chaque constat fourni (identifiant entre crochets), donne une décision concrète et vérifiable : '
     'statuts HTTP, noms de champs, formats, valeurs initiales, limites chiffrées, ordre des contrôles, '
-    'scénarios de test avec résultat attendu. Choisis toi-même la valeur la plus simple et cohérente avec la demande. '
+    'résultat attendu vérifiable. Choisis toi-même la valeur la plus simple et cohérente avec la demande. '
+    "Décris le résultat voulu, jamais le code ni la mécanique des tests (attentes, sélecteurs, délais) : le constructeur "
+    "choisit comment tester. Une ou deux phrases par décision ; un constat sur la seule méthode de test se résout en une "
+    "ligne (« Méthode de test laissée au constructeur ») (23 déc. 2026 : plan de 900 lignes, revues sans fin). "
     "N'ajoute aucune route ni fonctionnalité absente de la demande. "
     'Si un constat sort du périmètre de la demande, écris « Hors périmètre : » avec la raison en une phrase. '
     "Si une décision contredit la demande, la demande l'emporte. "
@@ -4049,6 +4082,8 @@ def main():
     # pour CE passage. Il est posé ici, marqué au nom du projet, et retiré à la fin du passage, même en cas d'erreur.
     # Interrupteur d'urgence : /etc/mondev/turns-blocked bloque tout, clic compris. Un feu vert déjà ouvert (à la main
     # ou par une mission) n'est jamais retiré ici.
+    if isinstance(r.get('id'), str) and IDRE.fullmatch(r['id']):
+        assurer_ref_construction(r['id'])
     feu_clic = None
     if (r.get('action') in ACTIONS_CLIC and isinstance(r.get('id'), str) and IDRE.match(r['id'])
             and not os.path.exists(BLOQUE) and not mission_active(j)):

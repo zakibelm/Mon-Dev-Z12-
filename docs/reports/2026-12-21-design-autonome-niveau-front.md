@@ -302,3 +302,11 @@ Corrections :
 1. `ops/lib/prove.py` relève le message exact de chaque test en échec (champs error, expected, actual du bloc TAP de node:test, 300 caractères au plus) ; `feedback_text` le transmet au constructeur avec le titre (limite du retour portée à 4096 octets, messages raccourcis avant de retirer des tests). Tests `MessagesEchec` et `test_constructeur_recoit_le_message_exact`.
 2. Le service des prototypes copie le commit enregistré (`git archive`), plus l'arbre de travail : une construction en échec, jamais enregistrée, ne part plus en ligne quand le clone est recréé. Liens symboliques et dossiers exclus retirés, mêmes limites. Repli sur l'arbre de travail si Git échoue (noté dans `copie.json`, champ `mode`). Test dans `apps/prototype/tests/server.test.cjs`.
 Non vérifié en réel : Git lancé par le service des prototypes sur le VPS (à lire dans `copie.json`).
+
+## Revue qui tourne en rond, prototype sur un point de reprise (23 déc., 20 h 40)
+
+Constat de l'exécuteur : `mode` « commit » vérifié dans `copie.json`, mais le prototype montrait toujours la construction en échec, car elle était enregistrée comme « Point de reprise : construction en echec ». La revue s'est arrêtée sur une remarque grave portant sur la méthode d'un test (attente des animations) ; le plan dépassait 900 lignes de détails de tests.
+Corrections :
+1. Référence `refs/mondev/construction-reussie`, posée par l'orchestrateur après chaque construction réussie (et, pour un projet plus ancien, sur le dernier commit « Construction par … ») ; le prototype copie ce commit. Tests `RefConstructionReussie` et `apps/prototype/tests/server.test.cjs`.
+2. Contexte de revue du plan : gravité high réservée aux défauts de la solution (sécurité, perte de données, exigence absente ou contredite, conception impossible) ; la façon d'écrire un test est au plus medium.
+3. Correction du plan (`RESOLVE_PROMPT`) : décrire le résultat voulu, jamais la mécanique des tests ; une ou deux phrases par décision.

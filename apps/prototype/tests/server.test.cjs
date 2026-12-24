@@ -275,3 +275,24 @@ test('copie d’un commit : les fichiers non enregistrés de l’arbre de travai
     fs.rmSync(src, { recursive: true, force: true }); fs.rmSync(dest, { recursive: true, force: true });
   }
 });
+
+test('le prototype vise la dernière construction réussie, pas un point de reprise en échec', () => {
+  const { execFileSync } = require('node:child_process');
+  const Srv = require('../server.cjs');
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), 'ref-src-'));
+  const g = (...a) => execFileSync('git', ['-C', src, ...a], { stdio: 'pipe' }).toString().trim();
+  try {
+    g('init', '-q'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't');
+    fs.writeFileSync(path.join(src, 'index.html'), 'réussie'); g('add', '-A'); g('commit', '-q', '-m', 'Construction par Claude');
+    const ok = g('rev-parse', 'HEAD');
+    assert.strictEqual(Srv.teteConstruite(src), null, 'sans référence : repli sur HEAD');
+    g('update-ref', 'refs/mondev/construction-reussie', ok);
+    fs.writeFileSync(path.join(src, 'index.html'), 'en échec'); g('add', '-A'); g('commit', '-q', '-m', 'Point de reprise : construction en echec');
+    assert.strictEqual(Srv.teteConstruite(src), 'git:' + ok);
+    assert.notStrictEqual(Srv.teteProjet(src), 'git:' + ok);
+    const dest = path.join(src, '..', path.basename(src) + '-app');
+    Srv.copierCommit(src, ok, dest);
+    assert.strictEqual(fs.readFileSync(path.join(dest, 'index.html'), 'utf8'), 'réussie');
+    fs.rmSync(dest, { recursive: true, force: true });
+  } finally { fs.rmSync(src, { recursive: true, force: true }); }
+});

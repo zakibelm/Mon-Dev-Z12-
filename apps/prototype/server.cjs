@@ -88,6 +88,23 @@ function page(res, code, titre, corps, extra) {
   res.end(html);
 }
 
+// Dernière construction réussie (référence posée par l'orchestrateur, 23 déc. 2026) : le prototype sert cette
+// version, jamais un « point de reprise » de construction en échec ni une remarque enregistrée par-dessus.
+const REF_CONSTRUITE = 'refs/mondev/construction-reussie';
+function teteConstruite(src) {
+  const lire = (f) => {
+    try { const st = fs.lstatSync(f); return st.isFile() && st.size <= 65536 ? fs.readFileSync(f, 'utf8') : null; } catch { return null; }
+  };
+  const ref = lire(path.join(src, '.git', ...REF_CONSTRUITE.split('/')));
+  if (ref && /^[0-9a-f]{40,64}$/.test(ref.trim())) return 'git:' + ref.trim();
+  const packed = lire(path.join(src, '.git', 'packed-refs'));
+  for (const ligne of packed ? packed.split('\n') : []) {
+    const p = /^([0-9a-f]{40,64}) (.+)$/.exec(ligne.trim());
+    if (p && p[2] === REF_CONSTRUITE) return 'git:' + p[1];
+  }
+  return null;
+}
+
 // Tete Git du projet : HEAD et la reference pointee, sinon date du fichier le plus recent.
 function teteProjet(src) {
   const lireCourt = (f) => {
@@ -379,7 +396,7 @@ function creerService(options) {
     let st;
     try { st = fs.lstatSync(src); } catch { throw new Introuvable('projet introuvable'); }
     if (!st.isDirectory() || st.isSymbolicLink()) throw new Introuvable('projet introuvable');
-    let tete = teteProjet(src);
+    let tete = teteConstruite(src) || teteProjet(src);
     let valide = null;
     if (c.production) {
       valide = teteValidee(pid);
@@ -708,4 +725,4 @@ if (require.main === module) {
   process.on('SIGINT', fin);
 }
 
-module.exports = { creerService, config, jeton, jetonValide, fichierStatique, pointEntree, teteProjet, copierProjet, copierCommit, echapper };
+module.exports = { creerService, config, jeton, jetonValide, fichierStatique, pointEntree, teteProjet, teteConstruite, copierProjet, copierCommit, echapper };
