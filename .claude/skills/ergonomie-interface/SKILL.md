@@ -11,7 +11,8 @@ L'identité visuelle (palette, typographie, ton) reste la décision de Zaki : ce
 
 ## 1. Chaque section entière à l'écran, quel que soit l'appareil
 
-- Une page est faite de sections indépendantes. Chacune tient entière dans la hauteur visible : ordinateur (1366 × 768 et 1280 × 720), tablette et téléphone.
+- Une page est faite de sections indépendantes. Chacune tient entière dans la hauteur **réellement visible** : ordinateur 1366 × 650 et 1280 × 600 (barres du navigateur et de Windows déduites, constat du 23 déc. 2026 sur l'espace salon), tablette et téléphone.
+- Aucune zone vide ne pousse du contenu sous la ligne de flottaison : blocs côte à côte plutôt qu'un résumé à gauche et un grand vide à droite.
 - Tout y est visible et compréhensible d'un coup d'œil : aucun texte coupé, à moitié caché, superposé à un autre élément ou à aller chercher.
 - Tailles des titres et des visuels avec `clamp()` et la hauteur d'écran (`svh`). Jamais un titre géant qui pousse l'action principale sous la ligne de flottaison.
 - Section trop longue pour un téléphone : son contenu défile à l'intérieur de la section, il ne déborde pas.
@@ -52,4 +53,4 @@ Assistant Frontend couvre déjà une bonne part de ce niveau ; Mon Dev le met en
 
 ## Vérifier avant de dire « conforme »
 
-Section par section, à 1366 × 768, sur tablette et sur téléphone : chaque section entière et lisible, aucun texte coupé, menu latéral qui s'ouvre, se rétracte et amène à chaque section, images visibles sur le prototype vivant. Une capture par appareil dans le rapport.
+Section par section, à 1366 × 650 et 1280 × 600, sur tablette et sur téléphone : chaque section entière et lisible, aucun texte coupé, menu latéral qui s'ouvre, se rétracte et amène à chaque section, images visibles sur le prototype vivant. Une capture par appareil dans le rapport.
