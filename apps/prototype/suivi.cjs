@@ -113,7 +113,7 @@ var T=C(B.color)||'#14181f',A=C((R.getPropertyValue('--accent')||R.getPropertyVa
 var h=document.createElement('div');h.setAttribute('style','position:fixed;right:16px;bottom:'+(innerWidth<=640?'88px':'16px')+';z-index:2147483647;font:14px/1.4 system-ui,sans-serif');
 var s=h.attachShadow?h.attachShadow({mode:'open'}):h;
 s.innerHTML='<style>button{font:inherit;cursor:pointer;border:0;border-radius:999px;padding:10px 16px;background:#14181f;background:'+A+';color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.25)}'+
-'.p{display:none;width:300px;background:#fff;color:#14181f;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.25);padding:14px;margin-bottom:10px}'+
+'.p{display:none;box-sizing:border-box;width:300px;max-width:calc(100vw - 32px);background:#fff;color:#14181f;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.25);padding:14px;margin-bottom:10px}'+
 '.p.o{display:block}textarea,input{width:100%;box-sizing:border-box;font:inherit;border:1px solid #ccc;border-radius:8px;padding:8px;margin:6px 0}'+
 '.n{font-size:12px;color:#555}.l{font-size:11px;color:#666;margin-top:6px}@media (max-width:640px){.t{width:42px;height:42px;padding:0;font-size:0;opacity:.85}.t::before{content:"💬";font-size:18px}.p{width:calc(100vw - 32px)}}</style><div class="p" role="dialog" aria-label="Laisser une remarque"><b>Vos remarques sur ce prototype</b>'+
 '<input maxlength="80" placeholder="Votre nom (facultatif)" aria-label="Votre nom"><textarea rows="4" maxlength="2000" placeholder="Ce qui vous plaît, ce qu’il faut changer…" aria-label="Votre remarque"></textarea>'+
@@ -129,12 +129,12 @@ fetch(P+'/__mondev/remarque',{method:'POST',headers:{'Content-Type':'application
 document.addEventListener('focusin',function(e){if(innerWidth<=640&&e.target!==h&&/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)){h.style.visibility='hidden';}});
 document.addEventListener('focusout',function(){h.style.visibility='';});
 if(!document.querySelector('[data-mondev-banniere]')){var d=document.createElement('div');d.setAttribute('data-mondev-banniere','');d.setAttribute('role','note');
-d.setAttribute('style','position:fixed;left:12px;bottom:'+(innerWidth<=640?'88px':'16px')+';z-index:2147483646;pointer-events:none;max-width:calc(100vw - 96px)');
+d.setAttribute('style','position:fixed;left:12px;bottom:'+(innerWidth<=640?'88px':'16px')+';z-index:2147483646;pointer-events:none;opacity:.9');
 var ds=d.attachShadow?d.attachShadow({mode:'open'}):d;ds.innerHTML='<style>.b{font:700 12px/1.4 system-ui,sans-serif;text-align:center;padding:6px 12px;border-radius:999px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 14px rgba(0,0,0,.2);'+
 'color:'+T+';background:rgba(255,255,255,.6);background:color-mix(in srgb,'+A+' 16%,transparent);-webkit-backdrop-filter:blur(12px) saturate(1.4);backdrop-filter:blur(12px) saturate(1.4);'+
 'border:1px solid rgba(0,0,0,.12);border:1px solid color-mix(in srgb,'+A+' 45%,transparent);animation:e .5s ease-out both}'+
-'@keyframes e{from{opacity:0;transform:translateY(100%)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){.b{animation:none}}.c{display:none}@media (max-width:480px){.l{display:none}.c{display:inline}}</style>'+
-'<div class="b">DÉMO · <span class="l">Prototype de démonstration, données fictives</span><span class="c">Données fictives</span></div>';
+'@keyframes e{from{opacity:0;transform:translateY(100%)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){.b{animation:none}}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}</style>'+
+'<div class="b" title="Prototype de démonstration, données fictives"><span aria-hidden="true">DÉMO</span><span class="sr">Prototype de démonstration, données fictives</span></div>';
 (document.body||document.documentElement).appendChild(d);}})();`;
 }
 

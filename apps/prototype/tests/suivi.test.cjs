@@ -51,7 +51,8 @@ test('la page du prototype reçoit la fenêtre de remarques', async () => {
   assert.strictEqual(Number(r.headers['content-length']), Buffer.byteLength(r.body));
   const js = await appel(base + '/__mondev/remarques.js');
   assert.strictEqual(js.status, 200);
-  assert.ok(js.body.includes('DÉMO · <span class="l">Prototype de démonstration, données fictives</span><span class="c">Données fictives</span>'));
+  // Pastille courte (23 déc. 2026) ; la mention complète reste lue par les lecteurs d'écran et au survol.
+  assert.ok(js.body.includes('<span aria-hidden="true">DÉMO</span><span class="sr">Prototype de démonstration, données fictives</span>'));
   // Couleurs reprises du thème de la page, verre dépoli, une seule ligne : plus de jaune imposé.
   assert.ok(js.body.includes('color-mix(in srgb,') && js.body.includes('backdrop-filter') && js.body.includes('white-space:nowrap') && !js.body.includes('#fde68a'));
   assert.ok(js.body.includes("querySelector('[data-mondev-banniere]')") && !js.body.includes("setAttribute('data-mondev-demo'"));
@@ -150,4 +151,11 @@ test('bannière DÉMO flottante : aucune hauteur prise dans la page (même mise 
   assert.match(js, /data-mondev-banniere[\s\S]*position:fixed/);
   assert.ok(!js.includes("position:relative;z-index:2147483646"));
   assert.ok(!js.includes('insertBefore(d,b.firstChild)'));
+});
+
+test('pastille DÉMO courte et panneau Remarques entier sur téléphone', () => {
+  const js = S.scriptRemarques('/p');
+  assert.match(js, /aria-hidden="true">DÉMO<\/span>/);
+  assert.ok(!js.includes('DÉMO · '), 'plus de phrase longue dans la pastille');
+  assert.match(js, /\.p\{display:none;box-sizing:border-box;width:300px;max-width:calc\(100vw - 32px\)/);
 });

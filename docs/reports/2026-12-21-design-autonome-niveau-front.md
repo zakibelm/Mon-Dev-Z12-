@@ -316,3 +316,9 @@ Corrections :
 Résultat rapporté par l'exécuteur : 170 tests sur 170, 10 contrôles sur 10, relecture approuvée sans remarque ; toutes les sections de l'espace salon tiennent à 1366 × 650 et 1280 × 600 ; accueil Vercel conforme (aiguille sous le 10, barre du bas centrée) ; validation à 22 h 02.
 Leçon : sur le prototype, la bannière DÉMO (insérée en tête de page) et les bandeaux de démonstration prenaient 77 px ; les sections paraissaient trop hautes sur tablette et téléphone alors qu'elles tiennent sur le vrai site.
 Correction : la bannière DÉMO du service des prototypes devient une pastille flottante (position fixe, sans hauteur dans la page, sans clic) ; la consigne du constructeur interdit tout bandeau ou pastille « démonstration » qui prenne de la place. Test dans `apps/prototype/tests/suivi.test.cjs`. Non vérifié à l'écran.
+
+## Pastille DÉMO et panneau Remarques (23 déc., 22 h 14)
+
+Constat de l'exécuteur après `7bcf12c` : la bannière ne décale plus la page, mais la pastille (342 px) masquait le bas des cartes sur ordinateur et des fiches sur téléphone ; le panneau Remarques dépassait à gauche sur téléphone (marge intérieure ajoutée à la largeur).
+Corrections (`apps/prototype/suivi.cjs`) : pastille courte « DÉMO » sur tous les écrans (la mention complète reste pour les lecteurs d'écran et au survol) ; panneau en `box-sizing: border-box`, largeur bornée à l'écran. Vérifié dans Chromium : pastille de 63 px, en-tête de la page à y = 0 (aucun décalage), panneau de 16 à 374 px sur un écran de 390 px.
+Le salon garde sa propre mention « Démo » en haut (environ 42 px) : la consigne l'interdit désormais, elle partira au prochain passage du salon.
