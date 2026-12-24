@@ -144,3 +144,10 @@ r.setHeader('Content-Type','text/plain');r.end(fs.existsSync(f)?fs.readFileSync(
   assert.strictEqual(fs.existsSync(path.join(RUNTIME, PD)), false);
   assert.strictEqual(fs.existsSync(path.join(PROJETS, PD, 'serveur', 'index.js')), true);
 });
+
+test('bannière DÉMO flottante : aucune hauteur prise dans la page (même mise en page que le vrai site)', () => {
+  const js = S.scriptRemarques('/p');
+  assert.match(js, /data-mondev-banniere[\s\S]*position:fixed/);
+  assert.ok(!js.includes("position:relative;z-index:2147483646"));
+  assert.ok(!js.includes('insertBefore(d,b.firstChild)'));
+});

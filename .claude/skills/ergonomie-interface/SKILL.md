@@ -42,6 +42,7 @@ L'identité visuelle (palette, typographie, ton) reste la décision de Zaki : ce
 - Un seul lien par étape ; l'adresse technique (api) n'est jamais affichée.
 - Le prototype reste en ligne un mois au plus, même après la mise en ligne. Zaki le retire avec « Retirer le lien du prototype » quand il a fini (D18).
 - L'aperçu statique (« Aperçu navigateur ») n'a ni serveur ni images : on vérifie toujours sur le prototype vivant.
+- La bannière DÉMO et le bouton Remarques du prototype flottent, sans hauteur dans la page : le prototype a la mise en page exacte du vrai site, et ce qu'on y mesure vaut pour la production.
 
 ## 6. Niveau visuel (déjà exigé, mis en avant)
 

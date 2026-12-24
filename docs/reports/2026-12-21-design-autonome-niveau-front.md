@@ -310,3 +310,9 @@ Corrections :
 1. Référence `refs/mondev/construction-reussie`, posée par l'orchestrateur après chaque construction réussie (et, pour un projet plus ancien, sur le dernier commit « Construction par … ») ; le prototype copie ce commit. Tests `RefConstructionReussie` et `apps/prototype/tests/server.test.cjs`.
 2. Contexte de revue du plan : gravité high réservée aux défauts de la solution (sécurité, perte de données, exigence absente ou contredite, conception impossible) ; la façon d'écrire un test est au plus medium.
 3. Correction du plan (`RESOLVE_PROMPT`) : décrire le résultat voulu, jamais la mécanique des tests ; une ou deux phrases par décision.
+
+## Espace salon compact, bandeaux de démo qui faussent la mesure (23 déc., 22 h 02)
+
+Résultat rapporté par l'exécuteur : 170 tests sur 170, 10 contrôles sur 10, relecture approuvée sans remarque ; toutes les sections de l'espace salon tiennent à 1366 × 650 et 1280 × 600 ; accueil Vercel conforme (aiguille sous le 10, barre du bas centrée) ; validation à 22 h 02.
+Leçon : sur le prototype, la bannière DÉMO (insérée en tête de page) et les bandeaux de démonstration prenaient 77 px ; les sections paraissaient trop hautes sur tablette et téléphone alors qu'elles tiennent sur le vrai site.
+Correction : la bannière DÉMO du service des prototypes devient une pastille flottante (position fixe, sans hauteur dans la page, sans clic) ; la consigne du constructeur interdit tout bandeau ou pastille « démonstration » qui prenne de la place. Test dans `apps/prototype/tests/suivi.test.cjs`. Non vérifié à l'écran.

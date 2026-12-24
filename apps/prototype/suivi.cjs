@@ -101,6 +101,8 @@ function creerSuivi(racine, horloge) {
 }
 
 // Fenêtre de remarques ajoutée aux pages HTML du prototype (aucune dépendance, styles isolés).
+// Bannière DÉMO et bouton Remarques flottants (23 déc. 2026) : ils ne prennent aucune hauteur dans la page,
+// donc le prototype a exactement la mise en page du vrai site (avant : 77 px de bandeaux faussaient les vérifications).
 function scriptRemarques(prefixe) {
   return `(function(){if(window.__mondevRemarques)return;window.__mondevRemarques=1;
 var P=${JSON.stringify(prefixe)};
@@ -127,13 +129,13 @@ fetch(P+'/__mondev/remarque',{method:'POST',headers:{'Content-Type':'application
 document.addEventListener('focusin',function(e){if(innerWidth<=640&&e.target!==h&&/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)){h.style.visibility='hidden';}});
 document.addEventListener('focusout',function(){h.style.visibility='';});
 if(!document.querySelector('[data-mondev-banniere]')){var d=document.createElement('div');d.setAttribute('data-mondev-banniere','');d.setAttribute('role','note');
-d.setAttribute('style','position:relative;z-index:2147483646');
-var ds=d.attachShadow?d.attachShadow({mode:'open'}):d;ds.innerHTML='<style>.b{font:700 13px/1.4 system-ui,sans-serif;text-align:center;padding:7px 14px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'+
+d.setAttribute('style','position:fixed;left:12px;bottom:'+(innerWidth<=640?'88px':'16px')+';z-index:2147483646;pointer-events:none;max-width:calc(100vw - 96px)');
+var ds=d.attachShadow?d.attachShadow({mode:'open'}):d;ds.innerHTML='<style>.b{font:700 12px/1.4 system-ui,sans-serif;text-align:center;padding:6px 12px;border-radius:999px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 14px rgba(0,0,0,.2);'+
 'color:'+T+';background:rgba(255,255,255,.6);background:color-mix(in srgb,'+A+' 16%,transparent);-webkit-backdrop-filter:blur(12px) saturate(1.4);backdrop-filter:blur(12px) saturate(1.4);'+
-'border-bottom:1px solid rgba(0,0,0,.12);border-bottom:1px solid color-mix(in srgb,'+A+' 45%,transparent);animation:e .5s ease-out both}'+
-'@keyframes e{from{opacity:0;transform:translateY(-100%)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){.b{animation:none}}.c{display:none}@media (max-width:480px){.l{display:none}.c{display:inline}}</style>'+
+'border:1px solid rgba(0,0,0,.12);border:1px solid color-mix(in srgb,'+A+' 45%,transparent);animation:e .5s ease-out both}'+
+'@keyframes e{from{opacity:0;transform:translateY(100%)}to{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){.b{animation:none}}.c{display:none}@media (max-width:480px){.l{display:none}.c{display:inline}}</style>'+
 '<div class="b">DÉMO · <span class="l">Prototype de démonstration, données fictives</span><span class="c">Données fictives</span></div>';
-var b=document.body||document.documentElement;b.insertBefore(d,b.firstChild);}})();`;
+(document.body||document.documentElement).appendChild(d);}})();`;
 }
 
 // Ajoute la balise du script avant </body> (ou à la fin) d'une page HTML.
