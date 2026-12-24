@@ -294,3 +294,11 @@ Capture de Zaki sur Vercel : titre géant (« Votre prochaine coupe, à l'heure 
 
 Constat de l'exécuteur : la suite « Appliquer mes remarques » s'est arrêtée après deux corrections du plan avec seulement deux remarques moyennes (méthode de test) ; une revue relancée à la main a ensuite fait ressortir une remarque grave (le menu de l'espace salon listerait des écrans séparés, pas des sections). Rien n'a été construit.
 Correction : après deux corrections, des remarques toutes low ou medium déclenchent la construction avec réserves acceptées (`accept_build`, notées dans le plan), désormais en mode Full stack et Front-end aussi, dans la suite des remarques comme dans les missions ; une remarque high, critical ou sans gravité arrête toujours. Tests `SuiteRemarques`.
+
+## Menu latéral : 156 tests sur 157 après trois tours, prototype montrant la version en échec (23 déc., 20 h)
+
+Constat de l'exécuteur : construction du menu latéral, un test sur 157 en échec après trois tours de correction (près d'une heure) ; le constructeur ne recevait que le titre du test et corrigeait à l'aveugle. Le prototype vivant montrait déjà la version en échec.
+Corrections :
+1. `ops/lib/prove.py` relève le message exact de chaque test en échec (champs error, expected, actual du bloc TAP de node:test, 300 caractères au plus) ; `feedback_text` le transmet au constructeur avec le titre (limite du retour portée à 4096 octets, messages raccourcis avant de retirer des tests). Tests `MessagesEchec` et `test_constructeur_recoit_le_message_exact`.
+2. Le service des prototypes copie le commit enregistré (`git archive`), plus l'arbre de travail : une construction en échec, jamais enregistrée, ne part plus en ligne quand le clone est recréé. Liens symboliques et dossiers exclus retirés, mêmes limites. Repli sur l'arbre de travail si Git échoue (noté dans `copie.json`, champ `mode`). Test dans `apps/prototype/tests/server.test.cjs`.
+Non vérifié en réel : Git lancé par le service des prototypes sur le VPS (à lire dans `copie.json`).

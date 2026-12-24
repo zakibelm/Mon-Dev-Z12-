@@ -9,7 +9,7 @@ const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const Suivi = require('./suivi.cjs');
 
 const PID = /^p-\d{8}-\d{6}-[0-9a-f]{4}$/;
@@ -158,6 +158,36 @@ function copierProjet(src, dest) {
     }
   };
   copier(src, dest, 0);
+}
+
+// Copie d'un commit précis (23 déc. 2026) : le prototype et la production ne servent que des versions
+// enregistrées. Avant, la copie prenait l'arbre de travail : une construction en échec, non enregistrée,
+// partait en ligne dès que le clone était recréé (remise en ligne, réveil). Liens symboliques et dossiers
+// exclus retirés après extraction, mêmes limites que copierProjet.
+function copierCommit(src, sha, dest) {
+  if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new Error('commit invalide');
+  const a = spawnSync('git', ['-c', 'safe.directory=*', '--git-dir', path.join(src, '.git'), 'archive', '--format=tar', sha],
+    { maxBuffer: LIMITE_COPIE.octets * 2, timeout: 60000 });
+  if (a.status !== 0 || !a.stdout || !a.stdout.length) throw new Error('archive git impossible : ' + String(a.stderr || a.error || '').slice(0, 200));
+  fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
+  const t = spawnSync('tar', ['-x', '--no-same-owner', '--no-same-permissions', '-C', dest], { input: a.stdout, timeout: 60000 });
+  if (t.status !== 0) throw new Error('extraction impossible : ' + String(t.stderr || t.error || '').slice(0, 200));
+  const compte = { fichiers: 0, octets: 0 };
+  const nettoyer = (dir, profondeur) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      const st = fs.lstatSync(p);
+      if (st.isSymbolicLink() || EXCLUS_PARTOUT.has(e.name) || (profondeur === 0 && EXCLUS_RACINE.has(e.name)) || profondeur > 12) {
+        fs.rmSync(p, { recursive: true, force: true }); continue;
+      }
+      if (st.isDirectory()) { fs.chmodSync(p, 0o700); nettoyer(p, profondeur + 1); continue; }
+      if (!st.isFile()) { fs.rmSync(p, { force: true }); continue; }
+      compte.fichiers += 1; compte.octets += st.size;
+      if (compte.fichiers > LIMITE_COPIE.fichiers || compte.octets > LIMITE_COPIE.octets) throw new Error('projet trop volumineux pour le prototype');
+      fs.chmodSync(p, (st.mode & 0o100) ? 0o700 : 0o600);
+    }
+  };
+  nettoyer(dest, 0);
 }
 
 // Point d'entree du serveur du projet (meme logique que le banc de preuves, smoke_generic).
@@ -379,8 +409,17 @@ function creerService(options) {
       // Production : on ne copie que le commit validé ; la base (data/) n'est jamais effacée.
       if (c.production && teteProjet(src) !== tete) throw new VersionIndisponible('version validee indisponible');
       fs.rmSync(app, { recursive: true, force: true });
-      copierProjet(src, app);
-      fs.writeFileSync(meta, JSON.stringify({ tete, copie: new Date().toISOString() }), { mode: 0o600 });
+      let mode = 'commit';
+      // Vrai dépôt (objets Git présents) : copie du commit ; sinon (dossier sans historique), arbre de travail.
+      if (tete.startsWith('git:') && fs.existsSync(path.join(src, '.git', 'objects'))) {
+        try { copierCommit(src, tete.slice(4), app); } catch (e) {
+          // Repli (git absent ou dépôt illisible) : arbre de travail, noté dans copie.json pour le diagnostic.
+          // Production comprise : HEAD = commit validé est déjà vérifié plus haut ; mieux vaut servir que couper.
+          fs.rmSync(app, { recursive: true, force: true });
+          copierProjet(src, app); mode = 'arbre (' + e.message.slice(0, 120) + ')';
+        }
+      } else { copierProjet(src, app); mode = 'arbre'; }
+      fs.writeFileSync(meta, JSON.stringify({ tete, mode, copie: new Date().toISOString() }), { mode: 0o600 });
     }
     const journal = path.join(dossier, 'app.log');
     const entree = pointEntree(app);
@@ -669,4 +708,4 @@ if (require.main === module) {
   process.on('SIGINT', fin);
 }
 
-module.exports = { creerService, config, jeton, jetonValide, fichierStatique, pointEntree, teteProjet, copierProjet, echapper };
+module.exports = { creerService, config, jeton, jetonValide, fichierStatique, pointEntree, teteProjet, copierProjet, copierCommit, echapper };

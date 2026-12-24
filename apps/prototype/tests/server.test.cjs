@@ -246,3 +246,32 @@ test('point d entrée : scripts.start puis candidats', () => {
   const vide = fs.mkdtempSync(path.join(RACINE, 'vide-'));
   assert.strictEqual(P.pointEntree(vide), null);
 });
+
+// 23 déc. 2026 : une construction en échec (non enregistrée) ne part plus en ligne avec le clone.
+test('copie d’un commit : les fichiers non enregistrés de l’arbre de travail ne sont pas servis', () => {
+  const { execFileSync } = require('node:child_process');
+  const Srv = require('../server.cjs');
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), 'commit-src-'));
+  const g = (...a) => execFileSync('git', ['-C', src, ...a], { stdio: 'pipe' }).toString().trim();
+  g('init', '-q'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't');
+  fs.mkdirSync(path.join(src, 'serveur'));
+  fs.writeFileSync(path.join(src, 'index.html'), 'version validée');
+  fs.writeFileSync(path.join(src, 'serveur', 'index.js'), '// ok');
+  g('add', '-A'); g('commit', '-q', '-m', 'v1');
+  const sha = g('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(src, 'index.html'), 'construction en échec');
+  fs.writeFileSync(path.join(src, 'brouillon.js'), 'non enregistré');
+  fs.symlinkSync('/etc/passwd', path.join(src, 'lien'));
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'commit-dest-'));
+  try {
+    Srv.copierCommit(src, sha, path.join(dest, 'app'));
+    assert.strictEqual(fs.readFileSync(path.join(dest, 'app', 'index.html'), 'utf8'), 'version validée');
+    assert.ok(fs.existsSync(path.join(dest, 'app', 'serveur', 'index.js')));
+    assert.ok(!fs.existsSync(path.join(dest, 'app', 'brouillon.js')));
+    assert.ok(!fs.existsSync(path.join(dest, 'app', 'lien')));
+    assert.ok(!fs.existsSync(path.join(dest, 'app', '.git')));
+    assert.throws(() => Srv.copierCommit(src, 'pas-un-sha', path.join(dest, 'x')), /commit invalide/);
+  } finally {
+    fs.rmSync(src, { recursive: true, force: true }); fs.rmSync(dest, { recursive: true, force: true });
+  }
+});

@@ -1950,7 +1950,7 @@ def proof_motif(reason):
     if len(text) > MOTIF_LIMIT:
         text = text[:MOTIF_LIMIT - 1].rstrip() + '…'
     return text
-FEEDBACK_LIMIT = 2048
+FEEDBACK_LIMIT = 4096  # 23 déc. 2026 : place pour les messages d'échec des tests
 FEEDBACK_CONTROLS = frozenset(PROOF_NAMES)
 TAP_COUNTS = ('tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo')
 CONTRACT_ID = re.compile(r'(?<![\w-])[A-Z]+-[0-9]{2,3}(?![\w-])')
@@ -1979,7 +1979,7 @@ def contract_ids_for(pid):
 
 
 def proof_details(name, reason):
-    if not isinstance(reason, str) or len(reason) > 8192:
+    if not isinstance(reason, str) or len(reason) > 16384:
         return {}, []
     try:
         if name == 'frozen':
@@ -1988,6 +1988,7 @@ def proof_details(name, reason):
                 return {}, []
             counts, titles = value.get('compteurs', {}), value.get('echecs', [])
         elif name == 'tests':
+            reason = reason.split('; messages=', 1)[0]
             match = re.fullmatch(r"(?:code=-?\d+; compteurs=)?(\{[\w\s':,]*\})(?:; echecs=(\[.*\]))?", reason, re.S)
             counts = ast.literal_eval(match[1]) if match else {}
             titles = json.loads(match[2]) if match and match[2] else []
@@ -2114,6 +2115,11 @@ def encode_feedback(payload):
     if len(text.encode('utf-8')) <= FEEDBACK_LIMIT:
         return text
     payload['tronque'] = True
+    # D'abord raccourcir les messages d'échec, avant de retirer des tests du retour.
+    for record in payload['resultats']:
+        for row in record.get('tests_en_echec', []):
+            if isinstance(row.get('message'), str) and len(row['message']) > 140:
+                row['message'] = row['message'][:139].rstrip() + '…'
     for record in reversed(payload['resultats']):
         while record.get('tests_en_echec') and len(encode().encode('utf-8')) > FEEDBACK_LIMIT:
             record['tests_en_echec'].pop()
@@ -2190,6 +2196,21 @@ def proof_failure_message(pid, status, report, failed):
     return 'preuves_projet_echec', 'Contrôles en échec : ' + ', '.join(failed) + '.', True
 
 
+def proof_messages(reason):
+    """Messages d'échec des tests (titre -> message), tels que la preuve les a relevés ; textes imprimables, bornés."""
+    if not isinstance(reason, str) or '; messages=' not in reason or len(reason) > 16384:
+        return {}
+    try:
+        items = json.loads(reason.split('; messages=', 1)[1])
+    except ValueError:
+        return {}
+    out = {}
+    for it in items[:8] if isinstance(items, list) else []:
+        if isinstance(it, dict) and isinstance(it.get('titre'), str) and isinstance(it.get('message'), str):
+            out[titre_lisible(it['titre'])] = titre_lisible(it['message'])[:300]
+    return out
+
+
 def titre_lisible(titre):
     """Titre d'un test en échec pour le constructeur : caractères imprimables, espaces simplifiés, 200 au plus."""
     t = ' '.join(''.join(c if c.isprintable() else ' ' for c in str(titre)).split())
@@ -2212,12 +2233,13 @@ def feedback_text(pid, report, failed):
         if control not in ('tests', 'frozen') or control not in controls or entry.get('status') != 'fail':
             continue
         counters, titles = proof_details(control, entry.get('reason'))
+        messages = proof_messages(entry.get('reason')) if control == 'tests' else {}
         # Identifiant du plan s'il y en a un ; sinon le titre lui-même, nettoyé et borné. Avant, « [MASQUÉ] » :
         # un test sans identifiant reconnu (ou un fichier en erreur) échouait sans que le constructeur sache
         # lequel, et il n'a rien changé en trois tours (22 déc. 2026).
         result = {'controle': control, 'compteurs': counters, 'tests_en_echec': [
-            {'ordre': i, 'titre': next((ref for ref in CONTRACT_ID.findall(title) if ref in plan_ids), None)
-             or titre_lisible(title)}
+            dict({'ordre': i, 'titre': next((ref for ref in CONTRACT_ID.findall(title) if ref in plan_ids), None)
+                  or titre_lisible(title)}, **({'message': messages[titre_lisible(title)]} if titre_lisible(title) in messages else {}))
             for i, title in enumerate(titles, 1) if isinstance(title, str)
         ]}
         if control == 'frozen':

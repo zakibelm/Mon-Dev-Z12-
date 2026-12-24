@@ -189,6 +189,59 @@ def echecs_tap(text, limite=10):
     return vus[:limite]
 
 
+def _titre_tap(t):
+    t = t.strip()
+    if len(t) > 200:
+        t = t[:199].rstrip() + '…'
+    if re.search(r'\.(?:c|m)?js$', t):
+        t = 'fichier ' + t.rsplit('/', 1)[-1] + ' : erreur hors des tests (chargement ou erreur asynchrone)'
+    return t
+
+
+def _message_yaml(bloc):
+    """Message d'échec du bloc YAML TAP de node:test : error, expected, actual ; texte imprimable, 300 au plus."""
+    parts = []
+    for cle in ('error', 'expected', 'actual'):
+        for j, ligne in enumerate(bloc):
+            m = re.match(r'^(\s*)' + cle + r':\s*(.*)$', ligne)
+            if not m:
+                continue
+            v = m[2].strip()
+            if v in ('|', '|-', '>', '>-'):
+                base, suite = len(m[1]), []
+                for l2 in bloc[j + 1:]:
+                    if l2.strip() and len(l2) - len(l2.lstrip()) <= base:
+                        break
+                    suite.append(l2.strip())
+                v = ' '.join(x for x in suite if x)
+            v = v.strip().strip("'\"")
+            if v:
+                parts.append(v if cle == 'error' else cle + ' : ' + v)
+            break
+    t = ' '.join(''.join(c if c.isprintable() else ' ' for c in ' | '.join(parts)).split())
+    return (t[:299].rstrip() + '…') if len(t) > 300 else t
+
+
+def messages_tap(text, limite=8):
+    """Message exact de chaque test en échec (23 déc. 2026 : le constructeur ne recevait que les titres et corrigeait
+    à l'aveugle pendant trois tours)."""
+    lignes, out, vus, i = text.splitlines(), [], set(), 0
+    while i < len(lignes) and len(out) < limite:
+        m = re.match(r'^\s*not ok \d+ - (.{1,400})$', lignes[i])
+        i += 1
+        if not m:
+            continue
+        bloc = []
+        if i < len(lignes) and lignes[i].strip() == '---':
+            i += 1
+            while i < len(lignes) and lignes[i].strip() != '...':
+                bloc.append(lignes[i]); i += 1
+        titre, msg = _titre_tap(m[1]), _message_yaml(bloc)
+        if titre and msg and titre not in vus:
+            vus.add(titre); out.append({'titre': titre, 'message': msg})
+    return out
+
+
 def scan():
     hits=collections.Counter()
     file_count=0
@@ -238,7 +291,7 @@ def node_tests():
     nums={key:int(n) for key,n in re.findall(r'^# (tests|pass|fail|skipped|cancelled) (\d+)$',text,re.M)}
     need(nums.get('tests',0)>0,f'aucun test trouvé (dossiers test, tests ou __tests__, ou fichiers *.test.*); compteurs={nums}')
     need(p.returncode==0 and nums.get('pass',0)>0 and nums.get('fail')==0 and nums.get('cancelled')==0,
-         f'code={p.returncode}; compteurs={nums}; echecs={json.dumps(echecs_tap(text), ensure_ascii=False)}')
+         f'code={p.returncode}; compteurs={nums}; echecs={json.dumps(echecs_tap(text), ensure_ascii=False)}; messages={json.dumps(messages_tap(text), ensure_ascii=False)}')
     return ('warning', str(nums)) if nums.get('skipped') else str(nums)
 
 TEST_EXT = ('.js', '.cjs', '.mjs')
@@ -271,7 +324,7 @@ def front_tests():
     text = p.stdout.decode('utf-8', 'replace')
     nums = {key: int(n) for key, n in re.findall(r'^# (tests|pass|fail|skipped|cancelled) (\d+)$', text, re.M)}
     need(p.returncode == 0 and nums.get('pass', 0) > 0 and nums.get('fail') == 0 and nums.get('cancelled') == 0,
-         f'code={p.returncode}; compteurs={nums}; echecs={json.dumps(echecs_tap(text), ensure_ascii=False)}')
+         f'code={p.returncode}; compteurs={nums}; echecs={json.dumps(echecs_tap(text), ensure_ascii=False)}; messages={json.dumps(messages_tap(text), ensure_ascii=False)}')
     # Un test ignoré cache des vérifications jamais faites : avertissement, pas un succès.
     return ('warning', str(nums)) if nums.get('skipped') else str(nums)
 

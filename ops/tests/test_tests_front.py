@@ -1,4 +1,5 @@
 """Projet Front-end : le banc de preuves lance lui-même les tests écrits par le constructeur."""
+import json
 import importlib.machinery
 import importlib.util
 import shutil
@@ -154,3 +155,42 @@ class LimiteNginx(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MessagesEchec(unittest.TestCase):
+    """Message exact des tests en échec transmis au constructeur (23 déc. 2026 : trois tours à l'aveugle)."""
+
+    TAP = """TAP version 13
+# Subtest: chaque section tient en entier
+not ok 1 - chaque section tient en entier
+  ---
+  duration_ms: 12.5
+  location: '/p/tests/ergonomie.test.cjs:10:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Paramètres > Coiffeurs : la liste fait 96 px, une ligne en demande 132 (tablette 768 x 1024)
+  code: 'ERR_ASSERTION'
+  expected: true
+  actual: false
+  stack: |-
+    at Test.run
+  ...
+ok 2 - menu latéral
+1..2
+# tests 2
+# pass 1
+# fail 1
+"""
+
+    def test_message_relevé(self):
+        m = PROVE.messages_tap(self.TAP)
+        self.assertEqual(len(m), 1)
+        self.assertEqual(m[0]['titre'], 'chaque section tient en entier')
+        self.assertIn('la liste fait 96 px, une ligne en demande 132', m[0]['message'])
+        self.assertIn('expected : true', m[0]['message'])
+
+    def test_message_dans_le_retour(self):
+        reason = ("code=1; compteurs={'tests': 2, 'pass': 1, 'fail': 1}; echecs=[\"chaque section tient en entier\"]; messages="
+                  + json.dumps(PROVE.messages_tap(self.TAP), ensure_ascii=False))
+        self.assertEqual(TURN.proof_details('tests', reason)[1], ['chaque section tient en entier'])
+        self.assertIn('96 px', TURN.proof_messages(reason)['chaque section tient en entier'])

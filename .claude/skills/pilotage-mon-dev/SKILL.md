@@ -65,6 +65,8 @@ Leçons du projet test « Salon Nuit d'Or » (22 décembre 2026) : réservation 
 | Quand retirer le lien du prototype ? | Règle de Zaki (23 déc.) | Il reste en ligne un mois au plus, même après la validation et la mise en ligne ; Zaki le retire avec « Retirer le lien du prototype » quand il a fini |
 | Deux corrections du plan épuisées, seulement des remarques moyennes ou mineures | Chaque revue ajoute des détails | Depuis le 23 déc., construction avec réserves acceptées (notées dans le plan), quel que soit le mode ; une remarque grave arrête toujours |
 | Remarque grave sur le sens de la demande (ex. menu des sections vs écrans séparés) | Demande interprétée trop largement | Une décision courte dans le plan (« seulement les sections de l'écran ouvert »), puis nouvelle revue |
+| Test en échec après trois tours, le constructeur corrige « à l'aveugle » | Avant le 23 déc., il ne recevait que le titre du test | Corrigé : il reçoit le message exact (attendu, obtenu) ; relancer avec une remarque ciblée si l'échec persiste |
+| Prototype qui montre une version en échec | Avant le 23 déc., la copie prenait l'arbre de travail | Corrigé : seul le commit enregistré est copié ; « Retirer le lien » puis « Remettre en ligne » recrée la copie propre |
 | Changement de nginx, systemd, `deploy.sh`, script root | Fichiers sensibles | Les signaler et attendre le feu vert de Zaki avant le déploiement |
 
 ## Message type pour l'exécuteur

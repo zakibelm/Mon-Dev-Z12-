@@ -95,6 +95,18 @@ class NomsDesEchecs(unittest.TestCase):
         self.assertEqual(titres, ['SC-002', 'fichier planning.test.cjs : erreur hors des tests (chargement ou erreur asynchrone)',
                                   'agenda du jour affiche qui travaille'])
 
+    def test_constructeur_recoit_le_message_exact(self):
+        saved = (TURN.read_proof_checks, TURN.contract_ids_for)
+        self.addCleanup(lambda: (setattr(TURN, 'read_proof_checks', saved[0]), setattr(TURN, 'contract_ids_for', saved[1])))
+        msg = [{'titre': 'chaque section tient en entier', 'message': 'Paramètres > Coiffeurs : 96 px pour une ligne de 132 px (tablette)'}]
+        TURN.read_proof_checks = lambda pid, report: [{'name': 'tests', 'status': 'fail',
+            'reason': "code=1; compteurs={'tests': 157, 'pass': 156, 'fail': 1}; echecs=[\"chaque section tient en entier\"]; messages="
+                      + json.dumps(msg, ensure_ascii=False)}]
+        TURN.contract_ids_for = lambda pid: set()
+        row = json.loads(TURN.feedback_text(PID, '/x/report.json', ['tests']))['resultats'][0]['tests_en_echec'][0]
+        self.assertEqual(row['titre'], 'chaque section tient en entier')
+        self.assertIn('96 px pour une ligne de 132 px', row['message'])
+
 
 class ImagesJointes(unittest.TestCase):
     """Bouton « + » de l'Atelier (23 déc. 2026) : l'image déposée par l'API est copiée dans assets/remarques/
