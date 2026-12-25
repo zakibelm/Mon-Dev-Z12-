@@ -29,3 +29,7 @@ Décision de Zaki : le lien du prototype reste en ligne un mois au plus, y compr
 ## D19 — Le testeur indépendant fonctionne sur les projets Full stack (25 déc. 2026)
 
 Le gel des tests autorise `node:sqlite` : Mon Dev impose SQLite aux projets, le juge doit pouvoir relire la base. Les autres modules hors liste restent refusés. Le banc donne au juge le point de démarrage réel (`SERVEUR_ENTREE`) et une copie inscriptible et jetable du projet, toujours sans réseau. Les règles du gel (modules, textes interdits, identifiants exigés) sont dans une seule source, `ops/lib/regles_juge.py`, lue par le gel et annoncée au testeur ; le gel reste aussi strict. Le testeur reste éteint (`/etc/mondev/testeur-enabled` absent) jusqu'à un essai réel réussi et la décision de Zaki.
+
+## D20 — En Full stack, le testeur indépendant juge le comportement du serveur (25 déc. 2026)
+
+Zaki a délégué ce choix (« la meilleure décision selon les bonnes pratiques »). Le juge travaille en boîte noire : HTTP, base de données, accès, redémarrage. Il ne lit plus la page ni les fichiers du projet. L'écran reste à la preuve « interface », dans un vrai navigateur, et aux tests du projet. Raison : deux constructions du salon bloquées par des fausses alertes tirées de la lecture du code. Contrepartie acceptée : plus de second regard automatique sur le code de la page. Le blocage en cas d'échec du juge ne change pas. Le mode Code ne change pas.

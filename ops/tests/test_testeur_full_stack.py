@@ -153,7 +153,8 @@ class GelEtGabarit(unittest.TestCase):
         texte = (OPS / 'lib' / 'testeur-gabarit.txt').read_text(encoding='utf-8')
         self.assertIn('SERVEUR_ENTREE', texte)
         self.assertNotIn('node src/index.js', texte)
-        self.assertIn('retire d\'abord les commentaires', texte)
+        self.assertEqual(texte.count('{{PORTEE}}'), 1)
+        self.assertIn('retire d\'abord les commentaires', regles_juge.portee(False))
         self.assertEqual(texte.count('{{PLAN}}'), 1)
         self.assertEqual(texte.count('{{REGLES}}'), 1)
 
@@ -213,6 +214,33 @@ class ReglesAnnoncees(unittest.TestCase):
         TESTEUR.TEMPLATE = OPS / 'lib' / 'testeur-gabarit.txt'
         texte = TESTEUR.prompt_for(modele.PID, p.gel, p.surcharges()).decode('utf-8')
         self.assertIn('type « exigence » : ' + ', '.join(exige) + '.', texte)
+
+
+class PorteeDuJuge(unittest.TestCase):
+    """Full stack : le juge vérifie le comportement du serveur, pas l'écriture de la page."""
+
+    def invite(self, mode):
+        import test_spec_kit as modele
+        p = modele.Projets(mode)
+        self.addCleanup(p.fermer)
+        self.addCleanup(setattr, TESTEUR, 'TEMPLATE', TESTEUR.TEMPLATE)
+        TESTEUR.TEMPLATE = OPS / 'lib' / 'testeur-gabarit.txt'
+        texte = TESTEUR.prompt_for(modele.PID, p.gel, p.surcharges()).decode('utf-8')
+        self.assertNotIn('{{', texte.split('--- CONTRAT (PLAN.md) ---')[0])
+        return texte.split('--- CONTRAT (PLAN.md) ---')[0]
+
+    def test_full_stack_boite_noire(self):
+        texte = self.invite('fullstack')
+        self.assertIn('Ne lis aucun fichier de PROJET', texte)
+        self.assertIn('accès refusé sans connexion', texte)
+        for ancien in ('lis index.html et vérifie', 'lecture seule des fichiers de PROJET', 'lectures de fichiers'):
+            self.assertNotIn(ancien, texte)
+
+    def test_mode_code_inchange(self):
+        texte = self.invite('code')
+        self.assertIn('lis index.html et vérifie un titre non vide', texte)
+        self.assertIn('lecture seule des fichiers de PROJET avec node:fs', texte)
+        self.assertNotIn('Ne lis aucun fichier de PROJET', texte)
 
 
 class TitresTransmis(unittest.TestCase):
