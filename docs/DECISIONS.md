@@ -25,3 +25,7 @@ Format : décision, justification, statut. Les décisions A1–A5 et C01–C12 d
 ## D18 — Le prototype reste en ligne un mois, retiré par Zaki (23 déc. 2026)
 
 Décision de Zaki : le lien du prototype reste en ligne un mois au plus, y compris après la validation, la livraison GitHub et la mise en ligne (Vercel ou domaine). Plus de retrait automatique. Quand le travail est fini, Zaki le retire avec « Retirer le lien du prototype » (projet validé) ou « Refuser et supprimer » (projet non validé). Remplace la partie « retrait à la livraison » de D16 ; le reste de D16 (lien public = domaine du client, adresse api jamais affichée) ne change pas.
+
+## D19 — Le testeur indépendant fonctionne sur les projets Full stack (25 déc. 2026)
+
+Le gel des tests autorise `node:sqlite` : Mon Dev impose SQLite aux projets, le juge doit pouvoir relire la base. Les autres modules hors liste restent refusés. Le banc donne au juge le point de démarrage réel (`SERVEUR_ENTREE`) et une copie inscriptible et jetable du projet, toujours sans réseau. Le testeur reste éteint (`/etc/mondev/testeur-enabled` absent) jusqu'à un essai réel réussi et la décision de Zaki.

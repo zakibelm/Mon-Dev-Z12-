@@ -34,6 +34,8 @@ ALLOWED = {
     'node:http', 'node:net', 'node:fs', 'node:fs/promises', 'node:path',
     'node:url', 'node:os', 'node:crypto', 'node:timers/promises',
     'node:readline', 'node:module',
+    # SQLite est imposé aux projets Full stack : le juge doit pouvoir relire la base (bac isolé, sans réseau).
+    'node:sqlite',
 }
 BLOCKED = (
     ('eval', r'\beval\s*\('), ('new Function', r'\bnew\s+Function\b'),

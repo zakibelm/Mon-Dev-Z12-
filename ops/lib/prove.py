@@ -441,12 +441,24 @@ def frozen_events(output, timed_out=False):
     return details
 
 
+FROZEN_JUDGE = '/tmp/frozen/conformite.test.js'
+FROZEN_REPORTER = '/proof/frozen-reporter.cjs'
+FROZEN_WORK = Path('/tmp/juge-projet')
+DEFAULT_ENTRY = 'src/index.js'
+
+
 def frozen_tests():
-    judge = '/tmp/frozen/conformite.test.js'
-    env = dict(os.environ, PROJET=str(P))
+    # Le juge ne connaît pas le code : le banc lui donne le point de démarrage réel du projet.
     try:
-        p = run(['/usr/bin/node', '--test', '--test-reporter=/proof/frozen-reporter.cjs', judge],
-                cwd=P/'serveur', timeout=140, env=env)
+        entry = server_entry()
+    except ProofError:
+        entry = DEFAULT_ENTRY
+    # Copie inscriptible : le serveur testé doit pouvoir créer sa base SQLite ; le projet reste intact.
+    work = writable_copy(FROZEN_WORK)
+    env = dict(os.environ, PROJET=str(work), SERVEUR_ENTREE=entry)
+    try:
+        p = run(['node', '--test', '--test-reporter=' + FROZEN_REPORTER, FROZEN_JUDGE],
+                cwd=work/'serveur', timeout=140, env=env)
     except subprocess.TimeoutExpired as error:
         return 'fail', json.dumps(frozen_events(error.output, True), ensure_ascii=False)
     value = frozen_events(p.stdout)
