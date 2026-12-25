@@ -5,10 +5,10 @@ Architecture fonctionnelle : validée (D9 figée). Rapport détaillé : `docs/re
 
 Mon-Dev-Z12 est la plateforme ; Claudex Loop est son moteur ; Assistant Frontend est une brique frontend utilisée telle quelle ; Claude Code et Codex développent et auditent l'ensemble.
 
-## Lot du 25 décembre 2026 : testeur indépendant en Full stack (D19)
+## Lot du 25 décembre 2026 : testeur indépendant en Full stack (D19, D20)
 
-- Fait et testé hors VPS : SQLite permis au juge, démarrage réel transmis, copie inscriptible jetable. Testeur toujours éteint.
-- Vérifié sur le VPS, sur une copie du salon : tests écrits, acceptés et lancés. Non vérifié : une construction complète avec le testeur allumé. Rapport : `docs/reports/2026-12-25-testeur-full-stack.md`.
+- Fait et déployé : SQLite permis au juge, démarrage réel transmis, copie inscriptible jetable, règles du gel annoncées au testeur, boîte noire en Full stack. Testeur allumé sur le VPS.
+- Vérifié sur le VPS : une construction complète du salon avec le testeur allumé (172 tests du projet sur 172, juge 13 sur 13, relecture APPROVED). Non vérifié : un nouveau projet créé de zéro avec le testeur allumé. Rapport : `docs/reports/2026-12-25-testeur-full-stack.md`.
 
 ## Lot du 21 décembre 2026 : design autonome et niveau front-end (D12)
 

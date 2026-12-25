@@ -42,8 +42,15 @@ Défaut trouvé : un titre sans deux-points (« EXIGENCE-05 REV-29 un seul élé
 |---|---|---|---|
 | 1 | 169 sur 172 | 27 sur 28 | Plan contradictoire (REV-31 « assertions identiques » contre le remplacement demandé) ; fausse alerte : chemin cité dans un titre pris pour un chargement |
 | 2 | 172 sur 172 | 23 sur 24 | Fausse alerte : « Aucun formulaire » alors que la preuve « interface » en a rempli un |
+| 3 (après D20) | 172 sur 172 | 13 sur 13 | Réussi au premier tour ; relecture du diff : APPROVED ; état « Solution construite » |
 
-Problème : le juge lisait le code de la page. Action : D20, boîte noire en Full stack. Résultat à mesurer au passage suivant.
+Problème : le juge lisait le code de la page. Action : D20, boîte noire en Full stack. Résultat : aucune fausse alerte au passage 3.
+
+Limite : 13 tests au lieu de 24. Le juge couvre moins d'exigences ; l'écran repose sur la preuve « interface » et les tests du projet.
+
+Défaut réel trouvé au passage 3 par la revue du plan (pas par le juge) : le compte de démonstration pouvait voir des fiches de vrais clients. Corrigé (REV-34, `serveur/app.js`), avec un test du projet mis à jour (REV-35).
+
+Leçon : une remarque « ne change rien » n'empêche pas la revue du plan de décider une correction. Toujours lire le diff avant de conclure.
 
 Leçon de pilotage : après le premier tour, le constructeur ne peut plus modifier les tests (garde-fou voulu). Un test périmé se remplace donc au premier tour, avec une décision explicite dans la remarque.
 
