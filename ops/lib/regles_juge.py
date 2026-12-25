@@ -64,6 +64,28 @@ def attendus(plan, accepted=(), spec=None):
     return expected
 
 
+# Portée du juge selon le mode. Mode Code (API seule) : HTTP et lecture de fichiers, comme avant.
+PORTEE_CODE = '\n'.join((
+    "- Un test ne doit échouer que sur un vrai écart. Quand tu lis du code ou du style, retire d'abord les commentaires, et accepte les écritures équivalentes (par exemple « overflow: hidden auto » vaut « overflow-y: auto »). Si toutes les écritures valides ne peuvent pas être reconnues par lecture de fichier, n'écris pas le test : statut partielle ou non_couverte, avec la raison.",
+    "- Teste les réserves acceptées et les exigences vérifiables par HTTP ou par lecture seule des fichiers de PROJET avec node:fs. Si seule une partie d'une exigence peut être vérifiée, utilise partielle et explique le reste. Réserve non_couverte aux points qu'aucune de ces deux méthodes ne peut vérifier. Laisse leurs tests vides et donne la raison pour non_couvertes.",
+    "- Pour les règles du contrat qui le demandent, lis index.html et vérifie un titre non vide avec un libellé français cohérent et un lien dont href vaut /sante. Recherche l'absence de la valeur de jeton de test réellement utilisée par le juge dans les fichiers de serveur/ (hors tests) et les scripts de démarrage du projet. N'affiche ni cette valeur ni le contenu de fichiers en cas d'échec. Dans serveur/tests, vérifie l'utilisation de node:test et compte les déclarations de test identifiables par lecture seule pour vérifier le minimum demandé. Si le nombre réel ne peut pas être établi statiquement, signale la limite. Reste dans PROJET, sans suivre de liens symboliques et sans écrire de fichier pour ces vérifications.",
+))
+# Full stack : boîte noire. Lire le code de la page donnait des fausses alertes qui bloquaient une solution
+# correcte (salon, 25 déc. 2026 : « Aucun formulaire » alors que la page les crée par script). La preuve
+# « interface » ouvre déjà la page dans un vrai navigateur.
+PORTEE_FULLSTACK = '\n'.join((
+    "- Tu juges le comportement du serveur, jamais l'écriture du code. Moyens permis : lancer le serveur, lui envoyer des requêtes HTTP, relire en lecture seule la base que tu lui as donnée, l'arrêter et le relancer (persistance, variables d'environnement prévues au contrat).",
+    "- Ne lis aucun fichier de PROJET : ni index.html, ni variantes, ni code, ni styles, ni tests du projet, ni documents. Ne déduis rien de la structure du HTML, du CSS ou du JavaScript reçus par HTTP : une page construite par script n'y montre pas ses formulaires. Sur une page reçue, vérifie seulement le statut, les en-têtes et l'absence d'une valeur secrète ou interdite par le contrat.",
+    "- L'écran (présence d'éléments, affichage, navigation, tailles, textes visibles) est vérifié ailleurs, dans un vrai navigateur. Une exigence d'écran, de code, de nommage, de tests du projet ou de documents est non_couverte, avec la raison « Vérifié par la preuve d'interface » ou « Hors comportement du serveur ». Beaucoup d'entrées non_couvertes est normal.",
+    "- Priorités : règles métier, validation des entrées et codes d'erreur, accès refusé sans connexion ou avec un mauvais jeton, données personnelles absentes des réponses publiques, conflits et doublons, persistance après redémarrage, mode production sans donnée de démonstration si le contrat le prévoit.",
+    "- Un test ne doit échouer que sur un vrai écart avec un comportement écrit dans le contrat. Si une exigence plus récente remplace une ancienne, seule la plus récente compte. Au moindre doute sur l'attente exacte, n'écris pas le test : partielle ou non_couverte, avec la raison.",
+))
+
+
+def portee(fullstack):
+    return PORTEE_FULLSTACK if fullstack else PORTEE_CODE
+
+
 def consignes(expected):
     """Texte ajouté aux consignes du testeur : les refus du gel, puis la liste exacte des identifiants."""
     lignes = [

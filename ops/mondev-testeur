@@ -142,9 +142,12 @@ def prompt_for(pid, root, overrides):
         raise Refus('Marqueur PLAN du gabarit invalide.')
     if template.count(b'{{REGLES}}') != 1:
         raise Refus('Marqueur REGLES du gabarit invalide.')
+    if template.count(b'{{PORTEE}}') != 1:
+        raise Refus('Marqueur PORTEE du gabarit invalide.')
     # Même calcul que le gel (plan, réserves acceptées, SPEC.md) : le modèle connaît la liste exigée.
     expected = regles_juge.attendus(texte, accepted if reserves_ok else (),
                                     spec[len(SPEC_SEPARATEUR):].decode('utf-8') if spec else None)
+    template = template.replace(b'{{PORTEE}}', regles_juge.portee(spec_kit.applicable(p)).encode('utf-8'))
     template = template.replace(b'{{REGLES}}', regles_juge.consignes(expected).encode('utf-8'))
     before, after = template.split(b'{{PLAN}}', 1)
     return before + plan + after + spec

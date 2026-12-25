@@ -36,6 +36,17 @@ Limite mesurée : sur 97 exigences du plan, 3 couvertes, 30 partielles, 64 non c
 
 Défaut trouvé : un titre sans deux-points (« EXIGENCE-05 REV-29 un seul élément… ») restait masqué. Corrigé, avec un test.
 
+## Première chaîne complète avec le testeur allumé (salon)
+
+| Passage | Tests du projet | Juge | Cause |
+|---|---|---|---|
+| 1 | 169 sur 172 | 27 sur 28 | Plan contradictoire (REV-31 « assertions identiques » contre le remplacement demandé) ; fausse alerte : chemin cité dans un titre pris pour un chargement |
+| 2 | 172 sur 172 | 23 sur 24 | Fausse alerte : « Aucun formulaire » alors que la preuve « interface » en a rempli un |
+
+Problème : le juge lisait le code de la page. Action : D20, boîte noire en Full stack. Résultat à mesurer au passage suivant.
+
+Leçon de pilotage : après le premier tour, le constructeur ne peut plus modifier les tests (garde-fou voulu). Un test périmé se remplace donc au premier tour, avec une décision explicite dans la remarque.
+
 ## Constat sur le salon
 
 « Construction en échec » est exact : la dernière demande (mention « Démo » masquée) échoue à 6 tests sur 172. La version validée et mise en ligne (`a8361a7`) réussit 170 tests sur 170 (un test d'affichage, REV-19, a échoué une fois sur trois passages).
