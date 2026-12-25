@@ -15,6 +15,7 @@ from pathlib import Path
 
 OPS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(OPS / 'lib'))
+sys.path.insert(0, str(OPS / 'tests'))
 
 
 def charger(nom, fichier):
@@ -27,6 +28,8 @@ def charger(nom, fichier):
 
 PROVE = charger('prove_testeur_fs', 'lib/prove.py')
 GEL = charger('gel_testeur_fs', 'mondev-gel-tests')
+TESTEUR = charger('testeur_testeur_fs', 'mondev-testeur')
+import regles_juge  # noqa: E402
 NODE = shutil.which('node')
 SQLITE = bool(NODE) and subprocess.run([NODE, '-e', "require('node:sqlite')"], capture_output=True).returncode == 0
 
@@ -152,6 +155,78 @@ class GelEtGabarit(unittest.TestCase):
         self.assertNotIn('node src/index.js', texte)
         self.assertIn('retire d\'abord les commentaires', texte)
         self.assertEqual(texte.count('{{PLAN}}'), 1)
+        self.assertEqual(texte.count('{{REGLES}}'), 1)
+
+
+class ReglesAnnoncees(unittest.TestCase):
+    """Tout ce que le gel refuse est annoncé au testeur, depuis une seule source."""
+
+    PID = 'p-20261225-000000-abcd'
+    PLAN = ('# Plan\n\n## Demande\nUne liste. REV-99 : cité ici, sans effet.\n\n## Exigences\n- [R-01] Ajouter.\n'
+            '\n[REV-29] **Mention masquée**\n\n## Réserves acceptées\n- REV-07 : petite réserve\n')
+
+    def invite(self, **ligne):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        (base / 'projets' / self.PID).mkdir(parents=True)
+        (base / 'gel').mkdir()
+        (base / 'projets' / self.PID / 'PLAN.md').write_text(self.PLAN, encoding='utf-8')
+        projet = {'id': self.PID, 'mode_eff': 'code', 'verdict': 'APPROVED', 'approval': '/x',
+                  'etat': 'revue_terminee', **ligne}
+        (base / 'turns.json').write_text(json.dumps({'projets': [projet]}), encoding='utf-8')
+        (base / 'settings.json').write_text(json.dumps({'testeur': 'claude'}), encoding='utf-8')
+        self.addCleanup(setattr, TESTEUR, 'TEMPLATE', TESTEUR.TEMPLATE)
+        TESTEUR.TEMPLATE = OPS / 'lib' / 'testeur-gabarit.txt'
+        texte = TESTEUR.prompt_for(self.PID, base / 'gel', {
+            'MONDEV_SETTINGS': str(base / 'settings.json'), 'MONDEV_TURNS': str(base / 'turns.json'),
+            'MONDEV_PROJECTS': str(base / 'projets')}).decode('utf-8')
+        return texte, GEL.plan_hash(self.PID, False, base / 'turns.json', base / 'projets')[3]
+
+    def test_modules_et_textes_interdits_annonces(self):
+        texte, _ = self.invite()
+        self.assertNotIn('{{REGLES}}', texte)
+        consignes = texte.split('--- CONTRAT (PLAN.md) ---')[0]
+        for nom in list(GEL.ALLOWED) + [n for n, _ in GEL.BLOCKED]:
+            self.assertIn(nom, consignes)
+
+    def test_la_liste_annoncee_est_celle_du_gel(self):
+        texte, exige = self.invite()
+        self.assertEqual(exige, {'R-01': 'exigence', 'REV-29': 'exigence', 'REV-07': 'reserve'})
+        self.assertIn('type « exigence » : R-01, REV-29.', texte)
+        self.assertIn('type « reserve » : REV-07.', texte)
+
+    def test_reserves_acceptees_a_la_revue(self):
+        texte, exige = self.invite(verdict='REVISE', remarques=[{'id': 'R-01', 'gravite': 'low'}],
+                                   reserves_acceptees=['R-01'])
+        self.assertEqual(exige['R-01'], 'reserve')
+        self.assertIn('type « reserve » : R-01, REV-07.', texte)
+
+    def test_attendus_comme_le_gel_avec_une_spec(self):
+        import test_spec_kit as modele
+        p = modele.Projets('fullstack')
+        self.addCleanup(p.fermer)
+        exige = GEL.plan_hash(modele.PID, False, p.etat, p.projets)[3]
+        self.assertIn('FR-001', exige)
+        self.assertEqual(regles_juge.attendus(modele.PLAN, (), modele.SPEC), exige)
+        self.addCleanup(setattr, TESTEUR, 'TEMPLATE', TESTEUR.TEMPLATE)
+        TESTEUR.TEMPLATE = OPS / 'lib' / 'testeur-gabarit.txt'
+        texte = TESTEUR.prompt_for(modele.PID, p.gel, p.surcharges()).decode('utf-8')
+        self.assertIn('type « exigence » : ' + ', '.join(exige) + '.', texte)
+
+
+class TitresTransmis(unittest.TestCase):
+    def test_identifiants_du_plan_lisibles_reste_filtre(self):
+        nom = PROVE.frozen_label({'title': 'EXIGENCE-08 REV-29 : jeton secret=abc123 /etc/passwd', 'line': 5})
+        self.assertEqual(nom['exigence'], 'EXIGENCE-08')
+        self.assertTrue(nom['nom'].startswith('EXIGENCE-08 REV-29 :'), nom)
+        for fuite in ('abc123', 'passwd'):
+            self.assertNotIn(fuite, nom['nom'])
+
+    def test_sans_identifiant_rien_de_plus(self):
+        nom = PROVE.frozen_label({'title': 'motdepasse123 : test', 'line': 5})
+        self.assertIsNone(nom['exigence'])
+        self.assertNotIn('motdepasse123', nom['nom'])
 
 
 if __name__ == '__main__':
