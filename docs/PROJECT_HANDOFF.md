@@ -8,7 +8,7 @@ Mon-Dev-Z12 est la plateforme ; Claudex Loop est son moteur ; Assistant Frontend
 ## Lot du 25 décembre 2026 : testeur indépendant en Full stack (D19)
 
 - Fait et testé hors VPS : SQLite permis au juge, démarrage réel transmis, copie inscriptible jetable. Testeur toujours éteint.
-- Non vérifié : un vrai passage du testeur après déploiement. Rapport : `docs/reports/2026-12-25-testeur-full-stack.md`.
+- Vérifié sur le VPS, sur une copie du salon : tests écrits, acceptés et lancés. Non vérifié : une construction complète avec le testeur allumé. Rapport : `docs/reports/2026-12-25-testeur-full-stack.md`.
 
 ## Lot du 21 décembre 2026 : design autonome et niveau front-end (D12)
 
