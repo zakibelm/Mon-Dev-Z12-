@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, '/usr/local/lib/mondev')
 import spec_kit  # noqa: E402
+from regles_juge import ALLOWED, BLOCKED, plan_trace_ids  # noqa: E402
 
 PROD = Path('/var/lib/mondev-tests-figes')
 STATE = Path('/var/lib/mondev-turns/turns.json')
@@ -29,21 +30,6 @@ JUDGE = 'conformite.test.js'
 TRACE_FILE = 'tracabilite.json'
 TRACE_LIMIT = 512 * 1024
 FROZEN_FILES = frozenset((JUDGE, JUDGE + '.sha256', 'manifeste.json'))
-ALLOWED = {
-    'node:test', 'node:assert', 'node:assert/strict', 'node:child_process',
-    'node:http', 'node:net', 'node:fs', 'node:fs/promises', 'node:path',
-    'node:url', 'node:os', 'node:crypto', 'node:timers/promises',
-    'node:readline', 'node:module',
-    # SQLite est imposé aux projets Full stack : le juge doit pouvoir relire la base (bac isolé, sans réseau).
-    'node:sqlite',
-}
-BLOCKED = (
-    ('eval', r'\beval\s*\('), ('new Function', r'\bnew\s+Function\b'),
-    ('fetch', r'\bfetch\s*\('), ('XMLHttpRequest', r'\bXMLHttpRequest\b'),
-    ('WebSocket', r'\bWebSocket\b'), ('execSync', r'\bexecSync\b'),
-    ('rmSync', r'\brmSync\b'), ('unlinkSync', r'\bunlinkSync\b'),
-    ('writeFileSync', r'\bwriteFileSync\b'), ('appendFileSync', r'\bappendFileSync\b'),
-)
 INSPECT = r'''
 const fs = require('node:fs');
 const acorn = require('internal/deps/acorn/acorn/dist/acorn');
@@ -207,37 +193,6 @@ def spec_hash(p, folder, expected):
     for identifier, kind in spec_kit.identifiants(text).items():
         expected.setdefault(identifier, kind)
     return sha(data)
-
-
-def plan_trace_ids(text, accepted):
-    expected = {}
-    fence = None
-    section = 'exigence'
-    for line in text.splitlines():
-        fenced = re.match(r'^\s*(\x60{3,}|~~~+)', line)
-        if fenced:
-            char = fenced[1][0]
-            if fence is None:
-                fence = char
-            elif fence == char:
-                fence = None
-            continue
-        if fence:
-            continue
-        heading = re.match(r'^#{1,2}\s+(.+?)\s*#*$', line)
-        if heading:
-            title = heading[1].strip().casefold()
-            section = ('demande' if title == 'demande' else
-                       'reserve' if title.startswith('réserves acceptées') else 'exigence')
-        found = re.match(r'^\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)?(?:\*\*)?'
-                         r'(?:\[([A-Z][A-Z0-9_]*-\d{1,4})\]|'
-                         r'([A-Z][A-Z0-9_]*-\d{1,4})(?=(?:\*\*)?\s*(?:[:—–]|\s-\s|$)))', line)
-        if found and section != 'demande':
-            identifier = found[1] or found[2]
-            if section == 'reserve' or identifier not in expected:
-                expected[identifier] = section
-    expected.update((identifier, 'reserve') for identifier in accepted)
-    return expected
 
 
 def validate_trace(blocks, titles, expected):

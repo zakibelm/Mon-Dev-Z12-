@@ -350,11 +350,16 @@ FROZEN_HTTP = (200, 201, 400, 401, 404, 405, 408, 413)
 FROZEN_COUNT_KEYS = ('tests','pass','fail','cancelled','skipped','todo')
 
 
+LABEL_ID = r'[A-Z][A-Z0-9_]{0,15}-[0-9]{1,4}'
+
+
 def frozen_label(event):
     label = event.get('title')
     if not isinstance(label, str) or len(label) > 160 or not label:
         return {'nom': f'Test ligne {event["line"]}', 'ligne': event['line'], 'exigence': None}
-    prefix = re.match(r'^(AUTH|API|HTTP|STATE|TEST|DEMANDE)-[0-9]{2,3}(?=\s*:)', label)
+    # Identifiants en tête du titre (REV-29, FR-001, EXIGENCE-08...) : ils viennent du plan, que le constructeur
+    # connaît. Masqués, il corrigeait à l'aveugle. Le reste du titre reste filtré.
+    prefix = re.match(r'^' + LABEL_ID + r'(?:[ ,]+' + LABEL_ID + r'){0,7}(?=\s*:)', label)
     suffix = label[prefix.end():] if prefix else label
     # Les libellés ne sont jamais une source de valeurs, d'arguments ou de chemins locaux.
     def safe_word(m):
@@ -376,7 +381,8 @@ def frozen_label(event):
         parts[i] = ''.join(chunks)
     safe = re.sub(r'(?:<valeur masquée>[ ,]+)+<valeur masquée>', '<valeur masquée>', ''.join(parts))
     safe = ((prefix[0] if prefix else '') + safe).strip()
-    return {'nom': safe[:180], 'ligne': event['line'], 'exigence': prefix[0] if prefix else None}
+    return {'nom': safe[:180], 'ligne': event['line'],
+            'exigence': re.match(LABEL_ID, prefix[0])[0] if prefix else None}
 
 
 def frozen_events(output, timed_out=False):

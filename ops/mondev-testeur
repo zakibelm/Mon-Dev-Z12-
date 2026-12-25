@@ -17,6 +17,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, '/usr/local/lib/mondev')
+import regles_juge  # noqa: E402
 import spec_kit  # noqa: E402
 
 DATA = Path('/var/lib/mondev-testeur')
@@ -133,12 +134,18 @@ def prompt_for(pid, root, overrides):
     if project.resolve(strict=True) != project:
         raise Refus('Chemin de projet invalide.')
     plan = lire(project/'PLAN.md', 200000)
-    plan.decode('utf-8', errors='strict')
+    texte = plan.decode('utf-8', errors='strict')
     demande(plan)
     spec = specification(p, project)
     template = lire(TEMPLATE, 200000)
     if template.count(b'{{PLAN}}') != 1:
         raise Refus('Marqueur PLAN du gabarit invalide.')
+    if template.count(b'{{REGLES}}') != 1:
+        raise Refus('Marqueur REGLES du gabarit invalide.')
+    # Même calcul que le gel (plan, réserves acceptées, SPEC.md) : le modèle connaît la liste exigée.
+    expected = regles_juge.attendus(texte, accepted if reserves_ok else (),
+                                    spec[len(SPEC_SEPARATEUR):].decode('utf-8') if spec else None)
+    template = template.replace(b'{{REGLES}}', regles_juge.consignes(expected).encode('utf-8'))
     before, after = template.split(b'{{PLAN}}', 1)
     return before + plan + after + spec
 
