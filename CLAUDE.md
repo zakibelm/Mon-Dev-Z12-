@@ -20,6 +20,8 @@ Ergonomie de toute interface construite ou corrigée (sections entières à l'é
 
 Pour piloter un projet de bout en bout avec l'exécuteur (étapes, arrêts prévus et solutions, messages types, validation à 95 %) : skill `.claude/skills/pilotage-mon-dev/SKILL.md`.
 
+Après tout changement de `apps/web` ou `apps/server`, essayer Mon Dev pour de vrai avant de dire que ça marche : skill `.claude/skills/verify/SKILL.md`.
+
 À lire avant un lot : `docs/SOP.md` (procédures, section 22 « Instructions permanentes »), `docs/PLAN_DIRECTEUR.md`, `docs/CRITERES_ACCEPTATION.md`. Avant une interface : `docs/REGLES-FRONTEND.md`. Avant ops ou sécurité : `docs/SECURITY.md`, `docs/FICHIERS_SENSIBLES_ET_RELECTURE.md`.
 
 ## Règles
