@@ -270,3 +270,38 @@ test('parcours réel : image jointe non servie refusée, puis acceptée une fois
     }
   }
 });
+
+// Tablette et téléphone (25 déc. 2026) : même solution, autres formes d'écran.
+function varianteFormat(prefixe, style, corps) {
+  const projet = fs.mkdtempSync(path.join(os.tmpdir(), prefixe));
+  fs.cpSync(path.join(__dirname, 'fixtures', 'fullstack-vivant'), projet, { recursive: true });
+  const index = path.join(projet, 'index.html');
+  fs.writeFileSync(index, fs.readFileSync(index, 'utf8').replace(/<\/head>/i, '<style>' + style + '</style></head>')
+    .replace(/<body([^>]*)>/i, '<body$1>' + corps));
+  return projet;
+}
+const CAS_FORMATS = [
+  ['menu trop large sur téléphone refusé', '.essai{display:flex;width:445px}', '<div class="essai">Menu</div>', /^telephone \(390 px\).*la page deborde de/],
+  ['bloc trop large dès la tablette refusé', '.essai{width:900px}', '<div class="essai">Bloc</div>', /^tablette \(820 px\).*la page deborde de/],
+  ['bouton coupé quand la page masque le débordement refusé', 'body{overflow-x:hidden}.essai{position:absolute;left:340px;top:0;width:120px}', '<button type="button" class="essai">Réserver</button>', /^telephone.*« Réserver » est coupe par le bord/],
+  ['menu fermé hors écran et liste qui défile acceptés', 'body{overflow-x:hidden}.tiroir{position:fixed;left:-300px;top:0;width:280px}.bande{overflow-x:auto;white-space:nowrap}.bande button{width:300px}', '<div class="tiroir"><button type="button">Fermé</button></div><div class="bande"><button type="button">Un</button><button type="button">Deux</button></div>', null],
+];
+CAS_FORMATS.forEach(([nom, style, corps, attendu], i) => {
+  test('parcours réel : ' + nom, { skip: SAUT }, async () => {
+    const port = 18441 + i;
+    const projet = varianteFormat('ui-format-', style, corps);
+    const enfant = await demarrer(projet, port);
+    try {
+      const r = prouver(port);
+      if (attendu) { assert.strictEqual(r.status, 'fail', r.reason); assert.match(r.reason, attendu); }
+      else {
+        assert.strictEqual(r.status, 'pass', r.reason);
+        assert.ok(r.details.formats_vus >= 4);
+        assert.strictEqual(r.details.formats_non_vus, 0);
+      }
+    } finally {
+      enfant.kill();
+      fs.rmSync(projet, { recursive: true, force: true });
+    }
+  });
+});

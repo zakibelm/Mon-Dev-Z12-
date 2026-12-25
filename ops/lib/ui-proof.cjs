@@ -8,11 +8,15 @@
 //  5. un formulaire cree une donnee (POST/PUT/PATCH api/ en 2xx), le formulaire se vide,
 //     et la donnee est relue apres rechargement ;
 //  6. API coupee : l'interface affiche une erreur claire et ne fait pas semblant d'enregistrer
-//     (aucun faux magasin dans le navigateur : localStorage, memoire...).
+//     (aucun faux magasin dans le navigateur : localStorage, memoire...) ;
+//  7. sur tablette et sur telephone, chaque ecran atteint tient dans la largeur : la page ne deborde pas
+//     et aucun titre, lien, bouton ou champ n'est coupe par le bord.
 // Sortie : une seule ligne JSON {status, reason, details} sur stdout.
 const crypto = require('node:crypto');
 
 const DELAI_TOTAL = 60000;
+const FORMATS = [['tablette', 820, 1180], ['telephone', 390, 844]];
+const DELAI_FORMATS = 15000;
 const TYPES_TEXTE = new Set(['', 'text', 'search', 'email', 'tel', 'url', 'number', 'date',
   'datetime-local', 'time', 'month', 'week', 'password']);
 
@@ -286,7 +290,72 @@ async function imagesAbsentes(page) {
   }).catch(() => []);
 }
 
+// Defaut de largeur de l'ecran affiche, ou null. Un menu ferme, entierement hors ecran, est normal ;
+// un element a cheval sur le bord est coupe, sauf dans une zone qui defile ou qui rogne expres (carrousel).
+function defautLargeur(page) {
+  return page.evaluate(() => {
+    const large = document.documentElement.clientWidth;
+    const rogne = (n) => /hidden|clip/.test(getComputedStyle(n).overflowX);
+    const trop = document.documentElement.scrollWidth - large;
+    if (trop > 1 && !rogne(document.documentElement) && !(document.body && rogne(document.body))) return 'la page deborde de ' + trop + ' px';
+    for (const n of document.querySelectorAll('h1, h2, h3, a[href], button, input, select, textarea')) {
+      const b = n.getBoundingClientRect();
+      if (b.width < 2 || b.height < 2 || b.right <= 1 || b.left >= large - 1) continue;
+      if (b.right <= large + 1 && b.left >= -1) continue;
+      const st = getComputedStyle(n);
+      if (st.visibility === 'hidden' || st.opacity === '0' || n.closest('[aria-hidden="true"], [inert]')) continue;
+      let zone = n.parentElement;
+      while (zone && zone !== document.body && getComputedStyle(zone).overflowX === 'visible') zone = zone.parentElement;
+      if (zone && zone !== document.body && zone !== document.documentElement) continue;
+      const nom = (n.innerText || n.getAttribute('aria-label') || n.getAttribute('name') || n.tagName).trim().replace(/\s+/g, ' ').slice(0, 40);
+      return '« ' + nom + ' » est coupe par le bord';
+    }
+    return null;
+  });
+}
+
+// Meme solution, autres formes d'ecran. L'ecran est rejoint en taille ordinateur, puis la fenetre est reduite :
+// un menu replie sur telephone n'empeche donc pas de le verifier. Budget de temps borne : ce qui n'a pas pu
+// etre regarde est compte dans « non_vus », jamais annonce comme reussi.
+async function verifierFormats(navigateur, url, ecrans, limite) {
+  const bilan = { vus: 0, non_vus: 0, defaut: null };
+  const origine = new URL(url).origin;
+  const contexte = await navigateur.newContext({ reducedMotion: 'reduce' });
+  try {
+    const page = await contexte.newPage();
+    page.setDefaultTimeout(5000);
+    page.on('dialog', (d) => d.accept().catch(() => {}));
+    await page.route('**/*', (route) => {
+      let o = null;
+      try { o = new URL(route.request().url()).origin; } catch { o = null; }
+      return o === origine || /^(data|blob):/.test(route.request().url()) ? route.continue() : route.abort();
+    });
+    for (const ecran of ecrans) {
+      if (Date.now() > limite) { bilan.non_vus += FORMATS.length; continue; }
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await atteindre(page, ecran, url, () => page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {}));
+      for (const [nom, width, height] of FORMATS) {
+        await page.setViewportSize({ width, height });
+        await page.waitForTimeout(250);
+        let defaut = await defautLargeur(page);
+        // Second regard : une animation d'entree peut encore etre en cours.
+        if (defaut) { await page.waitForTimeout(900); defaut = await defautLargeur(page); }
+        bilan.vus += 1;
+        if (defaut) {
+          const lieu = new URL(page.url()).hash || (ecran.candidat && ecran.candidat.texte) || 'accueil';
+          bilan.defaut = nom + ' (' + width + ' px), ecran ' + String(lieu).slice(0, 40) + ' : ' + defaut;
+          return bilan;
+        }
+      }
+    }
+    return bilan;
+  } finally {
+    await contexte.close().catch(() => {});
+  }
+}
+
 async function prouver(url, chromium) {
+  const debut = Date.now();
   const details = { donnees: 0, ecrans: 0, ecriture: null, liens_inertes: 0 };
   const origine = new URL(url).origin;
   const erreurs = [];
@@ -529,9 +598,15 @@ async function prouver(url, chromium) {
     } finally {
       await contexte.close().catch(() => {});
     }
+
+    // 7. Tablette et telephone.
+    const formats = await verifierFormats(navigateur, url, ecransForm, Math.min(Date.now() + DELAI_FORMATS, debut + DELAI_TOTAL - 12000));
+    details.formats_vus = formats.vus;
+    details.formats_non_vus = formats.non_vus;
+    if (formats.defaut) return { status: 'fail', reason: formats.defaut, details };
     return {
       status: 'pass',
-      reason: 'donnees api=' + details.donnees + '; ecrans=' + details.ecrans + '; ecriture ' + details.ecriture + ' relue apres rechargement; formulaire vide; API coupee : erreur affichee',
+      reason: 'donnees api=' + details.donnees + '; ecrans=' + details.ecrans + '; ecriture ' + details.ecriture + ' relue apres rechargement; formulaire vide; API coupee : erreur affichee; tablette et telephone : ' + formats.vus + ' vues sans element coupe' + (formats.non_vus ? ', ' + formats.non_vus + ' NON VERIFIEES (temps)' : ''),
       details,
     };
   } finally {
