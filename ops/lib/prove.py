@@ -359,7 +359,7 @@ def frozen_label(event):
         return {'nom': f'Test ligne {event["line"]}', 'ligne': event['line'], 'exigence': None}
     # Identifiants en tête du titre (REV-29, FR-001, EXIGENCE-08...) : ils viennent du plan, que le constructeur
     # connaît. Masqués, il corrigeait à l'aveugle. Le reste du titre reste filtré.
-    prefix = re.match(r'^' + LABEL_ID + r'(?:[ ,]+' + LABEL_ID + r'){0,7}(?=\s*:)', label)
+    prefix = re.match(r'^' + LABEL_ID + r'(?:[ ,]+' + LABEL_ID + r'){0,7}(?=\s|:|$)', label)
     suffix = label[prefix.end():] if prefix else label
     # Les libellés ne sont jamais une source de valeurs, d'arguments ou de chemins locaux.
     def safe_word(m):

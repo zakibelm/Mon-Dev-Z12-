@@ -223,6 +223,13 @@ class TitresTransmis(unittest.TestCase):
         for fuite in ('abc123', 'passwd'):
             self.assertNotIn(fuite, nom['nom'])
 
+    def test_titre_sans_deux_points(self):
+        # Titre réel de l'essai du 25 déc. sur le salon : tout l'identifiant était masqué.
+        nom = PROVE.frozen_label({'title': 'EXIGENCE-05 REV-29 un seul élément jeton=abc123', 'line': 5})
+        self.assertEqual(nom['exigence'], 'EXIGENCE-05')
+        self.assertTrue(nom['nom'].startswith('EXIGENCE-05 REV-29 '), nom)
+        self.assertNotIn('abc123', nom['nom'])
+
     def test_sans_identifiant_rien_de_plus(self):
         nom = PROVE.frozen_label({'title': 'motdepasse123 : test', 'line': 5})
         self.assertIsNone(nom['exigence'])
