@@ -431,10 +431,12 @@ def frozen_events(output, timed_out=False):
                   'cancelled' if e.get('cancelled') is True else
                   'pass' if event == 'test:pass' else 'fail')
         terminal[status] += 1
-        if status in ('fail','cancelled') and len(failures) < 20:
+        # Un test ignoré n'est pas une réussite : le banc le refuse déjà. Il doit donc être nommé, sinon le
+        # constructeur cherche à l'aveugle (TaxiGo, 26 déc. 2026 : deux constructions perdues).
+        if status in ('fail','cancelled','skipped','todo') and len(failures) < 20:
             item = frozen_label(e)
             item['nature'] = ('delai_demarrage' if e.get('startup') is True else
-                'annulation' if status == 'cancelled' else 'assertion' if e.get('assertion') is True else 'execution')
+                'annulation' if status == 'cancelled' else 'ignore' if status in ('skipped','todo') else 'assertion' if e.get('assertion') is True else 'execution')
             for name in ('attendu','obtenu'):
                 value = e.get(name)
                 item[name] = (value if type(value) is bool or
