@@ -33,3 +33,7 @@ Le gel des tests autorise `node:sqlite` : Mon Dev impose SQLite aux projets, le 
 ## D20 — En Full stack, le testeur indépendant juge le comportement du serveur (25 déc. 2026)
 
 Zaki a délégué ce choix (« la meilleure décision selon les bonnes pratiques »). Le juge travaille en boîte noire : HTTP, base de données, accès, redémarrage. Il ne lit plus la page ni les fichiers du projet. L'écran reste à la preuve « interface », dans un vrai navigateur, et aux tests du projet. Raison : deux constructions du salon bloquées par des fausses alertes tirées de la lecture du code. Contrepartie acceptée : plus de second regard automatique sur le code de la page. Le blocage en cas d'échec du juge ne change pas. Le mode Code ne change pas.
+
+## D21 — Le constructeur lance les tests du projet pendant son travail (26 déc. 2026)
+
+Accord de Zaki (« oui », 26 déc. 2026). Avant, toute commande `node` lui était refusée : il écrivait à l'aveugle et s'arrêtait devant une tâche risquée (TaxiGo, tâche 30). Il a maintenant droit à une seule commande de plus, exacte et sans option : `/usr/local/sbin/mondev-essais`. Elle copie le projet courant et lance ses tests dans le bac isolé du banc : sans réseau, projet en lecture seule, compte du constructeur, aucun privilège. Le droit est donné par `claude-wrapper`, en construction seulement ; la revue, la relecture et le testeur ne changent pas. `node`, `python` et le reste demeurent refusés. Le banc final reste le seul juge.

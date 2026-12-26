@@ -839,6 +839,14 @@ SUIVI_TACHES = ("Avant de terminer : coche dans TACHES.md chaque etape faite et 
                 "(premiere ligne `Progression : X/Y taches`, X = taches terminees) ; un suivi non tenu est signale.")
 
 
+# D21 : le constructeur Claude peut lancer les tests du projet, par cette seule commande (bac isolé du banc).
+ESSAIS_BIN = '/usr/local/sbin/mondev-essais'
+ESSAIS = ('Tu peux lancer les tests du projet pendant ton travail, avec cette commande exacte, seule et sans option : '
+          + ESSAIS_BIN + ' . Donne-lui un delai de 300000 ms. Elle lance toute la suite dans un bac isole, sans reseau, '
+          'et rend les compteurs et le message de chaque echec. Lance-la apres chaque tache et avant de terminer ; '
+          'corrige les echecs avant de passer a la tache suivante. Toute autre commande node ou python reste refusee.')
+
+
 THEME_RE = re.compile(r'^[^\x00-\x1f\x7f<>`]{1,200}$')
 
 
@@ -2281,6 +2289,7 @@ def feedback_text(pid, report, failed):
                                              'dans PLAN.md et SPEC.md, puis construis ce qui manque.')
         payload['resultats'].append(result)
     payload['suivi_des_taches'] = SUIVI_TACHES
+    payload['lancer_les_tests'] = 'Avant de terminer : ' + ESSAIS_BIN + ' (seule, sans option, delai 300000 ms).'
     payload['interdit'] = ('Ne modifie, ne supprime et ne renomme aucun fichier de test existant : '
                            'corrige le code applicatif. Toute modification des tests arrête la correction.')
     payload['si_aucun_changement'] = (
@@ -3008,7 +3017,10 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
     # Modifier le plan après la revue cassait l'approbation (« Plan changed after approval ») et bloquait le Full stack.
     stage_file = consignes_etape(pid, {0: CONTRAT, 1: FRONT1, 2: FRONT2}[stage]) if stage in (0, 1, 2) else None
     if stage is None and feedback is None and SECRETS_RETIRES.get(pid):
-        stage_file = consignes_etape(pid, SECRETS_CONSIGNE + '\n'.join('- %s, ligne %d (%s)' % t for t in SECRETS_RETIRES.pop(pid)))
+        stage_file = consignes_etape(pid, SECRETS_CONSIGNE + '\n'.join('- %s, ligne %d (%s)' % t for t in SECRETS_RETIRES.pop(pid))
+                                     + ('\n\n' + ESSAIS if bld == 'claude' else ''))
+    elif stage is None and feedback is None and bld == 'claude':
+        stage_file = consignes_etape(pid, ESSAIS)
     os.chmod(d, 0o2775)
     if feedback is not None and pid in SENSITIVE_ROUND:
         sensitive_before = SENSITIVE_ROUND[pid]
