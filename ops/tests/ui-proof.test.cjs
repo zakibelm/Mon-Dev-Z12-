@@ -305,3 +305,38 @@ CAS_FORMATS.forEach(([nom, style, corps, attendu], i) => {
     }
   });
 });
+
+// Création en plusieurs étapes (TaxiGo, 25 déc. 2026) : accueil sans champ texte, puis trois écrans et une écriture finale.
+function pageEtapes(envoi) {
+  return `<!doctype html><html lang="fr"><head><title>Étapes</title></head><body><nav><a href="#/">Accueil</a> <a href="#/liste">Liste</a></nav><main id="v"></main><script>
+const v=document.getElementById('v');let d={};
+async function rendu(){const h=location.hash||'#/';
+if(h==='#/liste'){v.innerHTML='<h1>Liste</h1>';try{const l=await (await fetch('api/v1/livres')).json();v.innerHTML+=l.map(x=>'<p>'+x.titre+'</p>').join('');}catch(e){v.innerHTML+='<p role="alert">Le serveur ne répond pas, réessayez.</p>';}return;}
+if(h==='#/')v.innerHTML='<h1>Réserver</h1><p id="p"></p><form data-s="#/deux"><input type="date" name="jour"><button>Calculer</button></form>';
+if(h==='#/deux')v.innerHTML='<h1>Trajet</h1><form data-s="#/prix"><input name="adresse"><input name="code_postal"><button>Continuer</button></form>';
+if(h==='#/prix')v.innerHTML='<h1>Prix</h1><button id="ok">Accepter ce prix</button>';
+if(h==='#/fin')v.innerHTML='<h1>Coordonnées</h1><form id="f"><input name="nom"><input type="checkbox" name="accord"><button>Envoyer</button></form>';
+const ok=document.getElementById('ok');if(ok)ok.onclick=()=>{location.hash='#/fin';};
+const f=v.querySelector('form');if(f)f.onsubmit=async(e)=>{e.preventDefault();Object.assign(d,Object.fromEntries(new FormData(f)));if(f.dataset.s){location.hash=f.dataset.s;return;}${envoi}};
+if(h==='#/'){try{const l=await (await fetch('api/v1/livres')).json();document.getElementById('p').textContent=l[0].titre;}catch(e){document.getElementById('p').textContent='Le serveur ne répond pas, réessayez.';}}}
+onhashchange=rendu;rendu();</script></body></html>`;
+}
+const ENVOI_REEL = "if(!d.accord||d.code_postal!=='J6A 1A1')return;await fetch('api/v1/livres',{method:'POST',body:JSON.stringify({titre:d.adresse,auteur:d.nom})});location.hash='#/liste';";
+for (const [nom, envoi, statut, motif, port] of [
+  ['réservation en plusieurs étapes acceptée', ENVOI_REEL, 'pass', /./, 18461],
+  ['parcours en étapes sans écriture refusé', "location.hash='#/liste';", 'fail', /n appelle aucune API/, 18462],
+  ['parcours en étapes refusé par l API', "await fetch('api/v1/livres',{method:'POST',body:'{}'});location.hash='#/liste';", 'fail', /refusee par l API/, 18463],
+]) {
+  test('parcours réel : ' + nom, { skip: SAUT }, async () => {
+    const projet = varianteTemoin('ui-etapes-', () => pageEtapes(envoi));
+    const enfant = await demarrer(projet, port);
+    try {
+      const r = prouver(port);
+      assert.strictEqual(r.status, statut, r.reason);
+      assert.match(r.reason, motif);
+    } finally {
+      enfant.kill();
+      fs.rmSync(projet, { recursive: true, force: true });
+    }
+  });
+}

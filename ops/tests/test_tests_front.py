@@ -110,12 +110,22 @@ class SecretsEtEchecs(unittest.TestCase):
         rx = re.compile(PROVE.RULES['secret_litteral'])
         for ligne, alerte in (("mot_de_passe: 'Indiquez le mot de passe.'", False),
                               ('password: "Entrez votre mot de passe :"', False),
+                              ("e.mot_de_passe = '12 caractères au moins.'", False),
+                              ("password: '12 chevaux bleus.'", True),
                               ("password: 'DemoSalon2026!'", True),
                               ("api_key: 'abcdefghijkl'", True),
                               ("password: 'correct horse battery'", True)):
             m = rx.search(ligne)
             self.assertTrue(m, ligne)
             self.assertEqual(not PROVE.est_phrase('secret_litteral', m.group(0)), alerte, ligne)
+
+    def test_titre_d_un_svg_n_est_pas_un_second_titre_de_page(self):
+        def page(corps, tete='<title>TaxiGo</title>'):
+            h = PROVE.Html(); h.feed('<!doctype html><html><head>' + tete + '</head><body>' + corps + '</body></html>'); h.close()
+            return h.tags['title'], h.ends['title']
+        self.assertEqual(page('<svg><title>Carte</title><path/></svg>'), (1, 1))
+        self.assertEqual(page('<title>Deux</title>'), (2, 2))
+        self.assertEqual(page('<svg><title>Carte</title></svg>', ''), (0, 0))
 
     def test_titres_des_tests_en_echec(self):
         tap = "not ok 1 - API-003 : refuse un creneau deja pris\n  ---\nnot ok 2 - tests/serveur/a.test.js\nok 3 - x\n"
