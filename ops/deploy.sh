@@ -65,6 +65,9 @@ put "$S/ops/systemd/mondev-conso.service" /etc/systemd/system/mondev-conso.servi
 put "$S/ops/systemd/mondev-conso.timer" /etc/systemd/system/mondev-conso.timer
 for f in package.json package-lock.json; do put "$S/ops/conso/$f" "/opt/mondev-conso/$f"; done
 
+# Mises a jour automatiques du systeme : ne pas couper une construction en cours.
+put "$S/ops/needrestart/mondev.conf" /etc/needrestart/conf.d/mondev.conf
+
 put "$S/ops/systemd/mondev-cloudcli.service" /etc/systemd/system/mondev-cloudcli.service
 put "$S/ops/cloudcli/cloudcli.env" /etc/mondev/cloudcli.env
 
