@@ -583,6 +583,13 @@
     function missionBlock(box, pr) {
       if (pr.espace !== 'autonome') { return; }
       var m = pr.mission || null, sec = el('div', 'at-mission'); box.appendChild(sec);
+      // Une étape tourne hors mission : l'ancien rapport et « Relancer la mission » feraient croire à un arrêt. La carte dit seulement ce qui se passe.
+      if ((pr.activite || /_en_cours$/.test(pr.etat || '')) && !(m && m.statut === 'en_cours')) {
+        var dep = pr.debut ? new Date(pr.debut) : null;
+        sec.appendChild(el('div', 'at-fort', LAB[pr.etat] || 'Étape en cours'));
+        sec.appendChild(el('div', 'at-empty', (dep && !isNaN(dep) ? 'Commencé à ' + dep.toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' }) + '. ' : '') + 'Mon Dev travaille : rien à relancer.'));
+        return;
+      }
       if (m) {
         sec.appendChild(el('div', 'at-fort', MST[m.statut] || m.statut));
         // Mission finie puis projet repris à la main : la carte le dit, l'ancien rapport ne passe plus pour l'état actuel.
