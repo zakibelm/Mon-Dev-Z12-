@@ -74,6 +74,7 @@ function valeurChamp(champ, marque, maintenant) {
     return { action: 'ignorer' };
   }
   if (type === 'email') return { action: 'remplir', valeur: COURRIEL_BANC };
+  if (/^(numero|num|no)[_-]?(civique|rue|porte)$/i.test(String(champ.nom || ''))) return { action: 'remplir', valeur: '435' };
   if (type === 'number') return { action: 'remplir', valeur: nombre(champ.min, champ.max) };
   if (type === 'date') return { action: 'remplir', valeur: dateFuture(champ.min, champ.max, maintenant) };
   if (type === 'datetime-local') {
@@ -84,7 +85,9 @@ function valeurChamp(champ, marque, maintenant) {
   if (type === 'tel') return { action: 'remplir', valeur: '5145550123' };
   if (type === 'url') return { action: 'remplir', valeur: 'https://exemple.ca' };
   // Adresse québécoise plausible : la marque n'est ni une ville ni un code postal.
-  if (/code[_-]?postal|postal[_-]?code/i.test(String(champ.nom || ''))) return { action: 'remplir', valeur: 'J6A 1A1' };
+  // Adresse publique réelle (hôtel de ville de Repentigny) : un site qui vérifie l'adresse doit pouvoir la trouver.
+  if (/code[_-]?postal|postal[_-]?code/i.test(String(champ.nom || ''))) return { action: 'remplir', valeur: 'J6A 2B6' };
+  if (/^(rue|nom[_-]?(de[_-]?)?rue|voie|street)$/i.test(String(champ.nom || ''))) return { action: 'remplir', valeur: 'boulevard Iberville' };
   if (/municipalit|^ville$|^city$/i.test(String(champ.nom || ''))) return { action: 'remplir', valeur: 'Repentigny' };
   if (type === 'password') return { action: 'remplir', valeur: 'Essai-banc-Mdp-2026' };
   if (TYPES_TEXTE.has(type) && champNumerique(champ)) {
