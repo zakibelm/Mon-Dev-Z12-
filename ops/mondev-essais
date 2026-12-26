@@ -1,0 +1,77 @@
+#!/usr/bin/python3 -I
+"""Tests du projet, lancés par le constructeur pendant son travail (D21, accord de Zaki du 26 déc. 2026).
+
+Aucune option, aucun privilège : la commande s'exécute avec le compte du constructeur. Elle copie le projet où elle
+est lancée, puis lance ses tests dans le même bac isolé que le banc (bwrap : sans réseau, projet en lecture seule).
+Le constructeur n'a droit qu'à cette commande exacte ; il ne lance jamais node ni python lui-même.
+"""
+import ast
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import tempfile
+
+ICI = Path(__file__).resolve().parent
+LIB = next((d for d in (Path('/usr/local/lib/mondev'), ICI / 'lib') if (d / 'proof_driver.py').is_file()), None)
+PROJETS = Path(os.environ.get('MONDEV_PROJECTS', '/srv/mondev-work/projects'))
+ID = re.compile(r'p-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}')
+
+
+def projet(ici):
+    """Racine du projet qui contient le dossier courant, ou None."""
+    base = PROJETS.resolve()
+    ici = Path(ici).resolve()
+    if base not in ici.parents:
+        return None
+    racine = base / ici.relative_to(base).parts[0]
+    return racine if ID.fullmatch(racine.name) and racine.is_dir() else None
+
+
+def resume(item):
+    """Texte court pour le constructeur : compteurs, puis chaque échec avec son message."""
+    raison = str(item.get('reason') or '')
+    compteurs = re.search(r'\{[\w\s\':,]*\}', raison)
+    try:
+        nombres = ast.literal_eval(compteurs[0]) if compteurs else {}
+    except (ValueError, SyntaxError):
+        nombres = {}
+    lignes = ['RÉSULTAT : ' + {'pass': 'RÉUSSI', 'warning': 'AVEC AVERTISSEMENT (test ignoré ou absent)'}.get(
+        item.get('status'), 'ÉCHEC') + ' ' + ', '.join('%s %s' % (k, v) for k, v in nombres.items())]
+    messages = []
+    if '; messages=' in raison:
+        try:
+            messages = json.loads(raison.split('; messages=', 1)[1])
+        except ValueError:
+            pass
+    for m in messages if isinstance(messages, list) else []:
+        if isinstance(m, dict):
+            lignes.append('- %s\n    %s' % (m.get('titre'), m.get('message')))
+    if len(lignes) == 1 and item.get('status') not in ('pass', 'warning'):
+        lignes.append(raison[:3000])
+    return '\n'.join(lignes)
+
+
+def main():
+    if len(sys.argv) > 1:
+        print('Cette commande ne prend aucune option.', file=sys.stderr)
+        return 2
+    racine = projet(os.getcwd())
+    if racine is None or LIB is None:
+        print('À lancer depuis le dossier d’un projet de Mon Dev.', file=sys.stderr)
+        return 2
+    sys.path.insert(0, str(LIB))
+    import proof_driver
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory(prefix='mondev-essais-', dir='/tmp') as tmp:
+        copie = Path(tmp) / 'project'
+        shutil.copytree(racine, copie, symlinks=True, ignore=shutil.ignore_patterns('.git', '__pycache__'))
+        item = proof_driver.run_check(copie, 'tests')
+    print(resume(item))
+    return 0 if item.get('status') in ('pass', 'warning') else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
