@@ -335,11 +335,20 @@ const prixDesAccueil = (html) => html
   .replace('<form data-s="#/deux"><input type="date" name="jour"><button>Calculer</button></form>',
     '<form data-s="#/fin" data-p="1"><input name="adresse"><input name="code_postal"><button>Continuer</button></form>')
   .replace("if(f.dataset.s){", "if(f.dataset.p)await fetch('api/v1/livres',{method:'POST',body:JSON.stringify({titre:'Prix calculé',auteur:'TaxiGo'})});if(f.dataset.s){");
+// TaxiGo tel que construit (26 déc. 2026) : le prix se calcule pendant la saisie (POST après une pause) et le bouton
+// reste désactivé jusqu'au résultat ; un code de rabais inconnu empêche d'avancer.
+const prixEnDirect = (bloque) => (html) => prixDesAccueil(html)
+  .replace('<input name="code_postal"><button>Continuer</button></form>\';\nif(h===\'#/deux\')',
+    '<input name="code_postal"><input name="code_rabais"><button type="submit" disabled>Réserver à ce prix</button></form>\';\nif(h===\'#/deux\')')
+  .replace('const f=v.querySelector', "const g=v.querySelector('form[data-p]');if(g){let t;g.oninput=()=>{const b=g.querySelector('button');b.disabled=true;clearTimeout(t);t=setTimeout(async()=>{await fetch('api/v1/livres',{method:'POST',body:JSON.stringify({titre:'Estimation',auteur:'TaxiGo'})});" +
+    (bloque ? '' : 'b.disabled=!!g.code_rabais.value;') + "},400);};}const f=v.querySelector");
 for (const [nom, envoi, statut, motif, port, adapter = (h) => h] of [
   ['réservation en plusieurs étapes acceptée', ENVOI_REEL, 'pass', /./, 18461],
   ['accueil caché dans la page et code de rabais facultatif', ENVOI_REEL, 'pass', /./, 18464, commeTaxigo],
   ['prix demandé dès l accueil, puis coordonnées et envoi', ENVOI_REEL, 'pass', /./, 18466, prixDesAccueil],
   ['prix demandé dès l accueil, mais envoi final refusé', "await fetch('api/v1/inconnu',{method:'POST',body:'{}'});", 'fail', /./, 18467, prixDesAccueil],
+  ['prix calculé en direct, bouton désactivé pendant le calcul', ENVOI_REEL, 'pass', /./, 18468, prixEnDirect(false)],
+  ['prix calculé en direct, mais bouton jamais activé : refusé', ENVOI_REEL, 'fail', /./, 18469, prixEnDirect(true)],
   ['code de rabais présent mais aucune écriture : refusé', "location.hash='#/liste';", 'fail', /n appelle aucune API/, 18465, commeTaxigo],
   ['parcours en étapes sans écriture refusé', "location.hash='#/liste';", 'fail', /n appelle aucune API/, 18462],
   ['parcours en étapes refusé par l API', "await fetch('api/v1/livres',{method:'POST',body:'{}'});location.hash='#/liste';", 'fail', /refusee par l API/, 18463],
