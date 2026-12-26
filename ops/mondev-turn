@@ -3196,16 +3196,21 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
 
 LIBS_FRONT = (('gsap/dist/gsap.min.js', 'gsap.min.js'), ('gsap/dist/ScrollTrigger.min.js', 'ScrollTrigger.min.js'),
               ('lenis/dist/lenis.min.js', 'lenis.min.js'))
+# Réserve : GSAP est déjà livré avec l'interface de Mon Dev (apps/web/vendor, installé par deploy.sh).
+LIBS_SITE = '/var/www/mondev-site/vendor'
+LIBS_RESERVE = ('gsap.min.js', 'ScrollTrigger.min.js')
 
 
 def livrer_libs(d):
     """Copie dans lib/ du projet les librairies de mouvement et les polices de l'assistant front-end, si elles y sont
-    installées : le prototype reste sans ressource externe tout en ayant ses animations. Rien n'est écrasé."""
+    installées ; sinon GSAP et ScrollTrigger viennent de la copie de Mon Dev (constat du 25 déc. 2026 : TaxiGo sans GSAP).
+    Le prototype reste sans ressource externe tout en ayant ses animations. Rien n'est écrasé."""
     nm = Path(FRONT) / 'node_modules'
     dest = Path(d) / 'lib'
-    if os.path.lexists(dest) or not nm.is_dir():
+    if os.path.lexists(dest):
         return []
     sources = [(nm / a, b) for a, b in LIBS_FRONT]
+    sources += [(Path(LIBS_SITE) / b, b) for b in LIBS_RESERVE]
     fs = nm / '@fontsource'
     if fs.is_dir() and not fs.is_symlink():
         for pkg in sorted(fs.iterdir())[:6]:
@@ -3216,6 +3221,8 @@ def livrer_libs(d):
     for src, nom in sources:
         if src.is_symlink() or not src.is_file() or src.stat().st_size > 2_000_000:
             continue
+        if nom in copies:
+            continue  # déjà fournie par l'assistant front-end : elle garde la priorité
         cible = dest / nom
         cible.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, cible)
