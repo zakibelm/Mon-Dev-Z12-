@@ -2109,7 +2109,7 @@ def frozen_detail(reason, plan_ids):
             if source == 'diagnostics':
                 nature = row.get('nature')
                 name['nature'] = nature if nature in (
-                    'assertion', 'annulation', 'delai_demarrage') else 'execution'
+                    'assertion', 'annulation', 'delai_demarrage', 'ignore') else 'execution'
                 for key in ('attendu','obtenu'):
                     datum = row.get(key)
                     name[key] = (datum if type(datum) is bool or
@@ -2275,6 +2275,10 @@ def feedback_text(pid, report, failed):
             extra = frozen_detail(entry.get('reason'), plan_ids)
             if extra:
                 result.update(extra)
+                if any(row.get('nature') == 'ignore' for row in extra.get('tests_en_echec', [])):
+                    result['test_ignore'] = ('Un test de nature « ignore » s’est arrêté sans rien vérifier : la '
+                                             'fonction qu’il cherche est absente ou introuvable. Relis son exigence '
+                                             'dans PLAN.md et SPEC.md, puis construis ce qui manque.')
         payload['resultats'].append(result)
     payload['suivi_des_taches'] = SUIVI_TACHES
     payload['interdit'] = ('Ne modifie, ne supprime et ne renomme aucun fichier de test existant : '
