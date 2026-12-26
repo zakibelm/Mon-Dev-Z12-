@@ -566,6 +566,24 @@ async function prouver(url, chromium) {
     }
     if (!marques.length) return { status: 'fail', reason: 'le formulaire n a aucun champ texte pour une donnee reconnaissable', details };
     if (reponse === undefined) reponse = await ecriture;
+    // Le premier envoi peut écrire une donnée intermédiaire (un prix, un panier) et mener à un autre formulaire :
+    // le parcours continue, et sa dernière écriture acceptée devient l'écriture à relire. Sinon (ou devant un petit
+    // formulaire de courriel, qui sert à revoir une donnée protégée), rien ne change.
+    if (reponse && reponse.status() >= 200 && reponse.status() < 300 && details.etapes === undefined) {
+      await page.waitForTimeout(400);
+      await calme();
+      const suite = await etat();
+      if (suite.hash !== ecranAvant.hash && await indexFormulaire(page, true) >= 0 && await indexFormulaireCourriel(page) < 0) {
+        const parcours = await parcourirEtapes(page, marque, reponses, calme, debut + 30000);
+        const derniere = parcours.ecritures[parcours.ecritures.length - 1];
+        if (derniere && derniere.statut >= 200 && derniere.statut < 300) {
+          details.etapes = parcours.etapes + 1;
+          marques = [...new Set([...marques, ...parcours.marques])];
+          champMarque = null;
+          reponse = { status: () => derniere.statut, url: () => new URL(derniere.chemin, url).href, request: () => ({ method: () => derniere.methode }) };
+        }
+      }
+    }
     if (!reponse) return { status: 'fail', reason: 'l envoi du formulaire n appelle aucune API relative (POST/PUT/PATCH api/)', details };
     const chemin = reponse.request().method() + ' ' + cheminApi(reponse.url(), url);
     details.ecriture = chemin + ' ' + reponse.status();

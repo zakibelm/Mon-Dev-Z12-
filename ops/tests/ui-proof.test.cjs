@@ -329,9 +329,17 @@ const commeTaxigo = (html) => html
   .replace('<h1>Prix</h1>', '<h1>Prix</h1><form id="r" data-s="#/prix"><label>Code de rabais <input name="code_rabais"></label><button>Appliquer</button></form>')
   .replace("catch(e){document.getElementById('p')", "catch(e){await new Promise((r)=>setTimeout(r,1500));document.getElementById('p')")
   .replace("if(f)f.onsubmit", "if(f&&f.id==='r')f.onsubmit=async(e)=>{e.preventDefault();await fetch('api/v1/rabais',{method:'POST',body:'{}'});};else if(f)f.onsubmit");
+// TaxiGo refondu (26 déc. 2026) : l'accueil écrit l'adresse et demande un prix (écriture intermédiaire, jamais relue),
+// puis un seul écran de coordonnées envoie la réservation.
+const prixDesAccueil = (html) => html
+  .replace('<form data-s="#/deux"><input type="date" name="jour"><button>Calculer</button></form>',
+    '<form data-s="#/fin" data-p="1"><input name="adresse"><input name="code_postal"><button>Continuer</button></form>')
+  .replace("if(f.dataset.s){", "if(f.dataset.p)await fetch('api/v1/livres',{method:'POST',body:JSON.stringify({titre:'Prix calculé',auteur:'TaxiGo'})});if(f.dataset.s){");
 for (const [nom, envoi, statut, motif, port, adapter = (h) => h] of [
   ['réservation en plusieurs étapes acceptée', ENVOI_REEL, 'pass', /./, 18461],
   ['accueil caché dans la page et code de rabais facultatif', ENVOI_REEL, 'pass', /./, 18464, commeTaxigo],
+  ['prix demandé dès l accueil, puis coordonnées et envoi', ENVOI_REEL, 'pass', /./, 18466, prixDesAccueil],
+  ['prix demandé dès l accueil, mais envoi final refusé', "await fetch('api/v1/inconnu',{method:'POST',body:'{}'});", 'fail', /./, 18467, prixDesAccueil],
   ['code de rabais présent mais aucune écriture : refusé', "location.hash='#/liste';", 'fail', /n appelle aucune API/, 18465, commeTaxigo],
   ['parcours en étapes sans écriture refusé', "location.hash='#/liste';", 'fail', /n appelle aucune API/, 18462],
   ['parcours en étapes refusé par l API', "await fetch('api/v1/livres',{method:'POST',body:'{}'});location.hash='#/liste';", 'fail', /refusee par l API/, 18463],
