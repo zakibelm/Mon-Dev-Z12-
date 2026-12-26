@@ -656,7 +656,13 @@ async function prouver(url, chromium) {
       if (faux) {
         return { status: 'fail', reason: 'API coupee : l interface fait semblant d enregistrer (faux magasin dans le navigateur)', details };
       }
-      if (!erreurVisible(await texteCoupe())) {
+      // Une page peut réessayer seule avant d'afficher l'erreur (TaxiGo : 1,5 s) : on lui laisse 5 s.
+      let vueErreur = erreurVisible(await texteCoupe());
+      for (let i = 0; i < 20 && !vueErreur; i++) {
+        await coupee.waitForTimeout(250);
+        vueErreur = erreurVisible(await texteCoupe());
+      }
+      if (!vueErreur) {
         return { status: 'fail', reason: 'API coupee : aucun message d erreur clair a l ecran', details };
       }
     } finally {

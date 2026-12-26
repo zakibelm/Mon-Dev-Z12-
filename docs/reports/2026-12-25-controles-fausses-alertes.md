@@ -18,4 +18,5 @@ Constat : 43 tests sur 43 réussis, mais « Interface vivante » en échec. Le p
 
 - L'accueil reste caché dans la page. Le banc écrivait dans ses champs, pas dans ceux de l'écran affiché. Ses repères sont maintenant effacés avant chaque remplissage.
 - Le banc prenait le champ facultatif « Code de rabais » pour l'étape à remplir. Il le laisse vide et avance. Un champ obligatoire est toujours rempli.
+- Serveur coupé : TaxiGo réessaie une fois après 1,5 s, puis affiche l'erreur. Le banc regardait après 0,8 s ; il attend maintenant jusqu'à 5 s. Sans message, il refuse toujours.
 - **Vérifié** : 24 essais sur 24 dans un vrai navigateur, dont deux nouveaux ; l'essai « accueil caché et code de rabais » échoue sans la correction. Un parcours qui n'écrit rien reste refusé.

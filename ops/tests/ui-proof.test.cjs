@@ -322,11 +322,12 @@ if(h==='#/'){try{const l=await (await fetch('api/v1/livres')).json();document.ge
 onhashchange=rendu;rendu();</script></body></html>`;
 }
 const ENVOI_REEL = "if(!d.accord||d.code_postal!=='J6A 1A1')return;await fetch('api/v1/livres',{method:'POST',body:JSON.stringify({titre:d.adresse,auteur:d.nom})});location.hash='#/liste';";
-// Comme TaxiGo : l'accueil reste caché dans la page, et l'écran du prix propose un code de rabais facultatif.
+// Comme TaxiGo : l'accueil reste caché dans la page, l'erreur de réseau s'affiche après un nouvel essai (1,5 s), et l'écran du prix propose un code de rabais facultatif.
 const commeTaxigo = (html) => html
   .replace('<main id="v">', '<div id="cache" hidden></div><main id="v">')
   .replace("if(h==='#/deux')", "if(h==='#/deux'){const x=v.querySelector('form');if(x)document.getElementById('cache').append(x);}if(h==='#/deux')")
   .replace('<h1>Prix</h1>', '<h1>Prix</h1><form id="r" data-s="#/prix"><label>Code de rabais <input name="code_rabais"></label><button>Appliquer</button></form>')
+  .replace("catch(e){document.getElementById('p')", "catch(e){await new Promise((r)=>setTimeout(r,1500));document.getElementById('p')")
   .replace("if(f)f.onsubmit", "if(f&&f.id==='r')f.onsubmit=async(e)=>{e.preventDefault();await fetch('api/v1/rabais',{method:'POST',body:'{}'});};else if(f)f.onsubmit");
 for (const [nom, envoi, statut, motif, port, adapter = (h) => h] of [
   ['réservation en plusieurs étapes acceptée', ENVOI_REEL, 'pass', /./, 18461],
