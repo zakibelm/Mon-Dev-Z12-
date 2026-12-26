@@ -72,6 +72,7 @@ Leçons du projet test « Salon Nuit d'Or » (22 décembre 2026) : réservation 
 | Testeur indépendant : « Gel des tests indépendants refusé » (code 4) | Avant le 25 déc., `node:sqlite` était refusé et le démarrage supposé `src/index.js` | Corrigé (D19) ; si ça revient, lire `detail_gel` dans `/root/mondev-testeur.log` |
 | Test périmé jamais remplacé, trois tours pour rien | Aux tours 2 et 3, le constructeur n'a pas le droit de toucher aux tests | Nouvelle remarque qui dit quel test remplacer, par quoi, « dès le premier tour », et qui lève toute décision contraire du plan |
 | Juge en échec sur un point d'écran | Avant le 25 déc., il lisait le code de la page | Corrigé (D20) : boîte noire en Full stack ; une nouvelle remarque fait réécrire le juge |
+| Animations sans GSAP, `lib/` absent du projet | Avant le 25 déc. (TaxiGo), GSAP venait seulement du `node_modules` de l'assistant front-end, non installé sur le serveur | Corrigé : la copie de Mon Dev (`apps/web/vendor`) sert de réserve ; un projet sans `lib/` la reçoit au passage suivant |
 | Changement de nginx, systemd, `deploy.sh`, script root | Fichiers sensibles | Les signaler et attendre le feu vert de Zaki avant le déploiement |
 
 ## Message type pour l'exécuteur

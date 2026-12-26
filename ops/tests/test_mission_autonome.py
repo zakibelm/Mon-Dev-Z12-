@@ -218,13 +218,30 @@ class NiveauFront(unittest.TestCase):
             (front / 'node_modules/gsap/dist/gsap.min.js').write_text('gsap')
             (front / 'node_modules/@fontsource/inter/files').mkdir(parents=True)
             (front / 'node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2').write_bytes(b'w')
-            saved = TURN.FRONT; TURN.FRONT = str(front)
+            saved = TURN.FRONT, TURN.LIBS_SITE; TURN.FRONT = str(front); TURN.LIBS_SITE = str(Path(t, 'absent'))
             try:
                 self.assertEqual(TURN.livrer_libs(str(d)), ['gsap.min.js', 'polices/inter-latin-400-normal.woff2'])
                 self.assertEqual((d / 'lib/gsap.min.js').read_text(), 'gsap')
                 self.assertEqual(TURN.livrer_libs(str(d)), [])
             finally:
-                TURN.FRONT = saved
+                TURN.FRONT, TURN.LIBS_SITE = saved
+
+    def test_livrer_libs_prend_gsap_de_mon_dev_sans_node_modules(self):
+        # Constat du 25 déc. 2026 (TaxiGo) : node_modules absent, le projet partait sans GSAP.
+        with tempfile.TemporaryDirectory() as t:
+            front, d = Path(t, 'front'), Path(t, 'projet'); front.mkdir(); d.mkdir()
+            saved = TURN.FRONT, TURN.LIBS_SITE
+            TURN.FRONT, TURN.LIBS_SITE = str(front), str(Path(__file__).resolve().parents[2] / 'apps/web/vendor')
+            try:
+                self.assertEqual(TURN.livrer_libs(str(d)), ['gsap.min.js', 'ScrollTrigger.min.js'])
+                self.assertIn('GSAP', (d / 'lib/gsap.min.js').read_text(encoding='utf-8')[:200])
+                (front / 'node_modules/gsap/dist').mkdir(parents=True)
+                (front / 'node_modules/gsap/dist/gsap.min.js').write_text('front')
+                d2 = Path(t, 'projet2'); d2.mkdir()
+                self.assertEqual(TURN.livrer_libs(str(d2)), ['gsap.min.js', 'ScrollTrigger.min.js'])
+                self.assertEqual((d2 / 'lib/gsap.min.js').read_text(), 'front')
+            finally:
+                TURN.FRONT, TURN.LIBS_SITE = saved
 
 
 if __name__ == '__main__':
