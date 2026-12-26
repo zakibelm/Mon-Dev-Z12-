@@ -114,6 +114,7 @@
       else { ctx.appendChild(document.createTextNode('Nouvelle demande : elle crée un projet.')); }
       if (ESPACE === 'autonome') { ctx.appendChild(el('div', 'at-empty', 'Espace Autonome : indique le thème de couleurs, puis, après la création du projet, clique « Lancer la mission autonome » : elle choisit seule le design et va jusqu’au prototype.')); }
       if (typeof remplirDossiers === 'function' && dsel) { dSig = ''; remplirDossiers(); }
+      if (typeof verrou === 'function') { verrou(); }
     }
     nbt.addEventListener('click', function () { newMode = !newMode; if (lastJ) { renderCards(lastJ); } else { updCtx(); } });
     // Deux niveaux avant d'écrire : le dossier (client, existant ou nouveau), puis le projet (existant ou nouveau).
@@ -172,7 +173,22 @@
     connectionLine.hidden = true;
     mrow.appendChild(connectionLine);
     var lastTurnsResponse = Date.now();
+    // Pendant une étape du projet ouvert, la zone d'écriture est grisée et sans effet : le serveur refuserait la remarque.
+    // Le texte déjà tapé reste. Un autre projet s'ouvre toujours par la liste de gauche.
+    var verrouille = false, texteVide = ta.placeholder;
+    function verrou() {
+      var pr = null; if (cur.pid && !newMode && lastJ) { lastJ.projets.forEach(function (p) { if (p.id === cur.pid) { pr = p; } }); }
+      var occupe = !!pr && (!!pr.activite || /_en_cours$/.test(pr.etat || ''));
+      if (occupe === verrouille) { return; }
+      verrouille = occupe;
+      [inp, mrow].forEach(function (z) {
+        z.classList.toggle('at-verrou', occupe);
+        z.querySelectorAll('button,select,input,textarea').forEach(function (x) { x.disabled = occupe; });
+      });
+      ta.placeholder = occupe ? 'Mon Dev travaille sur ce projet. Tu pourras écrire à la fin de l’étape.' : texteVide;
+    }
     function post() {
+      if (verrouille) { return; }
       var v = ta.value.trim(); if (!v) return; var tgt = (cur.pid && !newMode) ? cur.pid : null;
       var dossier = tgt ? '' : dossierChoisi();
       if (!tgt && (dsel.value === '' || (dsel.value === NOUV && !dossier))) { msgs.appendChild(el('div', 'at-msg at-sys', 'Choisis d’abord le dossier du projet, ou crée un nouveau dossier.')); dsel.focus(); return; }
@@ -197,8 +213,8 @@
       }).then(function (r) {
         msgs.appendChild(el('div', 'at-msg at-sys', r.status === 202 && tgt ? "✓ Remarque ajoutée au plan du projet ouvert. Rien de payant ne tourne. Pour une autre demande, clique Nouveau projet." : r.status === 202 ? 'Projet créé : le plan est prêt. Clique sur « Lancer la revue » juste en dessous.' : r.status === 409 ? 'Une demande est déjà en cours, réessaie dans un instant.' : r.status === 413 ? 'Demande trop longue pour le serveur : raccourcis-la (4 000 caractères au plus).' : r.status === 422 ? 'Demande refusée : texte vide ou trop long (4 000 caractères au plus), dossier ou thème invalide.' : 'La demande n’a pas pu être enregistrée.'));
         if (r.status === 202) { ta.value = ''; tin.value = ''; jointes = []; peindreJointes(); setTimeout(loadTurns, 2500); }
-        send.disabled = false; msgs.scrollTop = msgs.scrollHeight;
-      }).catch(function (e) { msgs.appendChild(el('div', 'at-msg at-sys', e && e.message && !/fetch|network/i.test(e.message) ? 'Image non envoyée : ' + e.message + ' La remarque n’est pas partie.' : 'Erreur réseau.')); send.disabled = false; });
+        send.disabled = verrouille; msgs.scrollTop = msgs.scrollHeight;
+      }).catch(function (e) { msgs.appendChild(el('div', 'at-msg at-sys', e && e.message && !/fetch|network/i.test(e.message) ? 'Image non envoyée : ' + e.message + ' La remarque n’est pas partie.' : 'Erreur réseau.')); send.disabled = verrouille; });
     }
     send.addEventListener('click', post);
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); post(); } });
@@ -620,6 +636,7 @@
             setTimeout(loadTurns, 1500);
           });
         });
+        if (chemin === 'mission-stop') { b.setAttribute('data-libre', '1'); }
         zone.appendChild(b);
       }
       if (m && m.statut === 'en_cours') { box.missionActive = true; bouton('Arrêter la mission', 'mission-stop'); }
@@ -883,12 +900,15 @@
         var sg = [modeEditable(pr), pr.zip_disponible === true, pr.etat, pr.phase, pr.message, JSON.stringify(pr.activite), JSON.stringify(pr.bilan), JSON.stringify(pr.diagnostic_echec), JSON.stringify(pr.sensibles), JSON.stringify(pr.relecture), pr.rapport_preuves, pr.dernier_refus && pr.dernier_refus.date, pr.dernier_refus && pr.dernier_refus.motif, pr.contrat, pr.verdict, pr.mode, pr.modeEff, pr.variante, pr.direction, JSON.stringify(pr.mission), pr.fin, pr.debut].join('|');
         if (cards[pr.id] && cards[pr.id].sig === sg) { return; }
         var nb = renderCard(pr); nb.sig = sg;
+        // Étape en cours : aucun bouton de la carte n'agit, sauf l'arrêt de la mission.
+        if (nb.running) { nb.querySelectorAll('button:not([data-libre]),select,input,textarea').forEach(function (x) { x.disabled = true; }); }
         var avant = cards[pr.id];
         if (cards[pr.id] && cards[pr.id].parentNode) { cards[pr.id].parentNode.removeChild(cards[pr.id]); }
         msgs.appendChild(nb); cards[pr.id] = nb; msgs.scrollTop = msgs.scrollHeight;
         vie('carte', nb, avant);
       });
       paintRail(j);
+      verrou();
     }
     function updateTurnsConnection(now) {
       var minutes = Math.max(0, Math.floor((now - lastTurnsResponse) / 60e3));

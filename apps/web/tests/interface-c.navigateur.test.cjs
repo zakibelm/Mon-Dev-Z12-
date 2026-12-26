@@ -125,15 +125,33 @@ test('mission finie, construction en cours : une seule information, aucun bouton
     assert.match(await carte.innerText(), /Construction en cours/);
     assert.doesNotMatch(await carte.innerText(), /REVISE|Mission bloquée/);
     assert.equal(await page.getByRole('button', { name: /Relancer la mission/ }).count(), 0);
-    if (process.env.CAPTURE) await page.screenshot({ path: process.env.CAPTURE + '-pendant.png' });
+    // Tout est grisé et sans effet : un clic forcé ne part pas au serveur (Zaki, 26 déc. 2026).
+    await page.locator('#at-projet-choix').evaluate((e) => { if (!e.disabled) throw new Error('liste Projet active'); });
+    const zone = page.getByRole('textbox', { name: 'Message pour la boucle' });
+    assert.ok(await zone.isDisabled());
+    assert.match(await zone.getAttribute('placeholder'), /Mon Dev travaille/);
+    const actifs = await page.locator('.at-carte button:enabled, .at-carte select:enabled').count();
+    assert.equal(actifs, 0, 'commande encore active dans la carte');
+    const envois = [];
+    page.on('request', (q) => { if (q.method() === 'POST') envois.push(q.url()); });
+    for (const b of await page.locator('.at-carte button, .at-saisie button, button:has-text("Envoyer")').all()) { await b.click({ force: true, timeout: 1000 }).catch(() => {}); await b.evaluate((e) => e.click()); }
+    assert.deepStrictEqual(envois, []);
+    if (process.env.CAPTURE) { await page.waitForTimeout(1500); await page.screenshot({ path: process.env.CAPTURE + '-pendant.png' }); }
     // L'étape finie en échec : le rapport et le bouton reviennent.
     projet.etat = 'construction_echec';
     await ouvrir();
     await page.getByRole('button', { name: /Relancer la mission/ }).first().waitFor({ timeout: 10000 });
+    assert.ok(await zone.isEnabled());
+    // Fin d'étape sans recharger : la zone se libère seule et le texte tapé reste.
+    await zone.fill('Texte gardé');
+    projet.etat = 'construction_en_cours'; await page.waitForFunction(() => document.querySelector('textarea').disabled, null, { timeout: 30000 });
+    projet.etat = 'construction_echec'; await page.waitForFunction(() => !document.querySelector('textarea').disabled, null, { timeout: 30000 });
+    assert.equal(await zone.inputValue(), 'Texte gardé');
     // Mission en cours : son suivi et son arrêt restent.
     projet.etat = 'construction_en_cours'; mission.statut = 'en_cours';
     await ouvrir();
     await page.getByRole('button', { name: /Arrêter la mission/ }).first().waitFor({ timeout: 10000 });
+    assert.ok(await page.getByRole('button', { name: /Arrêter la mission/ }).first().isEnabled());
   } finally {
     await nav.close(); srv.close();
   }
