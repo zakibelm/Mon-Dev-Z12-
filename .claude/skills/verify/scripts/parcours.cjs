@@ -154,7 +154,7 @@ async function main() {
   });
   await controle('Remarque de 3 500 caractères : acceptée, ou refusée avec la vraie limite', async (page) => {
     await ouvrir(page); await ecrire(page, 'a'.repeat(3500)); await envoyer(page);
-    await page.waitForFunction(() => /Remarque ajoutée|Demande refusée|trop longue|Erreur réseau/.test(document.querySelector('.at-msgs').textContent));
+    await page.waitForFunction(() => /Remarque ajoutée|Remarque refusée|Demande refusée|trop longue|Erreur réseau/.test(document.querySelector('.at-msgs').textContent));
     const t = await page.locator('.at-msgs').innerText();
     attendre(/Remarque ajoutée/.test(t) || /3 000/.test(t), 'refusée, mais le message annonce une autre limite que celle du serveur (3 000)');
   });

@@ -97,7 +97,7 @@ test('interface C : chargement, projet, prototype vivant, Appliquer mes remarque
 test('mission finie, construction en cours : une seule information, aucun bouton de relance', { skip: NAV ? false : 'navigateur du banc absent' }, async () => {
   const mission = { statut: 'bloquee', debut: '2026-12-26T03:00:00Z', fin: '2026-12-26T04:00:00Z', etapes: 3, budget: 6, journal: [{ texte: 'Étape 1 : construction de la solution.' }],
     rapport: { verifie: [], non_verifie: [], points_faibles: [], a_revoir: ['Relecture du diff : REVISE, remarques à corriger.'] } };
-  const projet = { ...PROJET, espace: 'autonome', etat: 'construction_en_cours', phase: 'complet', message: 'Construction en cours (un seul tour de Claude).', bilan: null, debut: '2026-12-26T18:12:45Z', mission };
+  const projet = { ...PROJET, espace: 'autonome', etat: 'construction_en_cours', phase: 'complet', message: 'Construction en cours (un seul tour de Claude).', bilan: null, diagnostic_echec: { code: 'preuves_projet_echec', action: 'Consulter les contrôles en échec et corriger le projet.' }, debut: '2026-12-26T18:12:45Z', mission };
   const srv = http.createServer((q, r) => {
     const u = new URL(q.url, 'http://x');
     if (u.pathname.startsWith('/api/')) {
@@ -125,6 +125,7 @@ test('mission finie, construction en cours : une seule information, aucun bouton
     assert.match(await carte.innerText(), /Construction en cours/);
     assert.doesNotMatch(await carte.innerText(), /REVISE|Mission bloquée/);
     assert.equal(await page.getByRole('button', { name: /Relancer la mission/ }).count(), 0);
+    assert.equal(await page.getByText('Consulter les contrôles en échec').count(), 0, 'conseil d’un échec passé affiché pendant le travail');
     // Tout est grisé et sans effet : un clic forcé ne part pas au serveur (Zaki, 26 déc. 2026).
     await page.locator('#at-projet-choix').evaluate((e) => { if (!e.disabled) throw new Error('liste Projet active'); });
     const zone = page.getByRole('textbox', { name: 'Message pour la boucle' });
@@ -142,6 +143,7 @@ test('mission finie, construction en cours : une seule information, aucun bouton
     await ouvrir();
     await page.getByRole('button', { name: /Relancer la mission/ }).first().waitFor({ timeout: 10000 });
     assert.ok(await zone.isEnabled());
+    assert.ok(await page.getByText('Consulter les contrôles en échec').count() > 0);
     // Fin d'étape sans recharger : la zone se libère seule et le texte tapé reste.
     await zone.fill('Texte gardé');
     projet.etat = 'construction_en_cours'; await page.waitForFunction(() => document.querySelector('textarea').disabled, null, { timeout: 30000 });
