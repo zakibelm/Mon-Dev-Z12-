@@ -159,6 +159,8 @@ function resultat(status, reason, details) {
 // Remplit le formulaire n° index de la page ; renvoie les marques saisies et le champ qui porte la marque.
 async function remplirFormulaire(page, index, marque, cocherTout) {
     const champs = await page.evaluate((index) => {
+      // Un écran précédent peut rester caché dans la page : ses repères feraient écrire dans le mauvais champ.
+      document.querySelectorAll('[data-banc-champ]').forEach((x) => x.removeAttribute('data-banc-champ'));
       const form = document.querySelectorAll('form')[index];
       const visibleEl = (x) => !!(x.offsetWidth || x.offsetHeight || x.getClientRects().length);
       const groupes = new Set();
@@ -211,8 +213,11 @@ function localiser(page, c) {
 
 // Formulaire de creation de l ecran : celui qui a le plus de champs texte visibles, hors formulaires
 // de recherche (role="search", ou seulement des champs type=search), ou -1.
-function indexFormulaire(page) {
-  return page.evaluate((types) => {
+// sansRabais : ignore aussi un formulaire dont tous les champs texte visibles, non obligatoires, sont un code de rabais.
+function indexFormulaire(page, sansRabais) {
+  return page.evaluate(([types, sansRabais]) => {
+    const rabais = (x) => !x.required && /rabais|promo|coupon/i.test((x.getAttribute('name') || '') + ' ' + (x.id || '') + ' ' +
+      (x.getAttribute('aria-label') || '') + ' ' + (x.labels && x.labels[0] ? x.labels[0].textContent : ''));
     const visibleEl = (x) => !!(x.offsetWidth || x.offsetHeight || x.getClientRects().length);
     const forms = Array.from(document.querySelectorAll('form'));
     let meilleur = -1;
@@ -223,10 +228,11 @@ function indexFormulaire(page) {
       const textes = Array.from(f.querySelectorAll('input, textarea')).filter((x) =>
         visibleEl(x) && (x.tagName === 'TEXTAREA' || types.includes((x.getAttribute('type') || '').toLowerCase())));
       if (!textes.length || textes.every((x) => (x.getAttribute('type') || '').toLowerCase() === 'search')) continue;
+      if (sansRabais && textes.every(rabais)) continue;
       if (textes.length > score) { score = textes.length; meilleur = i; }
     }
     return meilleur;
-  }, [...TYPES_TEXTE]).catch(() => -1);
+  }, [[...TYPES_TEXTE], !!sansRabais]).catch(() => -1);
 }
 
 // Courriel saisi par le banc dans tout champ de courriel (à la création comme pour relire une donnée protégée).
@@ -281,7 +287,7 @@ async function parcourirEtapes(page, marque, reponses, calme, limite) {
   const vue = () => page.evaluate(() => location.hash + '|' + (document.body ? document.body.innerText : '')).catch(() => '');
   while (etapes < ETAPES_MAX && Date.now() < limite) {
     const avant = await vue();
-    const n = await indexFormulaire(page);
+    const n = await indexFormulaire(page, true);
     if (n >= 0) {
       const r = await remplirFormulaire(page, n, marque, true);
       r.marques.forEach((m) => marques.add(m));

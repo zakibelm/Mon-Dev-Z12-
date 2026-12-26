@@ -11,3 +11,11 @@ Constat : construction complète de TaxiGo refusée par quatre contrôles, dont 
 - **Vérifié** : 22 essais sur 22 dans un vrai navigateur, dont trois nouveaux parcours en étapes (un accepté, deux refusés) ; 275 tests Python, 1 ignoré, aucun échec.
 - **Non vérifié** : le banc du serveur sur TaxiGo lui-même.
 - **Reste à corriger dans TaxiGo** (vrais défauts) : erreur 500 après refus puis expiration ; bouton « Calculer mon prix » 35 px sous l'écran à 390 × 844.
+
+## Suite : parcours de TaxiGo arrêté à la deuxième étape
+
+Constat : 43 tests sur 43 réussis, mais « Interface vivante » en échec. Le parcours a été rejoué sur une copie de TaxiGo.
+
+- L'accueil reste caché dans la page. Le banc écrivait dans ses champs, pas dans ceux de l'écran affiché. Ses repères sont maintenant effacés avant chaque remplissage.
+- Le banc prenait le champ facultatif « Code de rabais » pour l'étape à remplir. Il le laisse vide et avance. Un champ obligatoire est toujours rempli.
+- **Vérifié** : 24 essais sur 24 dans un vrai navigateur, dont deux nouveaux ; l'essai « accueil caché et code de rabais » échoue sans la correction. Un parcours qui n'écrit rien reste refusé.
