@@ -33,6 +33,10 @@ test('valeurs des champs selon leur type', () => {
   assert.strictEqual(U.valeurChamp({ tag: 'input', type: 'date', max: '2026-12-20' }, m, jour).valeur, '2026-12-20');
   assert.strictEqual(U.valeurChamp({ tag: 'input', type: 'time' }, m).valeur, '10:00');
   assert.strictEqual(U.valeurChamp({ tag: 'input', type: 'time', min: '13:30' }, m).valeur, '13:30');
+  // Adresse en cases séparées : une vraie adresse publique, jamais la marque.
+  for (const [nom, type, valeur] of [['numero_civique', 'text', '435'], ['numero_civique', 'number', '435'], ['rue', 'text', 'boulevard Iberville'], ['ville', 'text', 'Repentigny'], ['code_postal', 'text', 'J6A 2B6']]) {
+    assert.deepStrictEqual(U.valeurChamp({ tag: 'input', type, nom }, m), { action: 'remplir', valeur });
+  }
   assert.deepStrictEqual(U.valeurChamp({ tag: 'select', options: [{ value: '' }, { value: 'b', disabled: true }, { value: 'c' }] }, m), { action: 'choisir', valeur: 'c' });
   assert.deepStrictEqual(U.valeurChamp({ tag: 'select', options: [{ value: '' }] }, m), { action: 'ignorer' });
   assert.deepStrictEqual(U.valeurChamp({ tag: 'input', type: 'checkbox', required: true }, m), { action: 'cocher' });
@@ -321,7 +325,7 @@ const f=v.querySelector('form');if(f)f.onsubmit=async(e)=>{e.preventDefault();Ob
 if(h==='#/'){try{const l=await (await fetch('api/v1/livres')).json();document.getElementById('p').textContent=l[0].titre;}catch(e){document.getElementById('p').textContent='Le serveur ne répond pas, réessayez.';}}}
 onhashchange=rendu;rendu();</script></body></html>`;
 }
-const ENVOI_REEL = "if(!d.accord||d.code_postal!=='J6A 1A1')return;await fetch('api/v1/livres',{method:'POST',body:JSON.stringify({titre:d.adresse,auteur:d.nom})});location.hash='#/liste';";
+const ENVOI_REEL = "if(!d.accord||d.code_postal!=='J6A 2B6')return;await fetch('api/v1/livres',{method:'POST',body:JSON.stringify({titre:d.adresse,auteur:d.nom})});location.hash='#/liste';";
 // Comme TaxiGo : l'accueil reste caché dans la page, l'erreur de réseau s'affiche après un nouvel essai (1,5 s), et l'écran du prix propose un code de rabais facultatif.
 const commeTaxigo = (html) => html
   .replace('<main id="v">', '<div id="cache" hidden></div><main id="v">')
