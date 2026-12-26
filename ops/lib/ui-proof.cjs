@@ -65,6 +65,8 @@ function valeurChamp(champ, marque, maintenant) {
     const option = choix.find((o) => /repentigny/i.test(o.texte || '')) || choix[0];
     return option ? { action: 'choisir', valeur: String(option.value) } : { action: 'ignorer' };
   }
+  // Code de rabais facultatif : un visiteur sans code le laisse vide.
+  if (!champ.required && /rabais|promo|coupon/i.test(String(champ.nom || ''))) return { action: 'ignorer' };
   if (tag === 'textarea') return texte(champ, marque);
   if (type === 'checkbox') return champ.required ? { action: 'cocher' } : { action: 'ignorer' };
   if (type === 'radio') return champ.premierDuGroupe ? { action: 'cocher' } : { action: 'ignorer' };
@@ -195,6 +197,19 @@ async function remplirFormulaire(page, index, marque, cocherTout) {
     return { marques, champMarque: premier ? premier.i : null };
 }
 
+// Une page peut calculer pendant la saisie (un prix en direct) et garder son bouton d'envoi désactivé jusqu'au résultat.
+// Comme un visiteur, le banc attend la fin de ce calcul avant d'envoyer ; sinon il prendrait l'estimation pour l'envoi.
+// Un bouton qui reste désactivé n'est pas forcé : l'envoi n'écrit rien, et le contrôle échoue.
+async function laisserCalculer(page, index, calme) {
+  await page.waitForTimeout(700);
+  await calme();
+  await page.waitForFunction((i) => {
+    const form = document.querySelectorAll('form')[i];
+    const bouton = form && form.querySelector('button[type="submit"], input[type="submit"], button:not([type])');
+    return !bouton || (!bouton.disabled && bouton.getAttribute('aria-disabled') !== 'true');
+  }, index, { timeout: 4000 }).catch(() => {});
+}
+
 async function envoyer(page, index) {
   await page.evaluate((i) => {
     const form = document.querySelectorAll('form')[i];
@@ -291,6 +306,7 @@ async function parcourirEtapes(page, marque, reponses, calme, limite) {
     if (n >= 0) {
       const r = await remplirFormulaire(page, n, marque, true);
       r.marques.forEach((m) => marques.add(m));
+      await laisserCalculer(page, n, calme);
       await envoyer(page, n);
     } else {
       const boutons = page.locator('button:visible, a[href]:visible').filter({ hasText: AVANCER });
@@ -543,6 +559,7 @@ async function prouver(url, chromium) {
     if (!formulaire) return { status: 'fail', reason: 'aucun formulaire pour créer une donnée', details };
     const marque = marqueur();
     let { marques, champMarque } = await remplirFormulaire(page, formulaire.index, marque);
+    await laisserCalculer(page, formulaire.index, calme);
     const ecranAvant = await etat();
     const ecriture = page.waitForResponse((r) => ['POST', 'PUT', 'PATCH'].includes(r.request().method()) && !!cheminApi(r.url(), url), { timeout: 8000 }).catch(() => null);
     await envoyer(page, formulaire.index);
