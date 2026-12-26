@@ -211,7 +211,7 @@
       envoiPieces.then(function (noms) {
       return fetch(tgt ? '/api/turns/' + tgt + '/note' : '/api/turns/plan', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(tgt ? Object.assign({ text: v }, noms.length ? { pieces: noms } : {}) : Object.assign({ text: v, mode: msel.value, espace: ESPACE, dossier: dossier }, theme ? { theme: theme } : {})) });
       }).then(function (r) {
-        msgs.appendChild(el('div', 'at-msg at-sys', r.status === 202 && tgt ? "✓ Remarque ajoutée au plan du projet ouvert. Rien de payant ne tourne. Pour une autre demande, clique Nouveau projet." : r.status === 202 ? 'Projet créé : le plan est prêt. Clique sur « Lancer la revue » juste en dessous.' : r.status === 409 ? 'Une demande est déjà en cours, réessaie dans un instant.' : r.status === 413 ? 'Demande trop longue pour le serveur : raccourcis-la (4 000 caractères au plus).' : r.status === 422 ? 'Demande refusée : texte vide ou trop long (4 000 caractères au plus), dossier ou thème invalide.' : 'La demande n’a pas pu être enregistrée.'));
+        msgs.appendChild(el('div', 'at-msg at-sys', r.status === 202 && tgt ? "✓ Remarque ajoutée au plan du projet ouvert. Rien de payant ne tourne. Pour une autre demande, clique Nouveau projet." : r.status === 202 ? 'Projet créé : le plan est prêt. Clique sur « Lancer la revue » juste en dessous.' : r.status === 409 ? 'Une demande est déjà en cours, réessaie dans un instant.' : r.status === 413 ? 'Demande trop longue pour le serveur : raccourcis-la (' + (tgt ? '3 000' : '4 000') + ' caractères au plus).' : r.status === 422 ? (tgt ? 'Remarque refusée : texte vide ou trop long (3 000 caractères au plus).' : 'Demande refusée : texte vide ou trop long (4 000 caractères au plus), dossier ou thème invalide.') : 'La demande n’a pas pu être enregistrée.'));
         if (r.status === 202) { ta.value = ''; tin.value = ''; jointes = []; peindreJointes(); setTimeout(loadTurns, 2500); }
         send.disabled = verrouille; msgs.scrollTop = msgs.scrollHeight;
       }).catch(function (e) { msgs.appendChild(el('div', 'at-msg at-sys', e && e.message && !/fetch|network/i.test(e.message) ? 'Image non envoyée : ' + e.message + ' La remarque n’est pas partie.' : 'Erreur réseau.')); send.disabled = verrouille; });
@@ -722,7 +722,8 @@
       tete.appendChild(el('span', 'at-pastille', PH[pr.phase] && pr.etat === 'construit' ? PH[pr.phase] : (LAB[pr.etat] || pr.etat)));
       box.appendChild(tete);
       if (pr.message) { box.appendChild(el('div', 'at-empty at-message', pr.message)); }
-      if (pr.diagnostic_echec && typeof pr.diagnostic_echec.action === 'string') {
+      // Conseil d'un échec passé : inutile, et trompeur, pendant qu'une nouvelle étape tourne.
+      if (!pr.activite && !/_en_cours$/.test(pr.etat || '') && pr.diagnostic_echec && typeof pr.diagnostic_echec.action === 'string') {
         box.appendChild(el('div', 'at-empty', pr.diagnostic_echec.action));
       }
       if (pr.dernier_refus && typeof pr.dernier_refus.motif === 'string') {
