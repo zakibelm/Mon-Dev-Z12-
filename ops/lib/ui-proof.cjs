@@ -61,7 +61,8 @@ function valeurChamp(champ, marque, maintenant) {
   const tag = String(champ && champ.tag || '').toLowerCase();
   const type = String(champ && champ.type || '').toLowerCase();
   if (tag === 'select') {
-    const option = (champ.options || []).find((o) => o && !o.disabled && String(o.value).trim() !== '');
+    const choix = (champ.options || []).filter((o) => o && !o.disabled && String(o.value).trim() !== '');
+    const option = choix.find((o) => /repentigny/i.test(o.texte || '')) || choix[0];
     return option ? { action: 'choisir', valeur: String(option.value) } : { action: 'ignorer' };
   }
   if (tag === 'textarea') return texte(champ, marque);
@@ -80,6 +81,9 @@ function valeurChamp(champ, marque, maintenant) {
   if (type === 'time') return { action: 'remplir', valeur: heure(champ.min, champ.max) };
   if (type === 'tel') return { action: 'remplir', valeur: '5145550123' };
   if (type === 'url') return { action: 'remplir', valeur: 'https://exemple.ca' };
+  // Adresse québécoise plausible : la marque n'est ni une ville ni un code postal.
+  if (/code[_-]?postal|postal[_-]?code/i.test(String(champ.nom || ''))) return { action: 'remplir', valeur: 'J6A 1A1' };
+  if (/municipalit|^ville$|^city$/i.test(String(champ.nom || ''))) return { action: 'remplir', valeur: 'Repentigny' };
   if (type === 'password') return { action: 'remplir', valeur: 'Essai-banc-Mdp-2026' };
   if (TYPES_TEXTE.has(type) && champNumerique(champ)) {
     return { action: 'remplir', valeur: /ann[ée]e|year/i.test(String(champ.nom || '')) ? '2020' : nombre(champ.min, champ.max) };
@@ -153,7 +157,7 @@ function resultat(status, reason, details) {
 
 
 // Remplit le formulaire n° index de la page ; renvoie les marques saisies et le champ qui porte la marque.
-async function remplirFormulaire(page, index, marque) {
+async function remplirFormulaire(page, index, marque, cocherTout) {
     const champs = await page.evaluate((index) => {
       const form = document.querySelectorAll('form')[index];
       const visibleEl = (x) => !!(x.offsetWidth || x.offsetHeight || x.getClientRects().length);
@@ -169,14 +173,14 @@ async function remplirFormulaire(page, index, marque) {
           inputmode: x.getAttribute('inputmode') || '', pattern: x.getAttribute('pattern') || '',
           nom: x.getAttribute('name') || x.id || '',
           utilisable: visibleEl(x) && !x.disabled && !x.readOnly,
-          options: x.tagName === 'SELECT' ? Array.from(x.options).map((o) => ({ value: o.value, disabled: o.disabled })) : [],
+          options: x.tagName === 'SELECT' ? Array.from(x.options).map((o) => ({ value: o.value, disabled: o.disabled, texte: o.text })) : [],
         };
       });
     }, index);
     const marques = [];
     for (const champ of champs) {
       if (!champ.utilisable) continue;
-      const choix = valeurChamp(champ, marque);
+      const choix = cocherTout && champ.type === 'checkbox' ? { action: 'cocher' } : valeurChamp(champ, marque);
       const loc = page.locator('[data-banc-champ="' + champ.i + '"]').first();
       try {
         if (choix.action === 'remplir') await loc.fill(choix.valeur, { timeout: 2000 });
@@ -263,6 +267,41 @@ async function atteindre(page, ecran, accueil, attendre) {
   await cible.click({ timeout: 3000 }).catch(() => {});
   await page.waitForTimeout(300);
   await attendre();
+}
+
+// Création en plusieurs étapes (TaxiGo, 25 déc. 2026 : trajet, besoins, prix, coordonnées). Depuis l'écran courant,
+// remplit et envoie chaque formulaire, ou clique le bouton qui avance, jusqu'à ce que plus rien n'avance.
+// Renvoie {etapes, marques, ecritures} ; ecritures = appels POST/PUT/PATCH de l'API, avec leur statut.
+const AVANCER = /^\s*(continuer|suivant|accepter|j.accepte|confirmer|valider|envoyer|r[ée]server|calculer)/i;
+const ETAPES_MAX = 8;
+async function parcourirEtapes(page, marque, reponses, calme, limite) {
+  const debut = reponses.length;
+  const marques = new Set();
+  let etapes = 0;
+  const vue = () => page.evaluate(() => location.hash + '|' + (document.body ? document.body.innerText : '')).catch(() => '');
+  while (etapes < ETAPES_MAX && Date.now() < limite) {
+    const avant = await vue();
+    const n = await indexFormulaire(page);
+    if (n >= 0) {
+      const r = await remplirFormulaire(page, n, marque, true);
+      r.marques.forEach((m) => marques.add(m));
+      await envoyer(page, n);
+    } else {
+      const boutons = page.locator('button:visible, a[href]:visible').filter({ hasText: AVANCER });
+      let clique = false;
+      for (let i = 0; i < Math.min(await boutons.count().catch(() => 0), 6) && !clique; i++) {
+        const b = boutons.nth(i);
+        if (await b.evaluate((x) => !!x.closest('header, nav, footer, [role="dialog"]') || x.disabled).catch(() => true)) continue;
+        clique = await b.click({ timeout: 2000 }).then(() => true, () => false);
+      }
+      if (!clique) break;
+    }
+    await page.waitForTimeout(400);
+    await calme();
+    if (await vue() === avant) break;
+    etapes += 1;
+  }
+  return { etapes, marques: [...marques], ecritures: reponses.slice(debut).filter((r) => ['POST', 'PUT', 'PATCH'].includes(r.methode)) };
 }
 
 async function imagesAbsentes(page) {
@@ -497,11 +536,30 @@ async function prouver(url, chromium) {
     }
     if (!formulaire) return { status: 'fail', reason: 'aucun formulaire pour créer une donnée', details };
     const marque = marqueur();
-    const { marques, champMarque } = await remplirFormulaire(page, formulaire.index, marque);
-    if (!marques.length) return { status: 'fail', reason: 'le formulaire n a aucun champ texte pour une donnee reconnaissable', details };
+    let { marques, champMarque } = await remplirFormulaire(page, formulaire.index, marque);
+    const ecranAvant = await etat();
     const ecriture = page.waitForResponse((r) => ['POST', 'PUT', 'PATCH'].includes(r.request().method()) && !!cheminApi(r.url(), url), { timeout: 8000 }).catch(() => null);
     await envoyer(page, formulaire.index);
-    const reponse = await ecriture;
+    // Sans donnée reconnaissable, ou si l'envoi mène à un autre écran sans écrire : c'est la première étape d'un parcours.
+    let reponse = marques.length ? await Promise.race([ecriture, page.waitForTimeout(1500).then(() => undefined)]) : undefined;
+    if (reponse === undefined) {
+      await page.waitForTimeout(400);
+      await calme();
+      const suite = await etat();
+      if (suite.hash !== ecranAvant.hash || suite.adresse !== ecranAvant.adresse) {
+        const parcours = await parcourirEtapes(page, marque, reponses, calme, debut + 30000);
+        details.etapes = parcours.etapes + 1;
+        const refusee = parcours.ecritures.find((r) => r.statut < 200 || r.statut >= 300);
+        if (refusee) return { status: 'fail', reason: 'ecriture refusee par l API a l etape ' + details.etapes + ' : ' + refusee.methode + ' ' + refusee.chemin + ' ' + refusee.statut, details };
+        if (!parcours.ecritures.length) return { status: 'fail', reason: 'le parcours en ' + details.etapes + ' etape(s) n appelle aucune API relative (POST/PUT/PATCH api/)', details };
+        marques = [...new Set([...marques, ...parcours.marques])];
+        champMarque = null;
+        const derniere = parcours.ecritures[parcours.ecritures.length - 1];
+        reponse = { status: () => derniere.statut, url: () => new URL(derniere.chemin, url).href, request: () => ({ method: () => derniere.methode }) };
+      }
+    }
+    if (!marques.length) return { status: 'fail', reason: 'le formulaire n a aucun champ texte pour une donnee reconnaissable', details };
+    if (reponse === undefined) reponse = await ecriture;
     if (!reponse) return { status: 'fail', reason: 'l envoi du formulaire n appelle aucune API relative (POST/PUT/PATCH api/)', details };
     const chemin = reponse.request().method() + ' ' + cheminApi(reponse.url(), url);
     details.ecriture = chemin + ' ' + reponse.status();

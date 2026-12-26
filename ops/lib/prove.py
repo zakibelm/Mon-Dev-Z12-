@@ -64,10 +64,14 @@ class Html(html.parser.HTMLParser):
         self.active=None
         self.script_type=''
         self.doctypes=0
+        self.svg=0
     def handle_decl(self, decl):
         self.doctypes+=decl.strip().lower()=='doctype html'
     def handle_starttag(self, name, attrs):
-        self.tags[name]+=1
+        if name=='svg':
+            self.svg+=1
+        # Le <title> d'un dessin SVG est son titre accessible, pas celui de la page (carte de TaxiGo, 25 déc. 2026).
+        self.tags['svg:title' if name=='title' and self.svg else name]+=1
         attrs=dict(attrs)
         if attrs.get('id'):
             self.ids.add(attrs['id'])
@@ -91,7 +95,9 @@ class Html(html.parser.HTMLParser):
         for value in re.findall(r"""url\(\s*['"]?([^)'"\s]+)""",css,re.I):
             self.refs.append(('style','url',value))
     def handle_endtag(self, name):
-        self.ends[name]+=1
+        self.ends['svg:title' if name=='title' and self.svg else name]+=1
+        if name=='svg' and self.svg:
+            self.svg-=1
         if name==self.active:
             text=''.join(self.fragment)
             if name=='script' and self.script_type in ('','module','text/javascript','application/javascript'):
@@ -162,8 +168,9 @@ RULES={
  'secret_litteral':r"""(?i)\b(?:password|mot[_-]?de[_-]?passe|api[_-]?key|client[_-]?secret|access[_-]?token|[A-Z0-9_]+_API_KEY)\b\s*[:=]\s*["'][^"'\n]{8,}["']""",
 }
 # Texte d'interface, pas un secret : phrase qui commence par une majuscule suivie de minuscules, contient un espace
-# et finit par une ponctuation (ex. « Indiquez le mot de passe. »). Un mot de passe réel reste signalé.
-PHRASE = re.compile(r'''["']\s*[A-ZÀ-Ý][a-zà-ÿ]+\s[^"'\n]*[.!?…:]\s*["']$''')
+# et finit par une ponctuation (ex. « Indiquez le mot de passe. »). Même chose pour une consigne de longueur
+# (« 12 caractères au moins. », TaxiGo, 25 déc. 2026). Un mot de passe réel reste signalé.
+PHRASE = re.compile(r'''["']\s*(?:[A-ZÀ-Ý][a-zà-ÿ]+|\d{1,3}\scaractères)\s[^"'\n]*[.!?…:]\s*["']$''')
 
 
 def est_phrase(kind, texte):

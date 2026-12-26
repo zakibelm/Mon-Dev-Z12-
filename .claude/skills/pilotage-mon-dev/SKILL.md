@@ -73,6 +73,7 @@ Leçons du projet test « Salon Nuit d'Or » (22 décembre 2026) : réservation 
 | Test périmé jamais remplacé, trois tours pour rien | Aux tours 2 et 3, le constructeur n'a pas le droit de toucher aux tests | Nouvelle remarque qui dit quel test remplacer, par quoi, « dès le premier tour », et qui lève toute décision contraire du plan |
 | Juge en échec sur un point d'écran | Avant le 25 déc., il lisait le code de la page | Corrigé (D20) : boîte noire en Full stack ; une nouvelle remarque fait réécrire le juge |
 | Animations sans GSAP, `lib/` absent du projet | Avant le 25 déc. (TaxiGo), GSAP venait seulement du `node_modules` de l'assistant front-end, non installé sur le serveur | Corrigé : la copie de Mon Dev (`apps/web/vendor`) sert de réserve ; un projet sans `lib/` la reçoit au passage suivant |
+| Contrôle des secrets en échec sur un message d'écran, « structure html » en échec à cause d'une carte SVG, « aucun champ texte » sur une réservation en étapes | Avant le 25 déc. (TaxiGo), trois fausses alertes du banc | Corrigé : consigne de longueur reconnue, titre SVG ignoré, parcours en plusieurs étapes suivi jusqu'à l'écriture. **Ne pas relancer une construction avant de corriger une fausse alerte de secret** : le fichier signalé serait remis à sa version précédente |
 | Changement de nginx, systemd, `deploy.sh`, script root | Fichiers sensibles | Les signaler et attendre le feu vert de Zaki avant le déploiement |
 
 ## Message type pour l'exécuteur
