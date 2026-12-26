@@ -182,27 +182,40 @@ def echecs_tap(text, limite=10):
     # Node 20+ : un fichier n'apparaît en « not ok » que s'il échoue hors de ses tests (erreur au chargement,
     # exception asynchrone, sortie anormale). Ce n'est pas un doublon : c'est un échec compté, à nommer
     # (constat du 22 déc. 2026 : « troisième échec » sans nom dans le rapport).
-    vus = []
+    vus, bloques = [], fichiers_bloques(text)
     # Titres longs acceptés (plus de 20 tests du salon dépassaient 120 caractères et échouaient sans nom),
     # coupés à 200 caractères pour borner le rapport.
     for t in re.findall(r'^\s*not ok \d+ - (.{1,400})$', text, re.M):
         t = t.strip()
         if len(t) > 200:
             t = t[:199].rstrip() + '…'
-        if re.search(r'\.(?:c|m)?js$', t):
-            t = 'fichier ' + t.rsplit('/', 1)[-1] + ' : erreur hors des tests (chargement ou erreur asynchrone)'
+        t = _titre_fichier(t, bloques)
         if t and t not in vus:
             vus.append(t)
     return vus[:limite]
 
 
-def _titre_tap(t):
+def fichiers_bloques(text):
+    """Fichiers de tests arrêtés par le délai par fichier : un test sans fin ou un serveur jamais fermé."""
+    return {m[1].strip() for m in re.finditer(
+        r'^\s*not ok \d+ - ([^\n]{1,400})\n\s*---\n(?:(?!\s*\.\.\.\s*$)[^\n]*\n){0,12}?\s*failureType: .testTimeoutFailure.',
+        text, re.M)}
+
+
+def _titre_fichier(t, bloques=()):
+    if not re.search(r'\.(?:c|m)?js$', t):
+        return t
+    nom = 'fichier ' + t.rsplit('/', 1)[-1]
+    if t in bloques:
+        return nom + ' : ne se termine pas (test sans fin, ou serveur, minuterie ou navigateur jamais fermé)'
+    return nom + ' : erreur hors des tests (chargement ou erreur asynchrone)'
+
+
+def _titre_tap(t, bloques=()):
     t = t.strip()
     if len(t) > 200:
         t = t[:199].rstrip() + '…'
-    if re.search(r'\.(?:c|m)?js$', t):
-        t = 'fichier ' + t.rsplit('/', 1)[-1] + ' : erreur hors des tests (chargement ou erreur asynchrone)'
-    return t
+    return _titre_fichier(t, bloques)
 
 
 def _message_yaml(bloc):
@@ -232,7 +245,7 @@ def _message_yaml(bloc):
 def messages_tap(text, limite=8):
     """Message exact de chaque test en échec (23 déc. 2026 : le constructeur ne recevait que les titres et corrigeait
     à l'aveugle pendant trois tours)."""
-    lignes, out, vus, i = text.splitlines(), [], set(), 0
+    lignes, out, vus, i, bloques = text.splitlines(), [], set(), 0, fichiers_bloques(text)
     while i < len(lignes) and len(out) < limite:
         m = re.match(r'^\s*not ok \d+ - (.{1,400})$', lignes[i])
         i += 1
@@ -243,7 +256,7 @@ def messages_tap(text, limite=8):
             i += 1
             while i < len(lignes) and lignes[i].strip() != '...':
                 bloc.append(lignes[i]); i += 1
-        titre, msg = _titre_tap(m[1]), _message_yaml(bloc)
+        titre, msg = _titre_tap(m[1], bloques), _message_yaml(bloc)
         if titre and msg and titre not in vus:
             vus.add(titre); out.append({'titre': titre, 'message': msg})
     return out
@@ -279,6 +292,38 @@ def scan():
         return ('warning', f'{file_count} fichiers texte; alertes sans valeurs: {summary}')
     return f'{file_count} fichiers texte; zero alerte'
 
+# Un fichier de tests qui ne se termine pas est arrêté et nommé, au lieu de bloquer toute la suite jusqu'au délai
+# global (TaxiGo, 26 déc. 2026 : trois constructions perdues sur « delai depasse », sans un seul test nommé, alors
+# que le blocage cachait de vrais échecs). Le délai global reste le filet : ce qui est déjà sorti est rapporté.
+TEST_SUITE_SECONDS = 240
+TEST_FILE_SECONDS = 200  # les tests navigateur de TaxiGo prennent 90 s seuls
+
+
+def lancer_node(files, env):
+    """Suite node:test ; rend (code, sortie TAP, compteurs). Code 124 : délai global dépassé, sortie partielle."""
+    try:
+        p = run(['node', '--test', '--test-reporter=tap', '--test-timeout=%d' % (TEST_FILE_SECONDS * 1000), *files],
+                cwd=P, timeout=TEST_SUITE_SECONDS, env=env)
+        code, text = p.returncode, p.stdout.decode('utf-8', 'replace')
+    except subprocess.TimeoutExpired as exc:
+        code, text = 124, (exc.output or b'').decode('utf-8', 'replace')
+    nums = {key: int(n) for key, n in re.findall(r'^# (tests|pass|fail|skipped|cancelled) (\d+)$', text, re.M)}
+    if code == 124:
+        ok, ko = (len(re.findall(m, text, re.M)) for m in (r'^ok \d+ - ', r'^not ok \d+ - '))
+        nums = {'tests': ok + ko, 'pass': ok, 'fail': ko}
+    return code, text, nums
+
+
+def raison_echec(code, text, nums):
+    echecs, messages = echecs_tap(text), messages_tap(text)
+    if code == 124:
+        titre = 'suite de tests : délai de %d s dépassé, résultats partiels' % TEST_SUITE_SECONDS
+        echecs.insert(0, titre)
+        messages.insert(0, {'titre': titre, 'message': 'un fichier après ceux déjà comptés ne se termine pas'})
+    return (f'code={code}; compteurs={nums}; echecs={json.dumps(echecs, ensure_ascii=False)}; '
+            f'messages={json.dumps(messages, ensure_ascii=False)}')
+
+
 def node_tests():
     # Full stack : tests du back-end dans serveur/. Mode Code : le projet n'a pas toujours de
     # dossier serveur/, les tests sont alors lancés à la racine du dépôt (avant : FileNotFoundError).
@@ -291,14 +336,14 @@ def node_tests():
     if modules:
         env['NODE_PATH']=':'.join(modules+([env['NODE_PATH']] if env.get('NODE_PATH') else []))
     if files:
-        p=run(['node','--test','--test-reporter=tap',*files],cwd=P,timeout=240,env=env)
+        code,text,nums=lancer_node(files,env)
     else:
         p=run(['node','--test','--test-reporter=tap'],cwd=folder,timeout=40,env=env)
-    text=p.stdout.decode('utf-8','replace')
-    nums={key:int(n) for key,n in re.findall(r'^# (tests|pass|fail|skipped|cancelled) (\d+)$',text,re.M)}
-    need(nums.get('tests',0)>0,f'aucun test trouvé (dossiers test, tests ou __tests__, ou fichiers *.test.*); compteurs={nums}')
-    need(p.returncode==0 and nums.get('pass',0)>0 and nums.get('fail')==0 and nums.get('cancelled')==0,
-         f'code={p.returncode}; compteurs={nums}; echecs={json.dumps(echecs_tap(text), ensure_ascii=False)}; messages={json.dumps(messages_tap(text), ensure_ascii=False)}')
+        code,text=p.returncode,p.stdout.decode('utf-8','replace')
+        nums={key:int(n) for key,n in re.findall(r'^# (tests|pass|fail|skipped|cancelled) (\d+)$',text,re.M)}
+    need(code==124 or nums.get('tests',0)>0,f'aucun test trouvé (dossiers test, tests ou __tests__, ou fichiers *.test.*); compteurs={nums}')
+    need(code==0 and nums.get('pass',0)>0 and nums.get('fail')==0 and nums.get('cancelled')==0,
+         raison_echec(code,text,nums))
     return ('warning', str(nums)) if nums.get('skipped') else str(nums)
 
 TEST_EXT = ('.js', '.cjs', '.mjs')
@@ -327,11 +372,9 @@ def front_tests():
     files = test_files()
     if not files:
         return ('warning', "{'tests': 0, 'pass': 0}")
-    p = run(['node', '--test', '--test-reporter=tap', *files], cwd=P, timeout=240, env=dict(os.environ))
-    text = p.stdout.decode('utf-8', 'replace')
-    nums = {key: int(n) for key, n in re.findall(r'^# (tests|pass|fail|skipped|cancelled) (\d+)$', text, re.M)}
-    need(p.returncode == 0 and nums.get('pass', 0) > 0 and nums.get('fail') == 0 and nums.get('cancelled') == 0,
-         f'code={p.returncode}; compteurs={nums}; echecs={json.dumps(echecs_tap(text), ensure_ascii=False)}; messages={json.dumps(messages_tap(text), ensure_ascii=False)}')
+    code, text, nums = lancer_node(files, dict(os.environ))
+    need(code == 0 and nums.get('pass', 0) > 0 and nums.get('fail') == 0 and nums.get('cancelled') == 0,
+         raison_echec(code, text, nums))
     # Un test ignoré cache des vérifications jamais faites : avertissement, pas un succès.
     return ('warning', str(nums)) if nums.get('skipped') else str(nums)
 
