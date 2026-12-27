@@ -1,6 +1,10 @@
 #!/bin/sh
 # Etape minimale : dossier de run du runner (option -o) accessible au groupe mondev-work.
 printf '%s wrapper=codex-wrapper user=%s argv=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(id -un)" "$(printf '%s ' "$@" | tr '\n\r' '  ')" >> /srv/mondev-work/loop/commands.log 2>/dev/null || true
+# Modele de l'auditeur (D30, choix de Zaki) : Terra par defaut, pour menager le plan ChatGPT.
+# Un modele demande explicitement (-m, --model, -c model=) garde la priorite.
+MODELE_AUDITEUR=gpt-6.1-terra
+modele_demande=""
 prev=""
 for a in "$@"; do
   if [ "$prev" = "-o" ]; then
@@ -14,6 +18,13 @@ for a in "$@"; do
     chmod -R g+rwX -- "$d" || exit 1
     find "$d" -type d -exec chmod g+s {} + || exit 1
   fi
+  case "$a" in
+    -m|--model|--model=*) modele_demande=1 ;;
+    model=*) if [ "$prev" = "-c" ] || [ "$prev" = "--config" ]; then modele_demande=1; fi ;;
+  esac
   prev="$a"
 done
+if [ "${1:-}" = exec ] && [ -z "$modele_demande" ]; then
+  set -- -c "model=\"$MODELE_AUDITEUR\"" "$@"
+fi
 exec sudo -n -u cx-exec -H /home/cx-exec/.local/bin/codex "$@"
