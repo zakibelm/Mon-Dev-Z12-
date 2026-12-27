@@ -8,7 +8,7 @@ set -eu
 BASE=/srv/mondev-work/cartes
 OSRM=ghcr.io/project-osrm/osrm-backend:v6.0.0
 DEBIAN=debian:12-slim
-CARTE=https://download.geofabrik.de/north-america/canada/quebec-latest.osm.pbf
+CARTE=https://download.geofabrik.de/north-america/canada/quebec/quebec-latest.osm.pbf
 NOM=mondev-osrm
 PORT=5005
 # Repentigny vers l'aéroport Montréal-Trudeau : 43,8 km mesurés ; hors de 40 à 48 km, les données sont refusées.
@@ -39,12 +39,19 @@ case "${1:-}" in
     T="$BASE/$(date +%Y%m%d-%H%M%S)"; mkdir "$T"
     trap 'docker rm -f "$NOM-essai" >/dev/null 2>&1 || true; [ -e "$T/.bon" ] || rm -rf "$T"' EXIT
     echo "1/5 téléchargement"
-    curl -fsSL --retry 3 -o "$T/quebec.osm.pbf" "$CARTE"
-    curl -fsSL --retry 3 "$CARTE.md5" | awk '{print $1}' > "$T/md5"
-    [ "$(md5sum "$T/quebec.osm.pbf" | awk '{print $1}')" = "$(cat "$T/md5")" ] || { echo "Refusé : fichier téléchargé incomplet." >&2; exit 1; }
+    # « latest » change chaque jour : on vise le fichier daté, pour que le fichier et sa somme de contrôle aillent ensemble.
+    url=$(curl -fsSIL -m 30 --retry 3 -o /dev/null -w '%{url_effective}' "$CARTE")
+    case "$url" in https://download.geofabrik.de/north-america/canada/quebec/quebec-[0-9]*.osm.pbf) ;; *) echo "Refusé : adresse inattendue : $url" >&2; exit 1 ;; esac
+    F="$BASE/$(basename "$url")"
+    attendu=$(curl -fsSL -m 30 --retry 3 "$url.md5" | awk '{print $1}')
+    bon() { [ -f "$F" ] && [ -n "$attendu" ] && [ "$(md5sum "$F" | awk '{print $1}')" = "$attendu" ]; }
+    # Un fichier déjà téléchargé et intact est réutilisé ; un téléchargement qui n'avance plus est coupé, puis repris.
+    bon || curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 10000 --speed-time 60 -C - -o "$F" "$url" || true
+    bon || { rm -f "$F"; echo "Refusé : fichier téléchargé incomplet." >&2; exit 1; }
     echo "2/5 routes seulement"
+    ln "$F" "$T/quebec.osm.pbf"
     borne "$DEBIAN" sh -ec 'apt-get -qq update >/dev/null; apt-get -qq install -y osmium-tool >/dev/null 2>&1; osmium tags-filter /data/quebec.osm.pbf w/highway w/route=ferry r/type=restriction -o /data/routes.osm.pbf'
-    rm "$T/quebec.osm.pbf"
+    rm "$T/quebec.osm.pbf"; [ -s "$T/routes.osm.pbf" ]
     echo "3/5 extraction"
     borne "$OSRM" osrm-extract -t 4 -p /opt/car.lua /data/routes.osm.pbf >"$T/journal" 2>&1 || { tail -5 "$T/journal" >&2; exit 1; }
     for f in "$T"/routes.osrm*; do mv "$f" "$T/quebec.osrm${f#"$T"/routes.osrm}"; done
@@ -63,6 +70,7 @@ case "${1:-}" in
     repond "$PORT"
     # Seules les données en service et les précédentes sont gardées.
     for d in $(ls -1dt "$BASE"/[0-9]* | tail -n +3); do rm -rf "$d"; done
+    rm -f "$BASE"/quebec-*.osm.pbf
     echo "calculateur en service" ;;
   *) echo "usage : mondev-cartes preparer | etat" >&2; exit 2 ;;
 esac
