@@ -241,13 +241,19 @@ class SuiteRemarques(unittest.TestCase):
 
     def test_arrets(self):
         for p, motif in ((dict(etat='revue_terminee', verdict='BLOCKED'), 'BLOCKED'),
-                         (dict(etat='revue_terminee', verdict='REVISE', remarques=[{'id': 'R1', 'gravite': 'high'}], tours_correction=2), 'remarque grave'),
+                         (dict(etat='revue_terminee', verdict='REVISE', remarques=[{'id': 'R1', 'gravite': 'high'}], tours_correction=4), 'remarque grave'),
                          (dict(etat='construction_echec'), '')):
             j = self.suite(**p)
             TURN.enchainer(j)
             self.assertIsNone(self.demande(), motif)
             self.assertNotIn('suite_remarques', j['projets'][0])
             self.assertIn(motif, j['projets'][0].get('message', ''))
+
+    def test_remarque_grave_a_droit_a_quatre_corrections(self):
+        for n in (2, 3):
+            j = self.suite(etat='revue_terminee', verdict='REVISE', remarques=[{'id': 'R1', 'gravite': 'high'}], tours_correction=n)
+            TURN.enchainer(j)
+            self.assertEqual(self.demande(), 'resolve')
 
     def test_apres_deux_corrections_reserves_moyennes_construites(self):
         j = self.suite(etat='revue_terminee', verdict='REVISE', tours_correction=2,
