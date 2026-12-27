@@ -133,7 +133,7 @@ def prompt_for(pid, root, overrides):
     project = base / pid
     if project.resolve(strict=True) != project:
         raise Refus('Chemin de projet invalide.')
-    plan = lire(project/'PLAN.md', 200000)
+    plan = lire(project/'PLAN.md', 1 << 20)
     texte = plan.decode('utf-8', errors='strict')
     demande(plan)
     spec = specification(p, project)
@@ -265,6 +265,7 @@ def appeler(pid, prompt, overrides, gel_env, trace):
                     'Refus : Commentaire de tracabilite non unique.',
                     'Refus : Tracabilite JSON invalide.',
                     'Refus : Liste de tracabilite invalide.',
+                    'Refus : Liste de tracabilite trop longue.',
                     'Refus : Entree de tracabilite invalide ou identifiant duplique.',
                     'Refus : Identifiant couvert sans test.',
                     'Refus : Nom de test cite mais absent du fichier.',

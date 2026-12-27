@@ -1857,8 +1857,8 @@ def taches_bilan(d):
         path = Path(d) / 'TACHES.md'
         if path.is_symlink() or not path.is_file():
             return ' Plan en taches (TACHES.md) absent.'
-        data = readsafe(path, 200001)
-        if data is None or len(data) > 200000:
+        data = readsafe(path, (1 << 20) + 1)
+        if data is None or len(data) > 1 << 20:
             return ' Plan en taches (TACHES.md) illisible.'
         liste = taches(data.decode('utf-8', errors='replace'))
     except OSError:
@@ -1879,8 +1879,8 @@ def suivi_taches(d):
     try:
         path = Path(d) / 'TACHES.md'
         if not path.is_symlink() and path.is_file():
-            data = readsafe(path, 200001)
-            if data is not None and len(data) <= 200000:
+            data = readsafe(path, (1 << 20) + 1)
+            if data is not None and len(data) <= 1 << 20:
                 liste = taches(data.decode('utf-8', errors='replace'))
     except OSError:
         liste = []
@@ -4203,6 +4203,9 @@ def main():
         elif r.get('action') == 'review' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
             do_review(j, r['id'])
         elif r.get('action') == 'build' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
+            cible = find(j, r['id'])
+            if cible and not isinstance(cible.get('suite_remarques'), dict) and not mission_active(j):
+                cible['tentatives_testeur'] = 0  # clic de Zaki sur « Construire » : nouveaux essais du testeur
             do_build(j, r['id'])
         elif r.get('action') == 'accept_build' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.fullmatch(r['id']):
             do_accept_build(j, r['id'])

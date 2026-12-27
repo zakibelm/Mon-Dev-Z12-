@@ -530,7 +530,7 @@ function readTurns() {
       const projected = out.projets[out.projets.length - 1];
       projected.zip_disponible = queueReadable && zipEligible(o, queued);
       const lots = lireFile(o.id);
-      if (lots.length) { projected.file = lots; if (typeof o.file_motif === 'string') projected.file_motif = s(o.file_motif, 200); }
+      if (lots.length) { projected.file = lots; if (typeof o.file_motif === 'string' && !projetOccupe(o)) projected.file_motif = s(o.file_motif, 200); }
       const activite = projectionActivite(o.activite);
       const bilan = projectionBilan(o.bilan);
       if (activite) projected.activite = activite;
@@ -578,9 +578,10 @@ function lireFile(pid) {
   });
 }
 // Une construction déjà en cours pour ce projet : une seconde demande est refusée (409).
+function projetOccupe(p) { return p.activite != null || (typeof p.etat === 'string' && /_en_cours$/.test(p.etat)); }
 function projetEnCours(pid) {
   const p = projetBrut(pid);
-  return !!p && (p.activite != null || (typeof p.etat === 'string' && /_en_cours$/.test(p.etat)));
+  return !!p && projetOccupe(p);
 }
 // Lien secret du prototype vivant : jeton = 32 premiers hex de HMAC-SHA256(clé, pid).
 function prototypeUrl(pid) {
