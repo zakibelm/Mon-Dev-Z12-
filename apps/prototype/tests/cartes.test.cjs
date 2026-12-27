@@ -51,6 +51,13 @@ test('itinéraire : distance et durée par la route', async () => {
   assert.match(vus.at(-1), /^\/route\/v1\/driving\/-73\.45,45\.742;-73\.7497,45\.4577\?/);
 });
 
+test('itinéraire : les coordonnées telles que le géocodeur les rend (14 décimales) sont acceptées', async () => {
+  reponse = json({ code: 'Ok', routes: [{ distance: 43812.4, duration: 2640.2 }], waypoints: [{ distance: 4.2 }, { distance: 12 }] });
+  const r = await demander('/itineraire?de=-73.45012345678901,45.742000000000004&a=-73.7497,45.4577');
+  assert.equal(r.statut, 200);
+  assert.match(vus.at(-1), /^\/route\/v1\/driving\/-73\.450123,45\.742;-73\.7497,45\.4577\?/);
+});
+
 test('tout le reste est refusé sans rien envoyer à l’extérieur', async () => {
   const avant = vus.length;
   for (const [chemin, statut, methode] of [['/', 404], ['/route/v1/driving/1,2;3,4', 404], ['/adresses?q=ab', 400], ['/adresses?q=' + 'a'.repeat(201), 400],

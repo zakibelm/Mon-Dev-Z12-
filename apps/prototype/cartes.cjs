@@ -13,8 +13,9 @@ const TAILLE_MAX = 200000;
 class Refus extends Error { constructor(statut, code, message) { super(message); this.statut = statut; this.code = code; } }
 
 function nombre(v, min, max) {
-  if (typeof v !== 'string' || !/^-?\d{1,3}(\.\d{1,8})?$/.test(v)) return null;
-  const n = Number(v);
+  if (typeof v !== 'string' || !/^-?\d{1,3}(\.\d{1,20})?$/.test(v)) return null;
+  // Le géocodeur rend 14 décimales ou plus : acceptées, puis arrondies à 6 (environ 10 cm).
+  const n = Math.round(Number(v) * 1e6) / 1e6;
   return n >= min && n <= max ? n : null;
 }
 
