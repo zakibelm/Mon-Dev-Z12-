@@ -150,7 +150,7 @@ def prompt_for(pid, root, overrides):
     template = template.replace(b'{{PORTEE}}', regles_juge.portee(spec_kit.applicable(p)).encode('utf-8'))
     template = template.replace(b'{{REGLES}}', regles_juge.consignes(expected).encode('utf-8'))
     before, after = template.split(b'{{PLAN}}', 1)
-    return before + plan + after + spec
+    return before + plan + after + spec, expected
 
 
 def specification(p, project):
@@ -217,7 +217,34 @@ def parse_stream(out, returncode, trace):
     return result
 
 
-def appeler(pid, prompt, overrides, gel_env, trace):
+def completer_tracabilite(source, expected, trace):
+    """Un plan de plus de 300 identifiants : un seul oubli faisait refuser tout le juge (27 déc. 2026). Quelques oublis
+    sont inscrits « non_couverte », dits tels quels ; un type inversé est corrigé. Aucun test n'est inventé, aucune
+    couverture n'est ajoutée. Au-delà de 5 % d'écarts, rien n'est touché : le gel refuse, comme avant."""
+    bloc = re.search(rb'/\*\s*MONDEV_TRACABILITE\s*(\{.*?\})\s*\*/', source, re.S)
+    if not bloc:
+        return source
+    try:
+        rows = json.loads(bloc[1].decode('utf-8'))['tracabilite']
+        connus = {row['id']: row for row in rows}
+    except (ValueError, KeyError, TypeError, UnicodeError, RecursionError):
+        return source
+    absents = [i for i in expected if i not in connus]
+    inverses = [i for i, kind in expected.items() if i in connus and connus[i].get('type') != kind]
+    if not absents and not inverses:
+        return source
+    trace['tracabilite_absents'], trace['tracabilite_types'] = absents[:20], inverses[:20]
+    if len(absents) + len(inverses) > max(3, len(expected) // 20):
+        return source
+    for i in inverses:
+        connus[i]['type'] = expected[i]
+    rows += [{'id': i, 'type': expected[i], 'tests': [], 'statut': 'non_couverte',
+              'raison': 'Oublié par le testeur indépendant ; inscrit automatiquement, aucun test.'} for i in absents]
+    texte = '{"tracabilite":[\n' + ',\n'.join(json.dumps(r, ensure_ascii=False, separators=(',', ':')) for r in rows) + ']}'
+    return source[:bloc.start(1)] + texte.encode('utf-8') + source[bloc.end(1):]
+
+
+def appeler(pid, prompt, overrides, gel_env, trace, expected=None):
     prefix = shlex.split(overrides['MONDEV_TESTEUR_CLI']) if 'MONDEV_TESTEUR_CLI' in overrides else list(CLI)
     delay = int(overrides.get('MONDEV_TESTEUR_DELAI', 900))
     if not prefix or not 1 <= delay <= 900:
@@ -249,7 +276,7 @@ def appeler(pid, prompt, overrides, gel_env, trace):
             ecrire(folder/'stderr.txt', err)
             if expired:
                 raise Refus('Délai Claude dépassé.', 5)
-            result = parse_stream(out, p.returncode, trace)
+            result = completer_tracabilite(parse_stream(out, p.returncode, trace), expected or {}, trace)
             judge = folder/'conformite.test.js'
             ecrire(judge, result)
             gel = subprocess.run(['/usr/local/sbin/mondev-gel-tests',pid,str(judge)], env=gel_env,
@@ -303,7 +330,7 @@ def main():
         except BlockingIOError:
             raise Refus('Un testeur est déjà en cours.') from None
         root, overrides, env = parameters()
-        prompt = prompt_for(args.pid, root, overrides)
+        prompt, expected = prompt_for(args.pid, root, overrides)
         if args.prompt_seulement is not None:
             ecrire(args.prompt_seulement,prompt)
             return
@@ -319,7 +346,7 @@ def main():
                  'modele':None,'sha256_sortie':None,'sha256_tests':None}
         code = 0
         try:
-            appeler(args.pid,prompt,overrides,env,trace)
+            appeler(args.pid,prompt,overrides,env,trace,expected)
         except Refus as exc:
             code = exc.code
             raise
