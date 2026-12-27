@@ -478,6 +478,7 @@ def ecrire_requete(obj):
 REPRISE = os.environ.get('MONDEV_REPRISE', '/var/lib/mondev/reprise-credit.json')
 LIMITE = re.compile(r'(?:hit|reached) your [a-z0-9 -]{0,20}limit|usage (?:credit )?limit (?:has been )?reached', re.I)
 REPRISE_ATTENTE, REPRISES_MAX = 1800, 48
+PAUSE_TESTEUR = 'Pause : crédit Claude épuisé pour les tests indépendants'
 ACTIONS_REPRISE = {'review', 'build', 'accept_build', 'resolve', 'relecture'}
 
 
@@ -522,6 +523,8 @@ def noter_reprise(j, r, depuis):
     if not p or r.get('action') not in ACTIONS_REPRISE:
         return
     texte = limite_atteinte(p['id'], depuis)
+    if not texte and str(p.get('message') or '').startswith(PAUSE_TESTEUR):
+        texte = p['message']  # limite atteinte pendant la préparation des tests indépendants
     if not texte:
         p.pop('reprises_credit', None)
         return
@@ -2169,7 +2172,7 @@ def ensure_frozen(p, pid, mode, j=None):
         return 'Tests indépendants introuvables après le gel.'
     if code == 75:
         p['tentatives_testeur'] -= 1
-        return 'Pause : crédit Claude épuisé pour les tests indépendants, réessayez plus tard.'
+        return PAUSE_TESTEUR + ', réessayez plus tard.'
     return {
         2: 'Tests indépendants refusés : projet non éligible.',
         3: 'Réponse du testeur indépendant inutilisable.',
