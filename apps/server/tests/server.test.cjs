@@ -485,6 +485,34 @@ test('image jointe : SVG, texte déguisé et fichier trop lourd refusés ; écri
   const t = await call({ host: '127.0.0.1', port, method: 'POST', path: '/api/turns/' + PID1 + '/piece', headers: { 'Content-Type': 'image/png' } }, PNG);
   assert.strictEqual(t.status, 405);
 });
+test('file d’attente : ajout pendant une étape, ordre, retrait, refus', async () => {
+  const dir = _fs.mkdtempSync(path.join(os.tmpdir(), 'mondev-file-')); process.env.MONDEV_FILE_DIR = dir;
+  _fs.rmSync(TREQ, { force: true });
+  _fs.writeFileSync(TST, JSON.stringify({ projets: [{ id: PID1, titre: 'P', etat: 'construction_en_cours', file_motif: 'essai.' }] }));
+  const poster = (suffixe, corps, pid) => uds('POST', JSON.stringify(corps), 'application/json', '/api/turns/' + (pid || PID1) + suffixe);
+  try {
+    assert.strictEqual((await poster('/file', { text: 'Premier lot\ndétail' })).status, 202);
+    assert.deepStrictEqual(JSON.parse(_fs.readFileSync(TREQ, 'utf8')), { action: 'file', id: PID1 }, 'l’orchestrateur est réveillé');
+    await new Promise((ok) => setTimeout(ok, 5));
+    assert.strictEqual((await poster('/file', { text: 'Second lot' })).status, 202, 'accepté même si une demande attend');
+    let p = (await getTurns()).projets[0];
+    assert.deepStrictEqual(p.file.map((l) => l.texte), ['Premier lot', 'Second lot']);
+    assert.strictEqual(p.file_motif, 'essai.');
+    assert.strictEqual((await poster('/file', { text: ' ' })).status, 422);
+    assert.strictEqual((await poster('/file', { text: 'x'.repeat(3001) })).status, 422);
+    assert.strictEqual((await poster('/file', { text: 'x', pieces: ['../a.png'] })).status, 422);
+    assert.strictEqual((await poster('/file', { text: 'x' }, 'p-20261201-120000-ffff')).status, 404, 'projet inconnu');
+    assert.strictEqual((await poster('/file-retirer', { lot: '../../x' })).status, 422);
+    assert.strictEqual((await poster('/file-retirer', { lot: p.file[0].id })).status, 202);
+    assert.strictEqual((await poster('/file-retirer', { lot: p.file[0].id })).status, 404, 'déjà parti');
+    p = (await getTurns()).projets[0];
+    assert.deepStrictEqual(p.file.map((l) => l.texte), ['Second lot']);
+    for (let i = 1; i < 20; i += 1) assert.strictEqual((await poster('/file', { text: 'lot ' + i })).status, 202);
+    assert.strictEqual((await poster('/file', { text: 'de trop' })).status, 409);
+    const tcp = await call({ host: '127.0.0.1', port, method: 'POST', path: '/api/turns/' + PID1 + '/file' });
+    assert.strictEqual(tcp.status, 405, 'écriture refusée hors du socket');
+  } finally { delete process.env.MONDEV_FILE_DIR; _fs.rmSync(dir, { recursive: true, force: true }); _fs.rmSync(TREQ, { force: true }); }
+});
 test('remarque avec image : la demande de passage cite l’image ; nom inconnu ou forgé refusé', async () => {
   _fs.rmSync(TREQ, { force: true });
   const nom = JSON.parse((await piece(PNG)).body).fichier;

@@ -529,6 +529,8 @@ function readTurns() {
         espace: o.espace === 'autonome' ? 'autonome' : 'supervise', dossier: s(o.dossier, 121) || '', debut: s(o.debut, 25), fin: s(o.fin, 25), mission: cleanMission(o.mission) });
       const projected = out.projets[out.projets.length - 1];
       projected.zip_disponible = queueReadable && zipEligible(o, queued);
+      const lots = lireFile(o.id);
+      if (lots.length) { projected.file = lots; if (typeof o.file_motif === 'string') projected.file_motif = s(o.file_motif, 200); }
       const activite = projectionActivite(o.activite);
       const bilan = projectionBilan(o.bilan);
       if (activite) projected.activite = activite;
@@ -561,6 +563,19 @@ function readTurnsRaw() {
 function projetBrut(pid) {
   const found = readTurnsRaw().filter((p) => p && typeof p === 'object' && p.id === pid);
   return found.length === 1 ? found[0] : null;
+}
+// File d'attente (D23) : un fichier par lot. L'API ajoute et retire ; l'orchestrateur prend le plus ancien.
+const FILE_MAX = 20;
+const LOT_RE = /^\d{13}-[0-9a-f]{8}$/;
+function dossierFile(pid) { return path.join(process.env.MONDEV_FILE_DIR || '/var/lib/mondev/file-attente', pid); }
+function lireFile(pid) {
+  let noms;
+  try { noms = fs.readdirSync(dossierFile(pid)).filter((n) => n.endsWith('.json') && LOT_RE.test(n.slice(0, -5))).sort(); } catch (e) { return []; }
+  return noms.slice(0, FILE_MAX).map((n) => {
+    let texte = '(illisible)';
+    try { texte = String(JSON.parse(fs.readFileSync(path.join(dossierFile(pid), n), 'utf8')).text).trim().split('\n')[0].slice(0, 120); } catch (e) { /* lot illisible : reste retirable */ }
+    return { id: n.slice(0, -5), texte };
+  });
 }
 // Une construction déjà en cours pour ce projet : une seconde demande est refusée (409).
 function projetEnCours(pid) {
@@ -852,6 +867,38 @@ if (!writeTurnReq(Object.assign({ action: 'note', id: tno[1], text: mj.text }, p
 send(res, 202, { ok: true });
 });
 return;
+}
+// File d'attente : ajouter un lot (même pendant une étape) ou en retirer un.
+const tfi = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/file(-retirer)?$/.exec(req.url);
+if (tfi) {
+  if (req.method !== 'POST' || !allowWrite) return send(res, 405, { error: 'method' });
+  if (!(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, { error: 'json_required' });
+  let corps = '';
+  req.on('data', (d) => { corps += d; if (corps.length > 8192) req.destroy(); });
+  req.on('end', () => {
+    let l;
+    try { l = JSON.parse(corps); } catch (e) { return send(res, 400, { error: 'bad_json' }); }
+    const pid = tfi[1], dir = dossierFile(pid);
+    if (!projetBrut(pid)) return send(res, 404, { error: 'introuvable' });
+    if (tfi[2]) {
+      if (!l || typeof l.lot !== 'string' || !LOT_RE.test(l.lot)) return send(res, 422, { error: 'bad_lot' });
+      try { fs.unlinkSync(path.join(dir, l.lot + '.json')); } catch (e) { return send(res, 404, { error: 'deja_parti' }); }
+    } else {
+      if (!l || typeof l.text !== 'string' || !l.text.trim() || l.text.length > 3000) return send(res, 422, { error: 'bad_text' });
+      const pieces = Array.isArray(l.pieces) ? l.pieces : [];
+      if (pieces.length > 4 || pieces.some((x) => typeof x !== 'string' || !PIECE_RE.test(x) || !fs.existsSync(path.join(piecesDir(), pid, x)))) return send(res, 422, { error: 'bad_pieces' });
+      if (lireFile(pid).length >= FILE_MAX) return send(res, 409, { error: 'file_pleine' });
+      try {
+        fs.mkdirSync(dir, { recursive: true, mode: 0o750 });
+        const nom = Date.now() + '-' + require('node:crypto').randomBytes(4).toString('hex') + '.json';
+        fs.writeFileSync(path.join(dir, nom + '.tmp'), JSON.stringify({ text: l.text, pieces }), { mode: 0o640 });
+        fs.renameSync(path.join(dir, nom + '.tmp'), path.join(dir, nom));
+      } catch (e) { return send(res, 500, { error: 'ecriture' }); }
+    }
+    writeTurnReq({ action: 'file', id: pid }); // réveil ; si une demande attend déjà, elle fera le même travail
+    send(res, 202, { ok: true });
+  });
+  return;
 }
 const tm = /^\/api\/turns\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/review$/.exec(req.url);
     if (tm) {
