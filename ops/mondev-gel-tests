@@ -29,6 +29,8 @@ LOG = Path('/root/mondev-gel-tests.log')
 JUDGE = 'conformite.test.js'
 TRACE_FILE = 'tracabilite.json'
 TRACE_LIMIT = 512 * 1024
+# Un plan qui grandit dépasse 256 identifiants (TaxiGo, 26 déc. 2026 : trois refus sans raison claire).
+TRACE_ENTREES = 2048
 FROZEN_FILES = frozenset((JUDGE, JUDGE + '.sha256', 'manifeste.json'))
 INSPECT = r'''
 const fs = require('node:fs');
@@ -204,8 +206,10 @@ def validate_trace(blocks, titles, expected):
         trace = json.loads(blocks[0])['tracabilite']
     except (ValueError, KeyError, TypeError, RecursionError):
         raise Refus('Tracabilite JSON invalide.') from None
-    if not isinstance(trace, list) or not 1 <= len(trace) <= 256:
+    if not isinstance(trace, list) or not trace:
         raise Refus('Liste de tracabilite invalide.')
+    if len(trace) > TRACE_ENTREES:
+        raise Refus('Liste de tracabilite trop longue.')
     title_set = set(titles)
     ids = {}
     for row in trace:

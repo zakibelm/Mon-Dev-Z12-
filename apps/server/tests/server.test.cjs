@@ -497,7 +497,9 @@ test('file d’attente : ajout pendant une étape, ordre, retrait, refus', async
     assert.strictEqual((await poster('/file', { text: 'Second lot' })).status, 202, 'accepté même si une demande attend');
     let p = (await getTurns()).projets[0];
     assert.deepStrictEqual(p.file.map((l) => l.texte), ['Premier lot', 'Second lot']);
-    assert.strictEqual(p.file_motif, 'essai.');
+    assert.strictEqual(p.file_motif, undefined, 'pas d’ancienne raison d’arrêt pendant une étape');
+    _fs.writeFileSync(TST, JSON.stringify({ projets: [{ id: PID1, titre: 'P', etat: 'construction_echec', file_motif: 'essai.' }] }));
+    assert.strictEqual((await getTurns()).projets[0].file_motif, 'essai.');
     assert.strictEqual((await poster('/file', { text: ' ' })).status, 422);
     assert.strictEqual((await poster('/file', { text: 'x'.repeat(3001) })).status, 422);
     assert.strictEqual((await poster('/file', { text: 'x', pieces: ['../a.png'] })).status, 422);
