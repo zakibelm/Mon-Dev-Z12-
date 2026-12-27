@@ -49,3 +49,7 @@ Accord de Zaki (« Laisse-le de manière automatique. Sauf s'il y a un blocage �
 ## D24 — La file corrige seule, une fois par lot, les problèmes graves de la relecture (27 déc. 2026)
 
 Accord de Zaki (« ok go selon les bonnes pratiques », 27 déc. 2026). Sans cela, la file s'arrêtait presque à chaque lot. Quand la relecture d'un lot trouve un problème grave et que des lots attendent, l'orchestrateur ajoute au plan toutes les remarques de cette relecture, puis lance revue, construction et nouvelle relecture. S'il reste un problème grave, la file s'arrête et le dit. Une relecture BLOCKED sans remarque, absente ou en échec arrête toujours la file. Une remarque de Zaki rend un droit à une correction. Rien n'est validé ni mis en ligne.
+
+## D25 — Quatre corrections du plan au plus pour une remarque grave (27 déc. 2026)
+
+Décision technique prise selon le mandat de Zaki (« selon les bonnes pratiques »). La limite était de deux. Deux fois dans la même nuit, la file s'est arrêtée alors qu'une seule correction manquait. Une remarque grave a maintenant droit à quatre corrections ; les remarques moyennes ou mineures gardent la règle des 95 % (réserves après deux). Une remarque grave qui reste après quatre arrête toujours la file : le garde-fou est gardé.

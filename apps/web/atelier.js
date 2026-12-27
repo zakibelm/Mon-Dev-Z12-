@@ -774,8 +774,8 @@
       if (pr.etat === 'revue_terminee' && (pr.variante || (/^APPROVE/i.test(pr.verdict || '') && pr.approval))) { act(box, 'Construire la solution complète', 'build', pr); }
       if (pr.etat === 'revue_terminee' && /^REVISE/i.test(pr.verdict || '') && pr.remarques && pr.remarques.length) {
         var corrections = pr.tours_correction || 0;
-        box.appendChild(el('div', 'at-empty at-compteur', 'Corrections : ' + corrections + '/2'));
-        if (corrections < 2) { act(box, 'Corriger le plan (Claude)', 'resolve', pr); }
+        box.appendChild(el('div', 'at-empty at-compteur', 'Corrections : ' + corrections + '/4'));
+        if (corrections < 4) { act(box, 'Corriger le plan (Claude)', 'resolve', pr); }
       }
       if ((pr.etat === 'revue_terminee' || pr.etat === 'construction_echec') && pr.verdict === 'REVISE' && pr.modeEff === 'code' &&
           pr.remarques && pr.remarques.length && pr.remarques.every(function (r) { return /^(low|medium)$/i.test(String(r.gravite || '').trim()); })) {

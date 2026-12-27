@@ -83,7 +83,7 @@ class Mission(unittest.TestCase):
         self.p.update(questions=[], etat='revue_terminee', verdict='REVISE', remarques=[{'id': 'R1', 'gravite': 'high'}], tours_correction=0)
         TURN.enchainer(self.j)
         self.assertEqual(self.requete()['action'], 'resolve')
-        self.p['tours_correction'] = 2
+        self.p['tours_correction'] = 4
         TURN.enchainer(self.j)
         self.assertEqual(self.p['mission']['statut'], 'bloquee')
 

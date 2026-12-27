@@ -412,12 +412,12 @@ def prochaine_etape(p):
     if et == 'revue_terminee' and (p.get('variante') or (v.startswith('APPROVE') and p.get('approval'))):
         return 'build', None
     if et == 'revue_terminee' and v.startswith('REVISE') and p.get('remarques'):
-        if (p.get('tours_correction') or 0) < 2:
+        if correction_plan_permise(p):
             return 'resolve', None
         if reserves_mineures(p):
             journal(m, 'Corrections épuisées, réserves mineures : construction en acceptant les réserves.')
             return 'accept_build', None
-        return None, ('bloquee', 'deux corrections du plan n\'ont pas suffi : relis les remarques de la revue.')
+        return None, ('bloquee', '%d corrections du plan n\'ont pas suffi : relis les remarques de la revue.' % CORRECTIONS_PLAN)
     if et == 'construction_echec':
         if m.get('relances', 0) < MISSION_RELANCES and (p.get('variante') or mode == 'code'):
             m['relances'] = m.get('relances', 0) + 1
@@ -473,6 +473,16 @@ def ecrire_requete(obj):
     os.replace(t, REQ)
 
 
+# Une correction du plan dure environ deux minutes. Deux suffisent pour des remarques moyennes (ensuite, elles deviennent
+# des réserves) ; une remarque grave a droit à quatre (D25, 27 déc. 2026 : la file s'arrêtait pour une seule qui manquait).
+CORRECTIONS_PLAN = 4
+
+
+def correction_plan_permise(p):
+    n = p.get('tours_correction') or 0
+    return n < 2 or (n < CORRECTIONS_PLAN and not reserves_mineures(p))
+
+
 def reserves_mineures(p):
     """Toutes les remarques restantes sont low ou medium (aucune high, critical ou sans gravité)."""
     rs = [r for r in p.get('remarques') or [] if isinstance(r, dict)]
@@ -508,7 +518,7 @@ def assurer_ref_construction(pid):
         pass
 
 
-SUITE_MAX = 7  # revue, 2 corrections + 2 revues, construction, une reprise du testeur indépendant
+SUITE_MAX = 11  # revue, 4 corrections + 4 revues, construction, une reprise du testeur indépendant
 
 
 def etape_suite_remarques(p):
@@ -523,11 +533,11 @@ def etape_suite_remarques(p):
         if v.startswith('APPROVE') and (p.get('variante') or p.get('approval')):
             return 'build', None
         if v.startswith('REVISE') and p.get('remarques'):
-            if (p.get('tours_correction') or 0) < 2:
+            if correction_plan_permise(p):
                 return 'resolve', None
             if reserves_mineures(p):
                 return 'accept_build', None
-            return None, 'Deux corrections du plan n\'ont pas suffi et une remarque grave reste : relis-la, puis relance.'
+            return None, '%d corrections du plan n\'ont pas suffi et une remarque grave reste : relis-la, puis relance.' % CORRECTIONS_PLAN
         if v == 'BLOCKED':
             return None, 'La revue bloque le plan (verdict BLOCKED) : relis la remarque.'
     return None, ''
@@ -3958,8 +3968,8 @@ def do_resolve(j, pid):
     if builder_for(p)[0] != 'claude':
         p['message'] = 'La correction automatique exige Claude comme constructeur, pour garder un relecteur indépendant'
         return
-    if type(count) is not int or not 0 <= count < 2:
-        p['message'] = 'Limite de deux corrections atteinte.'
+    if type(count) is not int or not 0 <= count < CORRECTIONS_PLAN:
+        p['message'] = 'Limite de %d corrections atteinte.' % CORRECTIONS_PLAN
         return
     try:
         credit = subprocess.run([GATE, 'claude'], capture_output=True, timeout=15)
