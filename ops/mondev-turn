@@ -618,9 +618,12 @@ def blocage_file(p):
     return None
 
 
+CORRECTIONS_AUTO = 3  # par lot (D26, 27 déc. 2026)
+
+
 def corriger_relecture(j, p):
-    """D24 : une seule correction automatique des remarques de la relecture par lot. Vrai si elle est lancée."""
-    if p.get('correction_auto'):
+    """D24, D26 : trois corrections automatiques au plus par lot des remarques de la relecture. Vrai si elle est lancée."""
+    if int(p.get('correction_auto') or 0) >= CORRECTIONS_AUTO:
         return False
     ligne = lambda v: re.sub(r'\s+', ' ', str(v or '')).strip()
     points = ['%d. [%s] (%s) %s : %s Correction : %s' % (n, ligne(r.get('id')), ligne(r.get('gravite')), ligne(r.get('fichier')),
@@ -634,8 +637,8 @@ def corriger_relecture(j, p):
             titre='Corrections de la relecture (automatique)', maxi=12000)
     if int(p.get('remarques_a_appliquer') or 0) == avant:
         return False
-    p['correction_auto'] = 1
-    p['message'] = 'Correction automatique des remarques de la relecture lancée (une seule fois par lot).'
+    p['correction_auto'] = int(p.get('correction_auto') or 0) + 1
+    p['message'] = 'Correction automatique %d sur %d des remarques de la relecture lancée.' % (p['correction_auto'], CORRECTIONS_AUTO)
     ecrire_requete({'action': 'review', 'id': p['id']})
     return True
 
@@ -652,8 +655,8 @@ def enchainer_file(j):
             p.pop('file_motif', None)
             libre = False
             continue
-        if motif == GRAVE and p.get('correction_auto'):
-            motif = 'un problème grave reste après la correction automatique.'
+        if motif == GRAVE and int(p.get('correction_auto') or 0) >= CORRECTIONS_AUTO:
+            motif = 'un problème grave reste après %d corrections automatiques.' % CORRECTIONS_AUTO
         if motif:
             p['file_motif'] = motif
         else:

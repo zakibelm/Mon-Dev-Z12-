@@ -73,8 +73,8 @@ class FileAttente(unittest.TestCase):
                (dict(relecture=None), 'relecture'),
                (dict(relecture={'statut': 'echec'}), 'relecture'),
                (dict(relecture={'statut': 'terminee', 'verdict': 'BLOCKED', 'remarques': []}), 'grave'),
-               (dict(correction_auto=1, relecture=dict(rel, remarques=[{'id': 'R', 'gravite': 'high'}])), 'reste après la correction'),
-               (dict(correction_auto=1, relecture=dict(rel, remarques=[{'id': 'R'}])), 'reste après la correction'))
+               (dict(correction_auto=3, relecture=dict(rel, remarques=[{'id': 'R', 'gravite': 'high'}])), 'reste après 3 corrections'),
+               (dict(correction_auto=3, relecture=dict(rel, remarques=[{'id': 'R'}])), 'reste après 3 corrections'))
         for p, motif in cas:
             with self.subTest(motif=motif, p=p):
                 j = self.projet(**p)
@@ -84,7 +84,7 @@ class FileAttente(unittest.TestCase):
                 self.assertEqual(len(list(self.lots.iterdir())), 2)
         self.assertEqual(self.plan.read_text(encoding='utf-8'), '# Plan\n')
 
-    def test_probleme_grave_corrige_seul_une_fois_puis_suite_ou_arret(self):
+    def test_probleme_grave_corrige_seul_trois_fois_puis_suite_ou_arret(self):
         graves = {'statut': 'terminee', 'verdict': 'REVISE', 'remarques': [
             {'id': 'R%d' % i, 'gravite': 'high' if i < 6 else 'medium', 'fichier': 'a.js', 'constat': 'c' * 390 + '\n## Titre', 'correctif': 'f' * 390} for i in range(10)]}
         j = self.projet(relecture=graves)
@@ -97,11 +97,16 @@ class FileAttente(unittest.TestCase):
         self.assertNotIn('\n## Titre', texte, 'un constat ne peut pas ouvrir une section du plan')
         self.assertNotIn('Lot un', texte)
         self.assertEqual(len(list(self.lots.iterdir())), 2)
-        # Reste grave : arrêt.
+        # Reste grave : deux autres corrections, puis arrêt.
+        for n in (2, 3):
+            p.update(remarques_a_appliquer=0)
+            TURN.enchainer_file(j)
+            self.assertEqual(self.demande(), {'action': 'review', 'id': PID})
+            self.assertEqual(p['correction_auto'], n)
         p.update(remarques_a_appliquer=0)
         TURN.enchainer_file(j)
         self.assertIsNone(self.demande())
-        self.assertIn('reste après la correction', p['file_motif'])
+        self.assertIn('reste après 3 corrections', p['file_motif'])
         # Corrigé : le lot suivant part, avec un nouveau droit à une correction.
         p['relecture'] = {'statut': 'terminee', 'verdict': 'APPROVED', 'remarques': []}
         TURN.enchainer_file(j)

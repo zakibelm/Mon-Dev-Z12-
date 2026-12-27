@@ -53,3 +53,7 @@ Accord de Zaki (« ok go selon les bonnes pratiques », 27 déc. 2026). Sans cel
 ## D25 — Quatre corrections du plan au plus pour une remarque grave (27 déc. 2026)
 
 Décision technique prise selon le mandat de Zaki (« selon les bonnes pratiques »). La limite était de deux. Deux fois dans la même nuit, la file s'est arrêtée alors qu'une seule correction manquait. Une remarque grave a maintenant droit à quatre corrections ; les remarques moyennes ou mineures gardent la règle des 95 % (réserves après deux). Une remarque grave qui reste après quatre arrête toujours la file : le garde-fou est gardé.
+
+## D26 — Trois corrections automatiques par lot (27 déc. 2026)
+
+Demande de Zaki : « continue de manière enchaînée automatique pour tous les lots ». D24 en permettait une ; cette nuit-là, deux ou trois ont été nécessaires, avec de moins en moins de défauts à chaque tour. La file corrige maintenant jusqu'à trois fois les remarques graves d'un lot, puis passe au suivant. Un problème grave qui reste après trois corrections arrête toujours la file. Rien n'est validé ni mis en ligne.
