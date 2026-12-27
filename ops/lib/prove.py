@@ -347,7 +347,8 @@ def node_tests():
     return ('warning', str(nums)) if nums.get('skipped') else str(nums)
 
 TEST_EXT = ('.js', '.cjs', '.mjs')
-TEST_SKIP = {'node_modules', '.git', 'sorties', 'bac-a-sable', 'lib', '.claude'}
+# outils-front : outils posés par Mon Dev pendant la construction, pas des tests du projet (19 faux échecs, 26 déc. 2026).
+TEST_SKIP = {'node_modules', '.git', 'sorties', 'bac-a-sable', 'lib', '.claude', 'outils-front'}
 
 
 def test_files(limit=200):

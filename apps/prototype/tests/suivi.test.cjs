@@ -159,3 +159,10 @@ test('pastille DÉMO courte et panneau Remarques entier sur téléphone', () => 
   assert.ok(!js.includes('DÉMO · '), 'plus de phrase longue dans la pastille');
   assert.match(js, /\.p\{display:none;box-sizing:border-box;width:300px;max-width:calc\(100vw - 32px\)/);
 });
+
+test('téléphone : la pastille DÉMO est une languette en haut au centre, elle ne cache plus les champs', () => {
+  const js = S.scriptRemarques('/p');
+  assert.match(js, /innerWidth<=640\?'left:50%;top:0;transform:translateX\(-50%\)':'left:12px;bottom:16px'/);
+  assert.match(js, /@media \(max-width:640px\)\{\.b\{font-size:9px;line-height:12px/);
+  assert.doesNotThrow(() => new Function(js));
+});

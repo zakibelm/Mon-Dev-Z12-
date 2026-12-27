@@ -52,6 +52,7 @@ class TestsFront(unittest.TestCase):
         self.ecrire('src/heure.test.js', TEST_OK)
         self.ecrire('node_modules/x/test/ignore.js', TEST_KO)
         self.ecrire('lib/tests/ignore.cjs', TEST_KO)
+        self.ecrire('outils-front/tests/outil.test.cjs', TEST_KO)
         self.assertEqual(PROVE.test_files(), ['src/heure.test.js', 'tests/ui/formulaire.cjs'])
         self.assertIn("'pass': 2", PROVE.front_tests())
 
