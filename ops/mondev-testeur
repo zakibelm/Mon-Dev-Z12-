@@ -101,7 +101,7 @@ def parameters():
     return root, present, env
 
 
-def prompt_for(pid, root, overrides):
+def prompt_for(pid, root, overrides, attendus=None):
     cfg = json.loads(lire(overrides.get('MONDEV_SETTINGS', DEFAULT_SETTINGS), 1 << 20))
     if not isinstance(cfg, dict) or cfg.get('testeur') != 'claude':
         raise Refus('testeur non disponible : seul claude est confiné')
@@ -150,7 +150,9 @@ def prompt_for(pid, root, overrides):
     template = template.replace(b'{{PORTEE}}', regles_juge.portee(spec_kit.applicable(p)).encode('utf-8'))
     template = template.replace(b'{{REGLES}}', regles_juge.consignes(expected).encode('utf-8'))
     before, after = template.split(b'{{PLAN}}', 1)
-    return before + plan + after + spec, expected
+    if attendus is not None:
+        attendus.update(expected)  # pour compléter la traçabilité d'un oubli
+    return before + plan + after + spec
 
 
 def specification(p, project):
@@ -330,7 +332,8 @@ def main():
         except BlockingIOError:
             raise Refus('Un testeur est déjà en cours.') from None
         root, overrides, env = parameters()
-        prompt, expected = prompt_for(args.pid, root, overrides)
+        expected = {}
+        prompt = prompt_for(args.pid, root, overrides, expected)
         if args.prompt_seulement is not None:
             ecrire(args.prompt_seulement,prompt)
             return
