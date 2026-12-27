@@ -347,6 +347,10 @@ a.brand:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   font-size:22px;line-height:1;cursor:pointer;transition:border-color .2s var(--ease),background .2s var(--ease)}
 .at-joindre:hover{border-color:var(--accent-bord);background:var(--accent-doux)}
 .at-joindre:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.at-file{margin:10px 0}
+.at-file-lots{margin:6px 0 0;padding-left:22px}
+.at-file-lots li{margin:6px 0}
+.at-file-lots li>span{overflow-wrap:anywhere;margin-right:10px}
 .at-jointes{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .at-jointes[hidden]{display:none}
 .at-jointe{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:4px 6px 4px 10px;border:1px solid var(--trait);border-radius:999px;background:var(--verre-clair);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

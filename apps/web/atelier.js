@@ -173,7 +173,7 @@
     connectionLine.hidden = true;
     mrow.appendChild(connectionLine);
     var lastTurnsResponse = Date.now();
-    // Pendant une étape du projet ouvert, la zone d'écriture est grisée et sans effet : le serveur refuserait la remarque.
+    // Pendant une étape du projet ouvert, les choix de projet sont grisés ; ce qu'on écrit part dans la file d'attente (D23).
     // Le texte déjà tapé reste. Un autre projet s'ouvre toujours par la liste de gauche.
     var verrouille = false, texteVide = ta.placeholder;
     function verrou() {
@@ -181,14 +181,13 @@
       var occupe = !!pr && (!!pr.activite || /_en_cours$/.test(pr.etat || ''));
       if (occupe === verrouille) { return; }
       verrouille = occupe;
-      [inp, mrow].forEach(function (z) {
-        z.classList.toggle('at-verrou', occupe);
-        z.querySelectorAll('button,select,input,textarea').forEach(function (x) { x.disabled = occupe; });
-      });
-      ta.placeholder = occupe ? 'Mon Dev travaille sur ce projet. Tu pourras écrire à la fin de l’étape.' : texteVide;
+      mrow.classList.toggle('at-verrou', occupe);
+      mrow.querySelectorAll('button,select,input,textarea').forEach(function (x) { x.disabled = occupe; });
+      send.textContent = occupe ? 'Mettre en file' : 'Envoyer';
+      ta.placeholder = occupe ? 'Mon Dev travaille. Écris la suite : elle partira toute seule après ce lot.' : texteVide;
     }
     function post() {
-      if (verrouille) { return; }
+      var enFile = verrouille;
       var v = ta.value.trim(); if (!v) return; var tgt = (cur.pid && !newMode) ? cur.pid : null;
       var dossier = tgt ? '' : dossierChoisi();
       if (!tgt && (dsel.value === '' || (dsel.value === NOUV && !dossier))) { msgs.appendChild(el('div', 'at-msg at-sys', 'Choisis d’abord le dossier du projet, ou crée un nouveau dossier.')); dsel.focus(); return; }
@@ -209,12 +208,12 @@
         });
       }, Promise.resolve([]));
       envoiPieces.then(function (noms) {
-      return fetch(tgt ? '/api/turns/' + tgt + '/note' : '/api/turns/plan', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(tgt ? Object.assign({ text: v }, noms.length ? { pieces: noms } : {}) : Object.assign({ text: v, mode: msel.value, espace: ESPACE, dossier: dossier }, theme ? { theme: theme } : {})) });
+      return fetch(tgt && enFile ? '/api/turns/' + tgt + '/file' : tgt ? '/api/turns/' + tgt + '/note' : '/api/turns/plan', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(tgt ? Object.assign({ text: v }, noms.length ? { pieces: noms } : {}) : Object.assign({ text: v, mode: msel.value, espace: ESPACE, dossier: dossier }, theme ? { theme: theme } : {})) });
       }).then(function (r) {
-        msgs.appendChild(el('div', 'at-msg at-sys', r.status === 202 && tgt ? "✓ Remarque ajoutée au plan du projet ouvert. Rien de payant ne tourne. Pour une autre demande, clique Nouveau projet." : r.status === 202 ? 'Projet créé : le plan est prêt. Clique sur « Lancer la revue » juste en dessous.' : r.status === 409 ? 'Une demande est déjà en cours, réessaie dans un instant.' : r.status === 413 ? 'Demande trop longue pour le serveur : raccourcis-la (' + (tgt ? '3 000' : '4 000') + ' caractères au plus).' : r.status === 422 ? (tgt ? 'Remarque refusée : texte vide ou trop long (3 000 caractères au plus).' : 'Demande refusée : texte vide ou trop long (4 000 caractères au plus), dossier ou thème invalide.') : 'La demande n’a pas pu être enregistrée.'));
+        msgs.appendChild(el('div', 'at-msg at-sys', r.status === 202 && enFile ? '✓ Ajouté à la file d’attente. Ce lot partira tout seul si le précédent réussit.' : r.status === 409 && enFile ? 'La file est pleine (20 lots) : retires-en un.' : r.status === 202 && tgt ? "✓ Remarque ajoutée au plan du projet ouvert. Rien de payant ne tourne. Pour une autre demande, clique Nouveau projet." : r.status === 202 ? 'Projet créé : le plan est prêt. Clique sur « Lancer la revue » juste en dessous.' : r.status === 409 ? 'Une demande est déjà en cours, réessaie dans un instant.' : r.status === 413 ? 'Demande trop longue pour le serveur : raccourcis-la (' + (tgt ? '3 000' : '4 000') + ' caractères au plus).' : r.status === 422 ? (tgt ? 'Remarque refusée : texte vide ou trop long (3 000 caractères au plus).' : 'Demande refusée : texte vide ou trop long (4 000 caractères au plus), dossier ou thème invalide.') : 'La demande n’a pas pu être enregistrée.'));
         if (r.status === 202) { ta.value = ''; tin.value = ''; jointes = []; peindreJointes(); setTimeout(loadTurns, 2500); }
-        send.disabled = verrouille; msgs.scrollTop = msgs.scrollHeight;
-      }).catch(function (e) { msgs.appendChild(el('div', 'at-msg at-sys', e && e.message && !/fetch|network/i.test(e.message) ? 'Image non envoyée : ' + e.message + ' La remarque n’est pas partie.' : 'Erreur réseau.')); send.disabled = verrouille; });
+        send.disabled = false; msgs.scrollTop = msgs.scrollHeight;
+      }).catch(function (e) { msgs.appendChild(el('div', 'at-msg at-sys', e && e.message && !/fetch|network/i.test(e.message) ? 'Image non envoyée : ' + e.message + ' La remarque n’est pas partie.' : 'Erreur réseau.')); send.disabled = false; });
     }
     send.addEventListener('click', post);
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); post(); } });
@@ -710,6 +709,27 @@
     function modeEditable(pr) {
       return pr.id === cur.pid && !newMode;
     }
+    // File d'attente : les lots à venir, retirables même pendant une étape ; la raison si elle est arrêtée.
+    function fileBlock(box, pr) {
+      if (!Array.isArray(pr.file) || !pr.file.length) { return; }
+      var z = el('div', 'at-file'); z.appendChild(el('div', 't', 'File d’attente (' + pr.file.length + ')'));
+      if (pr.file_motif) { z.appendChild(el('div', 'at-empty at-fort', 'File arrêtée : ' + pr.file_motif)); }
+      var ol = el('ol', 'at-file-lots');
+      pr.file.forEach(function (l) {
+        var li = el('li'); li.appendChild(el('span', null, l.texte));
+        var b = el('button', 'at-btn2 at-petit', 'Retirer'); b.type = 'button'; b.setAttribute('data-libre', ''); b.setAttribute('aria-label', 'Retirer de la file : ' + l.texte);
+        b.addEventListener('click', function () {
+          if (!confirm('Retirer ce lot de la file ?\n\n' + l.texte)) { return; }
+          b.disabled = true;
+          fetch('/api/turns/' + pr.id + '/file-retirer', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lot: l.id }) }).then(function (r) {
+            if (r.status !== 202) { b.disabled = r.status === 404; li.appendChild(el('span', 'at-empty', r.status === 404 ? ' Ce lot est déjà parti.' : ' Échec (' + r.status + ').')); }
+            loadTurns();
+          }).catch(function () { b.disabled = false; });
+        });
+        li.appendChild(b); ol.appendChild(li);
+      });
+      z.appendChild(ol); box.appendChild(z);
+    }
     function renderCard(pr) {
       var running = !!pr.activite || /_en_cours$/.test(pr.etat);
       var box = el('article', 'at-msg at-sys at-carte');
@@ -745,6 +765,7 @@
       } else if (running) {
         var ch = el('div', 'at-empty at-fort', ''); ch.setAttribute('data-chrono', '1'); box.appendChild(busyBar('Le modèle travaille…')); box.appendChild(ch);
       }
+      fileBlock(box, pr);
       missionBlock(box, pr);
       if (/desactiv/.test(pr.message || '')) { box.appendChild(el('div', 'at-empty', 'Les appels au modèle sont fermés. Dis « Go » à Claude : il ouvre la fenêtre payante, puis tu cliques à nouveau.')); }
       if (pr.etat === 'plan_pret' || pr.etat === 'revue_desactivee' || pr.etat === 'pause' || pr.etat === 'revue_echec' || (pr.etat === 'revue_terminee' && pr.verdict === 'BLOCKED')) { act(box, 'Lancer la revue', 'review', pr); }
@@ -898,7 +919,7 @@
         if (pr.etat === 'revue_terminee' && pr.verdict && !shown[vk]) { shown[vk] = 1; showVerdict(pr); }
         var existing = cards[pr.id];
         if (!(idx === 0 || running || pr.id === cur.pid || (existing && (existing.running || existing.modeWasEditable || existing.zipWasAdvertised)))) { return; }
-        var sg = [modeEditable(pr), pr.zip_disponible === true, pr.etat, pr.phase, pr.message, JSON.stringify(pr.activite), JSON.stringify(pr.bilan), JSON.stringify(pr.diagnostic_echec), JSON.stringify(pr.sensibles), JSON.stringify(pr.relecture), pr.rapport_preuves, pr.dernier_refus && pr.dernier_refus.date, pr.dernier_refus && pr.dernier_refus.motif, pr.contrat, pr.verdict, pr.mode, pr.modeEff, pr.variante, pr.direction, JSON.stringify(pr.mission), pr.fin, pr.debut].join('|');
+        var sg = [modeEditable(pr), pr.zip_disponible === true, pr.etat, pr.phase, pr.message, JSON.stringify(pr.activite), JSON.stringify(pr.bilan), JSON.stringify(pr.diagnostic_echec), JSON.stringify(pr.sensibles), JSON.stringify(pr.relecture), pr.rapport_preuves, pr.dernier_refus && pr.dernier_refus.date, pr.dernier_refus && pr.dernier_refus.motif, pr.contrat, pr.verdict, pr.mode, pr.modeEff, pr.variante, pr.direction, JSON.stringify(pr.mission), pr.fin, pr.debut, JSON.stringify(pr.file), pr.file_motif].join('|');
         if (cards[pr.id] && cards[pr.id].sig === sg) { return; }
         var nb = renderCard(pr); nb.sig = sg;
         // Étape en cours : aucun bouton de la carte n'agit, sauf l'arrêt de la mission.

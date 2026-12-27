@@ -558,6 +558,84 @@ def enchainer_remarques(j):
             p['message'] = fin
 
 
+# File d'attente (D23, accord de Zaki du 26 déc. 2026) : un lot par fichier, écrit par l'API ; le suivant part seul
+# quand le précédent est construit et relu sans remarque grave. Au moindre blocage, la file attend et dit pourquoi.
+FILE = os.environ.get('MONDEV_FILE_DIR', '/var/lib/mondev/file-attente')
+FILE_RE = re.compile(r'^\d{13}-[0-9a-f]{8}\.json$')
+
+
+def lots_en_attente(pid):
+    d = os.path.join(FILE, pid)
+    if os.path.islink(FILE) or os.path.islink(d):
+        return []
+    try:
+        return [os.path.join(d, n) for n in sorted(os.listdir(d)) if FILE_RE.match(n)]
+    except OSError:
+        return []
+
+
+def blocage_file(p):
+    """Raison pour laquelle le lot suivant ne part pas ; None s'il peut partir ; '' si une étape est en cours."""
+    et = str(p.get('etat') or '')
+    if p.get('activite') is not None or et.endswith('_en_cours') or isinstance(p.get('suite_remarques'), dict):
+        return ''
+    if os.path.exists(BLOQUE):
+        return 'l\'interrupteur d\'urgence est posé.'
+    if et == 'construction_echec':
+        return 'la construction a échoué.'
+    if et == 'pause':
+        return 'le crédit d\'un abonnement est épuisé.'
+    if et != 'construit' or p.get('phase') != 'complet':
+        return 'le lot précédent n\'est pas construit : regarde la carte.'
+    if p.get('remarques_a_appliquer'):
+        return 'une remarque ajoutée au plan attend « Appliquer mes remarques ».'
+    s = p.get('sensibles')
+    if isinstance(s, dict) and s.get('fichiers') and not s.get('decision'):
+        return 'des fichiers sensibles attendent ta décision.'
+    rel = p.get('relecture')
+    if not isinstance(rel, dict) or rel.get('statut') != 'terminee':
+        return 'la relecture du dernier lot n\'est pas faite.'
+    graves = [r for r in rel.get('remarques') or [] if isinstance(r, dict)
+              and str(r.get('gravite', '')).strip().lower() not in ('low', 'medium')]
+    if rel.get('verdict') == 'BLOCKED' or graves:
+        return 'la relecture du dernier lot a trouvé un problème grave.'
+    return None
+
+
+def enchainer_file(j):
+    """Après chaque étape : fait partir le lot suivant d'une file, s'il n'y a ni demande ni mission en cours."""
+    libre = not os.path.exists(REQ) and not mission_active(j)
+    for p in j.get('projets') or []:
+        if not isinstance(p, dict) or not IDRE.fullmatch(str(p.get('id') or '')):
+            continue
+        lots = lots_en_attente(p['id'])
+        motif = blocage_file(p) if lots else ''
+        if motif:
+            p['file_motif'] = motif
+        else:
+            p.pop('file_motif', None)
+        if motif is not None or not libre:
+            continue
+        try:
+            lot = json.loads(readsafe(lots[0], 16384) or b'null')
+        except ValueError:
+            lot = None
+        avant = int(p.get('remarques_a_appliquer') or 0)
+        if isinstance(lot, dict):
+            do_note(j, p['id'], lot.get('text'), lot.get('pieces') or [])
+        if int(p.get('remarques_a_appliquer') or 0) == avant:
+            p['file_motif'] = 'le prochain lot est illisible : retire-le, puis ajoute-le de nouveau.'
+            continue
+        try:
+            os.unlink(lots[0])
+        except OSError:
+            p['file_motif'] = 'le lot n\'a pas pu sortir de la file.'
+            continue
+        p['message'] = 'Lot suivant de la file lancé (reste : %d).' % (len(lots) - 1)
+        ecrire_requete({'action': 'review', 'id': p['id']})
+        libre = False
+
+
 def enchainer(j):
     """Après chaque étape : planifie la suivante de la mission en cours, ou la termine."""
     p = mission_active(j)
@@ -4155,7 +4233,9 @@ def main():
             do_build(j, r['id'], 1)
         elif r.get('action') == 'front2' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
             do_build(j, r['id'], 2)
+        # action « file » : rien à faire de plus, elle réveille seulement l'enchaînement.
         enchainer(j)
+        enchainer_file(j)
         save(j)
 
     finally:
