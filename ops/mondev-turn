@@ -508,7 +508,7 @@ def assurer_ref_construction(pid):
         pass
 
 
-SUITE_MAX = 6  # revue, 2 corrections + 2 revues, construction
+SUITE_MAX = 7  # revue, 2 corrections + 2 revues, construction, une reprise du testeur indépendant
 
 
 def etape_suite_remarques(p):
@@ -542,7 +542,8 @@ def enchainer_remarques(j):
             continue
         action, fin = etape_suite_remarques(p)
         if action and suite.get('etapes', 0) < SUITE_MAX:
-            signature = [action, p.get('etat'), p.get('verdict'), p.get('tours_correction')]
+            # Le testeur indépendant a échoué une fois : son compteur a changé, la construction est retentée une fois.
+            signature = [action, p.get('etat'), p.get('verdict'), p.get('tours_correction'), p.get('tentatives_testeur')]
             if suite.get('derniere') != signature:
                 suite['derniere'] = signature
                 suite['etapes'] = suite.get('etapes', 0) + 1
@@ -3552,6 +3553,7 @@ def do_review(j, pid):
         # compteurs (3 constructions, 2 corrections), comme apres un renouvellement du gel.
         p['tours_construction'] = 0
         p['tours_correction'] = 0
+        p['tentatives_testeur'] = 0
         # « Appliquer mes remarques » : revue, corrections du plan si besoin, puis construction, enchaînées
         # (23 déc. 2026 : le passage s'arrêtait après la revue, même approuvée).
         p['suite_remarques'] = {'etapes': 0}

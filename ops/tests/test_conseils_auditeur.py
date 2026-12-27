@@ -263,12 +263,23 @@ class SuiteRemarques(unittest.TestCase):
         TURN.enchainer(j)
         self.assertIsNone(self.demande(), 'sans « Appliquer mes remarques », rien ne s’enchaîne')
 
+    def test_testeur_en_echec_une_reprise_puis_arret(self):
+        j = self.suite(etat='revue_terminee', verdict='APPROVED', approval='x')
+        TURN.enchainer(j); self.assertEqual(self.demande(), 'build')
+        j['projets'][0].update(tentatives_testeur=1, message='Réponse du testeur indépendant inutilisable.')
+        TURN.enchainer(j); self.assertEqual(self.demande(), 'build', 'une reprise automatique')
+        j['projets'][0].update(tentatives_testeur=2)
+        TURN.enchainer(j); self.assertEqual(self.demande(), 'build')
+        j['projets'][0].update(message='Testeur indépendant en échec répété : décision requise.')
+        TURN.enchainer(j); self.assertIsNone(self.demande(), 'puis arrêt')
+        self.assertIn('échec répété', j['projets'][0]['message'])
+
     def test_pas_de_boucle(self):
         j = self.suite(etat='plan_pret')
         TURN.enchainer(j); self.assertEqual(self.demande(), 'review')
         TURN.enchainer(j)
         self.assertIsNone(self.demande(), 'même étape sans changement : arrêt')
-        j = self.suite(etat='plan_pret', suite_remarques={'etapes': 1, 'derniere': ['review', 'plan_pret', None, 0]}, message='Gel des tests refusé : exemple.')
+        j = self.suite(etat='plan_pret', suite_remarques={'etapes': 1, 'derniere': ['review', 'plan_pret', None, 0, None]}, message='Gel des tests refusé : exemple.')
         TURN.enchainer(j)
         self.assertIn('Gel des tests refusé : exemple.', j['projets'][0]['message'], 'la raison de l’étape reste affichée')
         self.assertNotIn('suite_remarques', j['projets'][0])
