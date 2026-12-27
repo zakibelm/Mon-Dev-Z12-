@@ -50,6 +50,14 @@ class Reserves(unittest.TestCase):
         self.assertEqual(len(self.construits), 2)
         self.assertEqual(self.plan.read_text(encoding='utf-8'), texte, 'relance : aucun doublon')
 
+    def test_renouvellement_du_juge_permis_en_full_stack(self):
+        TURN.do_accept_build({'projets': [self.p]}, PID)
+        sha = hashlib.sha256(self.plan.read_bytes()).hexdigest()
+        self.assertEqual(TURN.verified_reserves_plan(self.p, PID), sha)
+        self.plan.write_text(self.plan.read_text(encoding='utf-8') + 'ajout\n', encoding='utf-8')
+        with self.assertRaises(TURN.ResolutionError):
+            TURN.verified_reserves_plan(self.p, PID)
+
     def test_plan_change_depuis_la_revue_refuse(self):
         self.relu = '0' * 64
         TURN.do_accept_build({'projets': [self.p]}, PID)

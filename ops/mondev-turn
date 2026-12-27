@@ -3118,7 +3118,8 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
         notice += note_progression(d, 'Reprise depuis')
         if SECRETS_RETIRES.get(pid):
             notice += ' Secret écrit en dur retiré de : ' + ', '.join(sorted({'%s (ligne %d)' % (f, l) for f, l, _ in SECRETS_RETIRES[pid]})) + ' ; contenu gardé hors du dépôt, le constructeur le réécrit.'
-    if stage is None and feedback is None and not (p.get('mode_eff') == 'code' and accepted_reserves(p)):
+    # Réserves acceptées : leurs correctifs sont déjà au plan, et le plan gelé ne doit plus changer.
+    if stage is None and feedback is None and not accepted_reserves(p):
         add_standard(p)
         add_fullstack(p, gel_permis=False)
         add_advice(p)
@@ -4070,7 +4071,8 @@ def reserves_suffix(remarks):
 
 
 def verified_reserves_plan(p, pid):
-    if p.get('mode_eff') != 'code' or not accepted_reserves(p):
+    # Tous les modes où l'acceptation est permise (27 déc. 2026 : en Full stack, le juge du lot d'avant bloquait le suivant).
+    if p.get('mode_eff') not in ('code', 'fullstack', 'front') or not accepted_reserves(p):
         raise ResolutionError('Réserves de construction non acceptées.')
     repo = Path(PROJ) / pid
     if repo.resolve() != repo:
