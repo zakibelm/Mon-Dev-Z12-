@@ -2089,6 +2089,47 @@ def ensure_frozen(p, pid, mode, j=None):
     }.get(code, 'Testeur indépendant en erreur (code %s).' % code)
 
 
+def juge_defectueux(pid, report, failed):
+    """Vrai si les tests indépendants sont seuls en échec et que tout vient d'eux : au moins une erreur du juge, le
+    reste abandonné. Une seule attente non respectée ou une autre erreur suffit à répondre non."""
+    if list(failed) != ['frozen']:
+        return False
+    check = next((x for x in read_proof_checks(pid, report) if isinstance(x, dict) and x.get('name') == 'frozen'), {})
+    detail = frozen_detail(check.get('reason'), set())
+    counts, _ = proof_details('frozen', check.get('reason'))
+    natures = [row['nature'] for row in detail.get('tests_en_echec', [])]
+    total = sum(counts.get(k, 0) for k in ('fail', 'cancelled', 'skipped', 'todo'))
+    return (detail.get('motif') == 'resultats' and not detail.get('compteurs_partiels') and 'juge' in natures
+            and set(natures) <= {'juge', 'ignore'} and len(natures) == total)
+
+
+def refaire_juge(j, p, pid):
+    """Archive un juge défectueux et en fait écrire un autre, une seule fois par plan. Le nouveau juge doit passer :
+    rien n'est accepté sans lui. Rend None si c'est fait, sinon la raison."""
+    empreinte = plan_fingerprint(pid)
+    if p.get('juge_refait') == empreinte:
+        return 'Le juge a déjà été refait une fois pour ce plan.'
+    if frozen_file_for(pid) in (None, 'invalide'):
+        return 'Intégrité du juge non vérifiée.'
+    root = Path(FROZEN_ROOT)
+    archive = root / f'.archive-{pid}-defectueux-{time.strftime("%Y%m%d-%H%M%S", time.gmtime())}'
+    archive.mkdir(mode=0o700)
+    (root / pid).rename(archive / 'gel')
+    sync_directory(archive)
+    sync_directory(root)
+    etat = p.get('etat')
+    p.update(juge_refait=empreinte, tentatives_testeur=0, etat='revue_terminee')
+    save(j, durable=True)
+    try:
+        err = ensure_frozen(p, pid, p.get('mode_eff') or 'code', j)
+        if not err and frozen_file_for(pid) in (None, 'invalide'):
+            err = 'Nouveau juge absent.'
+    finally:
+        p['etat'] = etat
+        save(j)
+    return err
+
+
 MAX_BUILD_ROUNDS = 3
 # Délai total du banc de preuves : couvre la somme des limites du profil Full stack (tests jusqu'à 260 s).
 PROOF_BANK_TIMEOUT = 620
@@ -2243,7 +2284,7 @@ def frozen_detail(reason, plan_ids):
             if source == 'diagnostics':
                 nature = row.get('nature')
                 name['nature'] = nature if nature in (
-                    'assertion', 'annulation', 'delai_demarrage', 'ignore') else 'execution'
+                    'assertion', 'annulation', 'delai_demarrage', 'ignore', 'juge') else 'execution'
                 for key in ('attendu','obtenu'):
                     datum = row.get(key)
                     name[key] = (datum if type(datum) is bool or
@@ -3251,6 +3292,18 @@ def build_once(j, pid, stage=None, feedback=None, expected_judge=None, deadline=
         start_activity(p, 'verification', parts, parts, tour)
         save(j)
         status, report, failed = atelier_proofs(d, pid, p.get('mode_eff') or 'code')
+        if status == 'failed' and juge_defectueux(pid, report, failed):
+            try:
+                refus = refaire_juge(j, p, pid)
+            except (OSError, ValueError):
+                refus = 'Renouvellement du juge impossible.'
+            if refus:
+                notice += ' Tests indépendants défectueux : ' + refus
+            else:
+                notice += ' Tests indépendants défectueux, refaits une fois.'
+                start_activity(p, 'verification', parts, parts, tour)
+                save(j)
+                status, report, failed = atelier_proofs(d, pid, p.get('mode_eff') or 'code')
         p['bilan'] = proof_summary(pid, report, p.get('mode_eff'))
         if report:
             p['preuves'] = report

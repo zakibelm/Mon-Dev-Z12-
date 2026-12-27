@@ -61,3 +61,7 @@ Demande de Zaki : « continue de manière enchaînée automatique pour tous les 
 ## D27 — Oublis du testeur inscrits au lieu de refuser tout le juge (27 déc. 2026)
 
 Décision technique prise selon le mandat de Zaki (enchaînement automatique, bonnes pratiques). Le plan de TaxiGo dépasse 300 identifiants ; un seul oubli dans la liste de traçabilité faisait refuser tous les tests indépendants et arrêtait la file. Jusqu'à 5 % d'oublis sont maintenant inscrits « non_couverte », avec la raison « Oublié par le testeur indépendant », et notés au journal. Aucun test n'est inventé, aucune couverture n'est déclarée. Au-delà de 5 %, le refus reste.
+
+## D28 — Un juge défectueux est refait, le constructeur n'est plus renvoyé corriger du code sain (27 déc. 2026)
+
+Décision technique prise selon le mandat de Zaki (enchaînement automatique, bonnes pratiques). Constat réel (TaxiGo) : 6 tests indépendants lisaient un chemin de base que le juge n'avait jamais rempli, 11 s'abandonnaient faute de connaître le nom des champs. Deux corrections ont été demandées pour rien et la file s'est arrêtée. Désormais : le testeur n'a plus le droit d'abandonner un test ni de deviner un format ; si tous les échecs viennent du juge lui-même, il est archivé et refait une seule fois par plan. Le nouveau juge doit passer. Un seul vrai écart garde le comportement d'avant.
