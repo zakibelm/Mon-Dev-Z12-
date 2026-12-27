@@ -11,6 +11,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
 const Suivi = require('./suivi.cjs');
+const cartes = require('./cartes.cjs');
 
 const PID = /^p-\d{8}-\d{6}-[0-9a-f]{4}$/;
 const ROUTE = /^\/p\/(p-\d{8}-\d{6}-[0-9a-f]{4})\/([0-9a-f]{32})(\/.*)?$/;
@@ -60,6 +61,9 @@ function config(env) {
     relais: e.MONDEV_PROTO_RELAIS || path.join(__dirname, 'relais.cjs'),
     reaper: entier(e.MONDEV_PROTO_REAPER_MS, 30000),
     production: e.MONDEV_PROTO_MODE === 'production',
+    // Passerelle « cartes » (D22) : adresses du Québec et distance par la route, seules questions permises vers l'extérieur.
+    cartes: e.MONDEV_CARTES === '1',
+    cartesOsrm: e.MONDEV_CARTES_OSRM || 'http://127.0.0.1:5005',
     listeProduction: e.MONDEV_PROD_LIST || '/var/lib/mondev-publication/production.json',
   };
 }
@@ -319,6 +323,7 @@ function creerService(options) {
     if (!r) return;
     actifs.delete(pid);
     r.arret = true;
+    if (r.fermerCartes) r.fermerCartes();
     try { r.enfant.kill('SIGTERM'); } catch { /* deja termine */ }
     const t = setTimeout(() => { try { r.enfant.kill('SIGKILL'); } catch { /* deja termine */ } }, 3000);
     t.unref();
@@ -452,10 +457,15 @@ function creerService(options) {
     if (!direct) { try { fs.unlinkSync(cible.socketPath); } catch { /* pas de socket precedent */ } }
     // Production : jamais de données ni de compte de démonstration ; code d'installation pour le premier compte.
     const extra = c.production ? Object.assign({ MONDEV_SANS_DEMO: '1' }, codeInstallation(pid) ? { MONDEV_CODE_INSTALLATION: codeInstallation(pid) } : {}) : {};
+    let fermerCartes = null;
+    if (c.cartes) {
+      fermerCartes = cartes.ouvrir(path.join(sockDir, 'cartes.sock'), { osrm: c.cartesOsrm });
+      extra.CARTES_SOCKET = direct ? path.join(sockDir, 'cartes.sock') : '/sock/cartes.sock';
+    }
     const enfant = lancer(app, data, sockDir, entree, port, journal, extra);
-    const runtime = { enfant, port, cible, dernier: Date.now(), tete, arret: false, requetes: 0, app };
+    const runtime = { enfant, port, cible, dernier: Date.now(), tete, arret: false, requetes: 0, app, fermerCartes };
     actifs.set(pid, runtime);
-    enfant.once('exit', () => { if (actifs.get(pid) === runtime) actifs.delete(pid); });
+    enfant.once('exit', () => { if (fermerCartes) fermerCartes(); if (actifs.get(pid) === runtime) actifs.delete(pid); });
     const limite = Date.now() + c.demarrage * 1000;
     while (Date.now() < limite) {
       if (enfant.exitCode !== null || enfant.signalCode !== null || runtime.arret) break;

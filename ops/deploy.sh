@@ -75,6 +75,7 @@ put "$S/ops/cloudcli/cloudcli.env" /etc/mondev/cloudcli.env
 put "$S/apps/prototype/server.cjs" /opt/mondev-prototype/server.cjs
 put "$S/apps/prototype/relais.cjs" /opt/mondev-prototype/relais.cjs
 put "$S/apps/prototype/suivi.cjs" /opt/mondev-prototype/suivi.cjs
+put "$S/apps/prototype/cartes.cjs" /opt/mondev-prototype/cartes.cjs
 put "$S/ops/systemd/mondev-prototype.service" /etc/systemd/system/mondev-prototype.service
 put "$S/ops/systemd/mondev-api.service.d/prototype.conf" /etc/systemd/system/mondev-api.service.d/prototype.conf
 put "$S/ops/systemd/mondev-api.service.d/publication.conf" /etc/systemd/system/mondev-api.service.d/publication.conf
