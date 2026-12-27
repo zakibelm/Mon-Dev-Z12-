@@ -73,8 +73,8 @@ class FileAttente(unittest.TestCase):
                (dict(relecture=None), 'relecture'),
                (dict(relecture={'statut': 'echec'}), 'relecture'),
                (dict(relecture={'statut': 'terminee', 'verdict': 'BLOCKED', 'remarques': []}), 'grave'),
-               (dict(relecture=dict(rel, remarques=[{'id': 'R', 'gravite': 'high'}])), 'grave'),
-               (dict(relecture=dict(rel, remarques=[{'id': 'R'}])), 'grave'))
+               (dict(correction_auto=1, relecture=dict(rel, remarques=[{'id': 'R', 'gravite': 'high'}])), 'reste après la correction'),
+               (dict(correction_auto=1, relecture=dict(rel, remarques=[{'id': 'R'}])), 'reste après la correction'))
         for p, motif in cas:
             with self.subTest(motif=motif, p=p):
                 j = self.projet(**p)
@@ -83,6 +83,31 @@ class FileAttente(unittest.TestCase):
                 self.assertIn(motif, j['projets'][0].get('file_motif', ''))
                 self.assertEqual(len(list(self.lots.iterdir())), 2)
         self.assertEqual(self.plan.read_text(encoding='utf-8'), '# Plan\n')
+
+    def test_probleme_grave_corrige_seul_une_fois_puis_suite_ou_arret(self):
+        graves = {'statut': 'terminee', 'verdict': 'REVISE', 'remarques': [
+            {'id': 'R%d' % i, 'gravite': 'high' if i < 6 else 'medium', 'fichier': 'a.js', 'constat': 'c' * 390 + '\n## Titre', 'correctif': 'f' * 390} for i in range(10)]}
+        j = self.projet(relecture=graves)
+        p = j['projets'][0]
+        TURN.enchainer_file(j)
+        self.assertEqual(self.demande(), {'action': 'review', 'id': PID})
+        texte = self.plan.read_text(encoding='utf-8')
+        self.assertIn('## Corrections de la relecture (automatique)', texte)
+        self.assertIn('[R9] (medium)', texte, 'toutes les remarques, même longues')
+        self.assertNotIn('\n## Titre', texte, 'un constat ne peut pas ouvrir une section du plan')
+        self.assertNotIn('Lot un', texte)
+        self.assertEqual(len(list(self.lots.iterdir())), 2)
+        # Reste grave : arrêt.
+        p.update(remarques_a_appliquer=0)
+        TURN.enchainer_file(j)
+        self.assertIsNone(self.demande())
+        self.assertIn('reste après la correction', p['file_motif'])
+        # Corrigé : le lot suivant part, avec un nouveau droit à une correction.
+        p['relecture'] = {'statut': 'terminee', 'verdict': 'APPROVED', 'remarques': []}
+        TURN.enchainer_file(j)
+        self.assertEqual(self.demande(), {'action': 'review', 'id': PID})
+        self.assertIn('Lot un', self.plan.read_text(encoding='utf-8'))
+        self.assertEqual(p['correction_auto'], 0)
 
     def test_interrupteur_d_urgence(self):
         Path(TURN.BLOQUE).write_text('', encoding='utf-8')
