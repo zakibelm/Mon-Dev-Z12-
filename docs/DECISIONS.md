@@ -65,3 +65,7 @@ Décision technique prise selon le mandat de Zaki (enchaînement automatique, bo
 ## D28 — Un juge défectueux est refait, le constructeur n'est plus renvoyé corriger du code sain (27 déc. 2026)
 
 Décision technique prise selon le mandat de Zaki (enchaînement automatique, bonnes pratiques). Constat réel (TaxiGo) : 6 tests indépendants lisaient un chemin de base que le juge n'avait jamais rempli, 11 s'abandonnaient faute de connaître le nom des champs. Deux corrections ont été demandées pour rien et la file s'est arrêtée. Désormais : le testeur n'a plus le droit d'abandonner un test ni de deviner un format ; si tous les échecs viennent du juge lui-même, il est archivé et refait une seule fois par plan. Le nouveau juge doit passer. Un seul vrai écart garde le comportement d'avant.
+
+## D29 — Reprise automatique après la limite d'un abonnement (27 déc. 2026)
+
+Décision technique prise selon le mandat de Zaki (« enchaîné automatique pour tous les lots »). Constat réel (TaxiGo, 5 h 47) : la limite ChatGPT a coupé une revue, l'enchaînement s'est perdu et la file est restée arrêtée. Désormais, l'étape coupée est notée et refaite seule à l'heure annoncée par l'abonnement (sinon toutes les 30 minutes, 48 essais au plus). La file attend et le dit. L'interrupteur d'urgence bloque aussi la reprise. Aucune clé d'API payante. Limite connue : une coupure pendant la préparation des tests indépendants n'est pas encore couverte.

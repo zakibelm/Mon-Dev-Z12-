@@ -8,6 +8,8 @@ STATE = os.environ.get('MONDEV_CREDIT_STATE', '/var/lib/mondev/credit.json')
 REQ = os.environ.get('MONDEV_CREDIT_REQ', '/var/lib/mondev/credit-reset-request.json')
 MEM = os.environ.get('MONDEV_CREDIT_MEM', '/var/lib/mondev-credit/memo.json')
 HOOK = os.environ.get('MONDEV_CREDIT_WEBHOOK', '/etc/mondev/credit-webhook')
+REPRISE = os.environ.get('MONDEV_REPRISE', '/var/lib/mondev/reprise-credit.json')
+TURN = os.environ.get('MONDEV_TURN_REQ', '/var/lib/mondev/turn-request.json')
 RETRY = int(os.environ.get('MONDEV_CREDIT_RETRY_SECONDS', '1800'))
 NOW = float(os.environ.get('MONDEV_CREDIT_NOW', time.time()))
 PROV = {'claude': 'claude', 'codex': 'chatgpt', 'chatgpt': 'chatgpt'}
@@ -72,7 +74,16 @@ def atomic(path, obj, mode):
     os.replace(tmp, path)
 
 
+def reveiller():
+    """Heure de reprise passée : demande à mondev-turn de reprendre l'étape coupée. Rien si une demande attend déjà."""
+    r = jload(REPRISE, 300)
+    if (type(r.get('a')) is int and r['a'] <= NOW and isinstance(r.get('id'), str)
+            and re.match(r'^p-\d{8}-\d{6}-[0-9a-f]{4}$', r['id']) and not os.path.lexists(TURN)):
+        atomic(TURN, {'action': 'file', 'id': r['id']}, 0o640)
+
+
 def main():
+    reveiller()
     os.makedirs(os.path.dirname(MEM), mode=0o700, exist_ok=True)
     mem = jload(MEM, 4096)
     cleared = mem.get('cleared') if isinstance(mem.get('cleared'), dict) else {}
