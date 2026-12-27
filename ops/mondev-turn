@@ -548,7 +548,9 @@ def enchainer_remarques(j):
                 suite['etapes'] = suite.get('etapes', 0) + 1
                 ecrire_requete({'action': action, 'id': p['id']})
                 return
-            fin = 'La dernière étape n\'a rien changé : lis le message de la carte.'
+            # La raison donnée par l'étape reste visible (26 déc. 2026 : elle était écrasée, l'arrêt restait inexpliqué).
+            raison = str(p.get('message') or '').strip()
+            fin = 'Enchaînement arrêté : ' + (raison or 'la dernière étape n\'a rien changé, sans donner de raison.')
         elif action:
             fin = 'Trop d\'étapes enchaînées : relis la carte, puis relance.'
         if fin is None:

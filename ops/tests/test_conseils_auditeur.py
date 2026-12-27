@@ -268,6 +268,9 @@ class SuiteRemarques(unittest.TestCase):
         TURN.enchainer(j); self.assertEqual(self.demande(), 'review')
         TURN.enchainer(j)
         self.assertIsNone(self.demande(), 'même étape sans changement : arrêt')
+        j = self.suite(etat='plan_pret', suite_remarques={'etapes': 1, 'derniere': ['review', 'plan_pret', None, 0]}, message='Gel des tests refusé : exemple.')
+        TURN.enchainer(j)
+        self.assertIn('Gel des tests refusé : exemple.', j['projets'][0]['message'], 'la raison de l’étape reste affichée')
         self.assertNotIn('suite_remarques', j['projets'][0])
 
 
