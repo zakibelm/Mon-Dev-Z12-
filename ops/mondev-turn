@@ -473,6 +473,91 @@ def ecrire_requete(obj):
     os.replace(t, REQ)
 
 
+# Limite d'un abonnement atteinte en plein passage (D29, 27 déc. 2026) : l'étape est refaite seule quand le crédit
+# revient. mondev-credit-watch, chaque minute, réveille l'enchaînement à l'heure notée dans REPRISE.
+REPRISE = os.environ.get('MONDEV_REPRISE', '/var/lib/mondev/reprise-credit.json')
+LIMITE = re.compile(r'(?:hit|reached) your [a-z0-9 -]{0,20}limit|usage (?:credit )?limit (?:has been )?reached', re.I)
+REPRISE_ATTENTE, REPRISES_MAX = 1800, 48
+ACTIONS_REPRISE = {'review', 'build', 'accept_build', 'resolve', 'relecture'}
+
+
+def limite_atteinte(pid, depuis):
+    """Texte de la limite si le dernier appel au modèle de ce passage a échoué pour cette raison, sinon ''."""
+    try:
+        dossiers = [d for d in (os.path.join(ART, pid + s) for s in ('-review', '-build', '-relecture', '-resolve'))
+                    if os.path.isdir(d)]
+        if not dossiers:
+            return ''
+        r = as_orch('/usr/bin/find', *dossiers, '-mindepth', '2', '-maxdepth', '2', '-name', 'result.json',
+                    '-newermt', '@%d' % depuis, '-printf', '%T@ %h\n', timeout=20)
+        recents = sorted((l.split(' ', 1) for l in r.stdout.splitlines() if ' ' in l), key=lambda x: float(x[0]))
+        if not recents:
+            return ''
+        run = recents[-1][1]
+        if json.loads(as_orch('/usr/bin/head', '-c', '1048576', '--', run + '/result.json', timeout=10).stdout).get('status') != 'failed':
+            return ''
+        fin = ''.join(as_orch('/usr/bin/tail', '-c', '3000', '--', run + '/' + f, timeout=10).stdout for f in ('stdout.txt', 'stderr.txt'))
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+        return ''
+    m = LIMITE.search(fin)
+    return fin[m.start():m.start() + 300] if m else ''
+
+
+def heure_reprise(texte, maintenant=None):
+    """« try again at 11:56 AM » : une minute après, à l'heure du serveur, dans les six heures. Sinon dans 30 minutes."""
+    t = time.time() if maintenant is None else maintenant
+    m = re.search(r'try again at (\d{1,2}):(\d{2}) ?([AP])M', texte, re.I)
+    if m and 1 <= int(m[1]) <= 12 and int(m[2]) < 60:
+        l = time.localtime(t)
+        minutes = (int(m[1]) % 12 + (12 if m[3].upper() == 'P' else 0)) * 60 + int(m[2]) + 1
+        ecart = (minutes - l.tm_hour * 60 - l.tm_min) % 1440
+        if ecart <= 360:
+            return int(t + max(1, ecart) * 60)
+    return int(t + REPRISE_ATTENTE)
+
+
+def noter_reprise(j, r, depuis):
+    """Après un passage : si la limite l'a coupé, note quelle étape refaire et quand."""
+    p = find(j, r.get('id')) if isinstance(r.get('id'), str) else None
+    if not p or r.get('action') not in ACTIONS_REPRISE:
+        return
+    texte = limite_atteinte(p['id'], depuis)
+    if not texte:
+        p.pop('reprises_credit', None)
+        return
+    essais = int(p.get('reprises_credit') or 0) + 1
+    if essais > REPRISES_MAX:
+        p['message'] = 'Limite de l\'abonnement toujours atteinte après %d essais : relance quand il revient.' % REPRISES_MAX
+        return
+    action = 'relecture' if p.get('etat') == 'construit' else r['action']
+    if action == 'accept_build' and p.get('etat') == 'construction_echec':
+        action = 'build'
+    quand = heure_reprise(texte)
+    p['reprises_credit'] = essais
+    p['reprise_credit'] = {'action': action, 'a': quand}
+    p['message'] = 'Limite de l\'abonnement atteinte. Reprise automatique vers %s (heure du serveur).' % time.strftime('%H h %M', time.localtime(quand))
+
+
+def reprendre_credit(j):
+    """Relance l'étape coupée quand l'heure est passée ; sinon garde l'heure pour mondev-credit-watch."""
+    attente = [p for p in j.get('projets') or [] if isinstance(p, dict) and isinstance(p.get('reprise_credit'), dict)]
+    libre = not os.path.exists(REQ)
+    for p in attente:
+        if libre and time.time() >= p['reprise_credit'].get('a', 0) and not os.path.exists(BLOQUE):
+            ecrire_requete({'action': p.pop('reprise_credit')['action'], 'id': p['id']})
+            libre = False
+    prochaines = [(p['reprise_credit'].get('a', 0), p['id']) for p in attente if 'reprise_credit' in p]
+    if prochaines:
+        a, pid = min(prochaines)
+        t = REPRISE + '.tmp'
+        with open(t, 'w') as f:
+            json.dump({'a': a, 'id': pid}, f)
+        os.chmod(t, 0o600)
+        os.replace(t, REPRISE)
+    elif os.path.lexists(REPRISE):
+        os.unlink(REPRISE)
+
+
 # Une correction du plan dure environ deux minutes. Deux suffisent pour des remarques moyennes (ensuite, elles deviennent
 # des réserves) ; une remarque grave a droit à quatre (D25, 27 déc. 2026 : la file s'arrêtait pour une seule qui manquait).
 CORRECTIONS_PLAN = 4
@@ -525,6 +610,8 @@ def etape_suite_remarques(p):
     """Étape suivante d'« Appliquer mes remarques ». Renvoie (action, None), (None, None) pour attendre,
     ou (None, message) pour terminer la suite."""
     et, v = p.get('etat'), str(p.get('verdict') or '').upper()
+    if isinstance(p.get('reprise_credit'), dict):
+        return None, None
     if p.get('activite') is not None or str(et).endswith('_en_cours'):
         return None, None
     if et == 'plan_pret':
@@ -595,6 +682,8 @@ def blocage_file(p):
     et = str(p.get('etat') or '')
     if p.get('activite') is not None or et.endswith('_en_cours') or isinstance(p.get('suite_remarques'), dict):
         return ''
+    if isinstance(p.get('reprise_credit'), dict):
+        return 'limite de l\'abonnement atteinte : reprise automatique.'
     if os.path.exists(BLOQUE):
         return 'l\'interrupteur d\'urgence est posé.'
     if et == 'construction_echec':
@@ -4290,6 +4379,11 @@ def main():
     # ou par une mission) n'est jamais retiré ici.
     if isinstance(r.get('id'), str) and IDRE.fullmatch(r['id']):
         assurer_ref_construction(r['id'])
+    debut_passage = int(time.time())
+    if r.get('action') in ACTIONS_REPRISE:
+        repris = find(j, r.get('id')) if isinstance(r.get('id'), str) else None
+        if repris:
+            repris.pop('reprise_credit', None)  # cette demande remplace la reprise prévue
     feu_clic = None
     if (r.get('action') in ACTIONS_CLIC and isinstance(r.get('id'), str) and IDRE.match(r['id'])
             and not os.path.exists(BLOQUE) and not mission_active(j)):
@@ -4345,6 +4439,8 @@ def main():
         elif r.get('action') == 'front2' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
             do_build(j, r['id'], 2)
         # action « file » : rien à faire de plus, elle réveille seulement l'enchaînement.
+        noter_reprise(j, r, debut_passage)
+        reprendre_credit(j)
         enchainer(j)
         enchainer_file(j)
         save(j)
