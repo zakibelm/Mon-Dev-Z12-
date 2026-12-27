@@ -4078,8 +4078,7 @@ def verified_reserves_plan(p, pid):
     if not current.endswith(suffix):
         raise ResolutionError('Le bloc exact des réserves ne termine pas le plan.')
     before = current[:-len(suffix)]
-    if (hashlib.sha256(before).hexdigest() != reviewed
-            or any(line.strip() == RESERVES_HEADING for line in before.decode('utf-8').splitlines())):
+    if hashlib.sha256(before).hexdigest() != reviewed:
         raise ResolutionError('Le plan diffère de la revue en dehors du bloc accepté.')
     return hashlib.sha256(current).hexdigest()
 
@@ -4087,7 +4086,7 @@ def verified_reserves_plan(p, pid):
 def commit_reserves(repo, remarks, reviewed_sha):
     plan = repo / 'PLAN.md'
     before = regular_bytes(plan)
-    if any(line.strip() == RESERVES_HEADING for line in before.decode('utf-8').splitlines()):
+    if before.endswith(reserves_suffix(remarks)):
         raise ResolutionError('Les réserves ont déjà été ajoutées au plan.')
     if hashlib.sha256(before).hexdigest() != reviewed_sha:
         raise ResolutionError('Le plan a changé depuis la revue des réserves.')
@@ -4165,12 +4164,14 @@ def do_accept_build(j, pid):
         repo = Path(PROJ) / pid
         if repo.resolve() != repo:
             raise ResolutionError('Chemin du projet invalide.')
-        lines = regular_bytes(repo / 'PLAN.md').decode('utf-8').splitlines()
-        titles = [line for line in lines if line.strip() == RESERVES_HEADING]
-        if titles:
-            if titles != [RESERVES_HEADING]:
-                raise ResolutionError('Le titre des réserves est dupliqué ou non conforme.')
-            if not accepted_reserves(p):
+        contenu = regular_bytes(repo / 'PLAN.md')
+        titles = [line for line in contenu.decode('utf-8').splitlines() if line.strip() == RESERVES_HEADING]
+        if any(line != RESERVES_HEADING for line in titles):
+            raise ResolutionError('Le titre des réserves est non conforme.')
+        # Un plan garde les réserves des lots précédents : elles font partie du plan relu (empreinte vérifiée), et
+        # celles du lot en cours s'ajoutent à la suite. Seule une relance de CE lot retrouve son bloc exact.
+        if titles and accepted_reserves(p):
+            if reserves_suffix(p['remarques']) not in contenu:
                 raise ResolutionError('Les réserves ont déjà été ajoutées au plan, mais le marqueur ne correspond pas.')
             if p['etat'] == 'revue_terminee' and resolution_git(repo, 'status', '--porcelain', '--untracked-files=all'):
                 raise ResolutionError('Le dépôt doit être propre pour relancer après la revue.')
