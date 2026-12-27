@@ -91,6 +91,21 @@ class Reprise(unittest.TestCase):
         self.T.noter_reprise({'projets': [p]}, {'action': 'build', 'id': PID}, 0)
         self.assertNotIn('reprise_credit', p)
 
+    def test_limite_pendant_les_tests_independants(self):
+        testeur = charger('testeur_reprise', 'mondev-testeur')
+        flux = lambda texte, erreur: '\n'.join(json.dumps(e) for e in (
+            {'type': 'system', 'subtype': 'init', 'tools': [], 'mcp_servers': []},
+            {'type': 'result', 'subtype': 'success', 'is_error': erreur, 'result': texte})).encode()
+        for texte, erreur, code, attendu in (("You've hit your session limit", True, 1, 75), ('Autre panne', True, 1, 3)):
+            with self.assertRaises(testeur.Refus) as vu:
+                testeur.parse_stream(flux(texte, erreur), code, {})
+            self.assertEqual(vu.exception.code, attendu)
+        juge = b"// You've hit your limit : simple commentaire du juge"
+        self.assertEqual(testeur.parse_stream(flux(juge.decode(), False), 0, {}), juge)
+        p = {'id': PID, 'etat': 'revue_terminee', 'message': self.T.PAUSE_TESTEUR + ', réessayez plus tard.'}
+        self.T.noter_reprise({'projets': [p]}, {'action': 'accept_build', 'id': PID}, 0)
+        self.assertEqual(p['reprise_credit']['action'], 'accept_build')
+
     def test_essais_bornes(self):
         self.essai('-review', 'failed', VRAI)
         p = {'id': PID, 'etat': 'revue_echec', 'reprises_credit': self.T.REPRISES_MAX}
