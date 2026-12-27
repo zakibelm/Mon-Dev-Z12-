@@ -1,0 +1,68 @@
+#!/bin/sh
+# mondev-cartes : calculateur de distance par la route (OSRM) pour la passerelle « cartes » (D22).
+# usage : mondev-cartes preparer   télécharge les routes du Québec, prépare les données, puis (re)lance le calculateur
+#         mondev-cartes etat       dit si le calculateur répond
+# Le serveur héberge d'autres applications et n'a pas de mémoire de secours : chaque étape a un plafond de mémoire,
+# et c'est elle, pas une autre application, que le système arrête en premier. Rien n'est exposé à Internet.
+set -eu
+BASE=/srv/mondev-work/cartes
+OSRM=ghcr.io/project-osrm/osrm-backend:v6.0.0
+DEBIAN=debian:12-slim
+CARTE=https://download.geofabrik.de/north-america/canada/quebec-latest.osm.pbf
+NOM=mondev-osrm
+PORT=5005
+# Repentigny vers l'aéroport Montréal-Trudeau : 43,8 km mesurés ; hors de 40 à 48 km, les données sont refusées.
+ESSAI='-73.4500,45.7420;-73.7497,45.4577'
+
+repond() { # repond <port> : la distance d'essai est-elle plausible ?
+  d=$(curl -s -m 5 "http://127.0.0.1:$1/route/v1/driving/$ESSAI?overview=false" | sed -n 's/.*"distance":\([0-9]*\).*"waypoints".*/\1/p' | head -1)
+  echo "distance d'essai : ${d:-aucune} m"
+  [ -n "$d" ] && [ "$d" -ge 35000 ] && [ "$d" -le 55000 ]
+}
+
+borne() { docker run --rm --memory 5g --memory-swap 5g --cpus 4 --oom-score-adj 1000 -v "$T:/data" "$@"; }
+
+servir() { # servir <nom> <port> <dossier>
+  docker run -d --name "$1" --restart unless-stopped --memory 2g --memory-swap 2g --cpus 2 --oom-score-adj 500 \
+    --read-only --cap-drop ALL --security-opt no-new-privileges -p "127.0.0.1:$2:5000" -v "$3:/data:ro" \
+    "$OSRM" osrm-routed --algorithm mld --mmap /data/quebec.osrm >/dev/null
+}
+
+case "${1:-}" in
+  etat) repond "$PORT" && echo "calculateur : répond" || { echo "calculateur : ne répond pas" >&2; exit 1; } ;;
+  preparer)
+    libre=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+    [ "$libre" -ge 6500 ] || { echo "Refusé : $libre Mo de mémoire libre, il en faut 6500." >&2; exit 1; }
+    [ "$(df -Pm /srv | awk 'NR==2 {print $4}')" -ge 20000 ] || { echo "Refusé : moins de 20 Go libres sur le disque." >&2; exit 1; }
+    mkdir -p "$BASE"
+    exec 9>"$BASE/.verrou"; flock -n 9 || { echo "Refusé : une préparation est déjà en cours." >&2; exit 1; }
+    T="$BASE/$(date +%Y%m%d-%H%M%S)"; mkdir "$T"
+    trap 'docker rm -f "$NOM-essai" >/dev/null 2>&1 || true; [ -e "$T/.bon" ] || rm -rf "$T"' EXIT
+    echo "1/5 téléchargement"
+    curl -fsSL --retry 3 -o "$T/quebec.osm.pbf" "$CARTE"
+    curl -fsSL --retry 3 "$CARTE.md5" | awk '{print $1}' > "$T/md5"
+    [ "$(md5sum "$T/quebec.osm.pbf" | awk '{print $1}')" = "$(cat "$T/md5")" ] || { echo "Refusé : fichier téléchargé incomplet." >&2; exit 1; }
+    echo "2/5 routes seulement"
+    borne "$DEBIAN" sh -ec 'apt-get -qq update >/dev/null; apt-get -qq install -y osmium-tool >/dev/null 2>&1; osmium tags-filter /data/quebec.osm.pbf w/highway w/route=ferry r/type=restriction -o /data/routes.osm.pbf'
+    rm "$T/quebec.osm.pbf"
+    echo "3/5 extraction"
+    borne "$OSRM" osrm-extract -t 4 -p /opt/car.lua /data/routes.osm.pbf >"$T/journal" 2>&1 || { tail -5 "$T/journal" >&2; exit 1; }
+    for f in "$T"/routes.osrm*; do mv "$f" "$T/quebec.osrm${f#"$T"/routes.osrm}"; done
+    rm "$T/routes.osm.pbf"
+    echo "4/5 préparation"
+    borne "$OSRM" osrm-partition -t 4 /data/quebec.osrm >>"$T/journal" 2>&1
+    borne "$OSRM" osrm-customize -t 4 /data/quebec.osrm >>"$T/journal" 2>&1
+    chmod -R a+rX "$T"
+    echo "5/5 essai, puis mise en service"
+    servir "$NOM-essai" 5006 "$T"; sleep 5
+    repond 5006 || { docker logs --tail 5 "$NOM-essai" >&2; echo "Refusé : l'ancien calculateur, s'il existe, reste en service." >&2; exit 1; }
+    docker rm -f "$NOM-essai" >/dev/null
+    touch "$T/.bon"
+    docker rm -f "$NOM" >/dev/null 2>&1 || true
+    servir "$NOM" "$PORT" "$T"; sleep 5
+    repond "$PORT"
+    # Seules les données en service et les précédentes sont gardées.
+    for d in $(ls -1dt "$BASE"/[0-9]* | tail -n +3); do rm -rf "$d"; done
+    echo "calculateur en service" ;;
+  *) echo "usage : mondev-cartes preparer | etat" >&2; exit 2 ;;
+esac

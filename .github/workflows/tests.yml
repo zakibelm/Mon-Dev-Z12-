@@ -48,6 +48,7 @@ jobs:
           node --check apps/web/publication.js
           node --check apps/prototype/server.cjs
           node --check apps/prototype/relais.cjs
+          node --check apps/prototype/cartes.cjs
           node --check ops/lib/ui-proof.cjs
 
       - name: Syntaxe des scripts du serveur

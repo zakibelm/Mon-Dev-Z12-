@@ -20,6 +20,8 @@ Environment=MONDEV_PROTO_ROOT=/var/lib/mondev-production
 Environment=MONDEV_PROD_LIST=/var/lib/mondev-publication/production.json
 Environment=MONDEV_PROTO_MAX=12
 Environment=MONDEV_PROTO_IDLE=1800
+# Passerelle « cartes » (D22) : adresses et distances seulement, voir apps/prototype/cartes.cjs.
+Environment=MONDEV_CARTES=1
 BindReadOnlyPaths=/srv/mondev-work/projects:/var/lib/mondev-projects
 ExecStart=/usr/bin/env node /opt/mondev-prototype/server.cjs
 Restart=on-failure
