@@ -69,3 +69,7 @@ Décision technique prise selon le mandat de Zaki (enchaînement automatique, bo
 ## D29 — Reprise automatique après la limite d'un abonnement (27 déc. 2026)
 
 Décision technique prise selon le mandat de Zaki (« enchaîné automatique pour tous les lots »). Constat réel (TaxiGo, 5 h 47) : la limite ChatGPT a coupé une revue, l'enchaînement s'est perdu et la file est restée arrêtée. Désormais, l'étape coupée est notée et refaite seule à l'heure annoncée par l'abonnement (sinon toutes les 30 minutes, 48 essais au plus). La file attend et le dit. L'interrupteur d'urgence bloque aussi la reprise. Aucune clé d'API payante. Une coupure pendant la préparation des tests indépendants est couverte aussi : l'essai est rendu au testeur, puis refait.
+
+## D30 — Terra comme auditeur par défaut (27 déc. 2026)
+
+Décision de Zaki. Aucun modèle n'était précisé : Codex prenait celui par défaut, GPT-6.3 Astra, et la limite du plan ChatGPT Plus était atteinte trop vite. L'auditeur utilise maintenant GPT-6.1 Terra (environ deux fois plus de messages par période de 5 heures, estimation d'OpenAI). Réglage : `MODELE_AUDITEUR` dans `ops/orch/codex-wrapper`. Un modèle demandé explicitement garde la priorité. Le constructeur et le correcteur restent Claude.
