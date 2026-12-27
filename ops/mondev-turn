@@ -577,6 +577,9 @@ def lots_en_attente(pid):
         return []
 
 
+GRAVE = 'la relecture du dernier lot a trouvé un problème grave.'
+
+
 def blocage_file(p):
     """Raison pour laquelle le lot suivant ne part pas ; None s'il peut partir ; '' si une étape est en cours."""
     et = str(p.get('etat') or '')
@@ -601,8 +604,30 @@ def blocage_file(p):
     graves = [r for r in rel.get('remarques') or [] if isinstance(r, dict)
               and str(r.get('gravite', '')).strip().lower() not in ('low', 'medium')]
     if rel.get('verdict') == 'BLOCKED' or graves:
-        return 'la relecture du dernier lot a trouvé un problème grave.'
+        return GRAVE
     return None
+
+
+def corriger_relecture(j, p):
+    """D24 : une seule correction automatique des remarques de la relecture par lot. Vrai si elle est lancée."""
+    if p.get('correction_auto'):
+        return False
+    ligne = lambda v: re.sub(r'\s+', ' ', str(v or '')).strip()
+    points = ['%d. [%s] (%s) %s : %s Correction : %s' % (n, ligne(r.get('id')), ligne(r.get('gravite')), ligne(r.get('fichier')),
+                                                       ligne(r.get('constat')), ligne(r.get('correctif')))
+              for n, r in enumerate(p['relecture'].get('remarques') or [], 1) if isinstance(r, dict)]
+    if not points:
+        return False
+    avant = int(p.get('remarques_a_appliquer') or 0)
+    do_note(j, p['id'], 'Corriger seulement ces points de la relecture, au plus simple, sans nouvelle fonction. Un test par point, '
+            'qui échoue avant la correction. SPEC.md reste figée. Tenir TACHES.md et PROGRESSION.md au même compte.\n\n' + '\n'.join(points),
+            titre='Corrections de la relecture (automatique)', maxi=12000)
+    if int(p.get('remarques_a_appliquer') or 0) == avant:
+        return False
+    p['correction_auto'] = 1
+    p['message'] = 'Correction automatique des remarques de la relecture lancée (une seule fois par lot).'
+    ecrire_requete({'action': 'review', 'id': p['id']})
+    return True
 
 
 def enchainer_file(j):
@@ -613,6 +638,12 @@ def enchainer_file(j):
             continue
         lots = lots_en_attente(p['id'])
         motif = blocage_file(p) if lots else ''
+        if motif == GRAVE and libre and corriger_relecture(j, p):
+            p.pop('file_motif', None)
+            libre = False
+            continue
+        if motif == GRAVE and p.get('correction_auto'):
+            motif = 'un problème grave reste après la correction automatique.'
         if motif:
             p['file_motif'] = motif
         else:
@@ -634,6 +665,7 @@ def enchainer_file(j):
         except OSError:
             p['file_motif'] = 'le lot n\'a pas pu sortir de la file.'
             continue
+        p['correction_auto'] = 0
         p['message'] = 'Lot suivant de la file lancé (reste : %d).' % (len(lots) - 1)
         ecrire_requete({'action': 'review', 'id': p['id']})
         libre = False
@@ -862,9 +894,9 @@ def copier_pieces(pid, pieces):
     return copies
 
 
-def do_note(j, pid, text, pieces=None):
+def do_note(j, pid, text, pieces=None, titre='Remarque de Zaki', maxi=3000):
     p = find(j, pid)
-    if not p or not isinstance(text, str) or not text.strip() or len(text) > 3000:
+    if not p or not isinstance(text, str) or not text.strip() or len(text) > maxi:
         return
     plan = os.path.join(PROJ, pid, 'PLAN.md')
     if os.path.islink(plan) or not os.path.isfile(plan):
@@ -881,13 +913,13 @@ def do_note(j, pid, text, pieces=None):
                    + 'sinon l\'image est absente du prototype, de la production et de Vercel (constat du 23 dec. 2026). '
                    + 'Ajoute un test qui demande chaque image au serveur et attend 200 avec un type image.')
     with open(plan, 'a', encoding='utf-8') as f:
-        f.write(NLX * 2 + '## Remarque de Zaki' + NLX * 2 + text.strip() + jointes + NLX)
+        f.write(NLX * 2 + '## ' + titre + NLX * 2 + text.strip() + jointes + NLX)
     p.pop('reserves_acceptees', None)
     if not DRY:
         try:
             subprocess.run(['chown', 'orch-exec:orch-exec', plan], check=True)
             as_orch('git', '-C', os.path.join(PROJ, pid), 'add', 'PLAN.md')
-            as_orch('git', '-C', os.path.join(PROJ, pid), '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', 'Remarque de Zaki')
+            as_orch('git', '-C', os.path.join(PROJ, pid), '-c', 'user.name=orch-exec', '-c', 'user.email=orch-exec@localhost', 'commit', '-q', '-m', titre)
         except Exception:
             pass
     if p.get('phase') == 'complet' and p.get('etat') in ('construit', 'revue_terminee', 'construction_echec'):
@@ -4234,6 +4266,9 @@ def main():
         elif (r.get('action') == 'note' and set(r) in ({'action', 'id', 'text'}, {'action', 'id', 'text', 'pieces'})
               and isinstance(r['id'], str) and IDRE.match(r['id']) and isinstance(r['text'], str)):
             do_note(j, r['id'], r['text'], r.get('pieces') or [])
+            cible = find(j, r['id'])
+            if cible:
+                cible.pop('correction_auto', None)  # Zaki reprend la main : une nouvelle correction automatique est permise
         elif r.get('action') == 'contrat' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
             do_build(j, r['id'], 0)
         elif r.get('action') == 'front' and set(r) == {'action', 'id'} and isinstance(r['id'], str) and IDRE.match(r['id']):
