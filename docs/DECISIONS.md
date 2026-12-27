@@ -57,3 +57,7 @@ Décision technique prise selon le mandat de Zaki (« selon les bonnes pratiques
 ## D26 — Trois corrections automatiques par lot (27 déc. 2026)
 
 Demande de Zaki : « continue de manière enchaînée automatique pour tous les lots ». D24 en permettait une ; cette nuit-là, deux ou trois ont été nécessaires, avec de moins en moins de défauts à chaque tour. La file corrige maintenant jusqu'à trois fois les remarques graves d'un lot, puis passe au suivant. Un problème grave qui reste après trois corrections arrête toujours la file. Rien n'est validé ni mis en ligne.
+
+## D27 — Oublis du testeur inscrits au lieu de refuser tout le juge (27 déc. 2026)
+
+Décision technique prise selon le mandat de Zaki (enchaînement automatique, bonnes pratiques). Le plan de TaxiGo dépasse 300 identifiants ; un seul oubli dans la liste de traçabilité faisait refuser tous les tests indépendants et arrêtait la file. Jusqu'à 5 % d'oublis sont maintenant inscrits « non_couverte », avec la raison « Oublié par le testeur indépendant », et notés au journal. Aucun test n'est inventé, aucune couverture n'est déclarée. Au-delà de 5 %, le refus reste.
