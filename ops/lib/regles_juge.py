@@ -20,6 +20,9 @@ BLOCKED = (
     ('fetch', r'\bfetch\s*\('), ('XMLHttpRequest', r'\bXMLHttpRequest\b'),
     ('WebSocket', r'\bWebSocket\b'), ('execSync', r'\bexecSync\b'),
     ('rmSync', r'\brmSync\b'), ('unlinkSync', r'\bunlinkSync\b'),
+    # Un test abandonné compte comme un échec au banc : le juge n'en écrit pas (TaxiGo, 27 déc. 2026, 11 abandons).
+    ('.skip() et .todo()', r'\.\s*(?:skip|todo)\s*\('),
+    ('options skip et todo', r'\b(?:skip|todo)\s*:'),
     ('writeFileSync', r'\bwriteFileSync\b'), ('appendFileSync', r'\bappendFileSync\b'),
 )
 

@@ -480,7 +480,8 @@ def frozen_events(output, timed_out=False):
         if status in ('fail','cancelled','skipped','todo') and len(failures) < 20:
             item = frozen_label(e)
             item['nature'] = ('delai_demarrage' if e.get('startup') is True else
-                'annulation' if status == 'cancelled' else 'ignore' if status in ('skipped','todo') else 'assertion' if e.get('assertion') is True else 'execution')
+                'annulation' if status == 'cancelled' else 'ignore' if status in ('skipped','todo') else 'assertion' if e.get('assertion') is True else
+                'juge' if e.get('juge') is True else 'execution')
             for name in ('attendu','obtenu'):
                 value = e.get(name)
                 item[name] = (value if type(value) is bool or

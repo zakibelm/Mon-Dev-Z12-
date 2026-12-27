@@ -28,13 +28,16 @@ module.exports = async function* (source) {
     const assertion = err?.code === 'ERR_ASSERTION';
     const cancelled = ['cancelledByParent', 'aborted', 'testAborted', 'testTimeoutFailure', 'parentAlreadyFinished'].includes(outer?.failureType);
     const startup = /^serveur injoignable sur le port \d{1,5} après 10 s$/.test(err?.message ?? '');
+    // Erreur du juge lui-même : nom inconnu, ou valeur jamais remplie passée à Node (TaxiGo, 27 déc. 2026).
+    // Un TypeError ordinaire n'en fait pas partie : il peut venir d'une réponse inattendue du serveur.
+    const juge = !assertion && (err?.name === 'ReferenceError' || err?.code === 'ERR_INVALID_ARG_TYPE');
     const title = typeof d.name === 'string' ? d.name.slice(0, 180) : '';
     const statuses = [200, 201, 400, 401, 404, 405, 408, 413];
     const http = /^(?:AUTH|API|HTTP|STATE|TEST|DEMANDE)-\d{2,3}\s*:/.test(title) &&
       /\b(?:200|201|400|401|404|405|408|413)\b/.test(title);
     const typed = (v) => typeof v === 'boolean' ? v : http && statuses.includes(v) ? v : null;
     yield frame({event: type, line: d.line, column: d.column ?? 0, nesting: d.nesting ?? 0,
-      title, skipped: Boolean(d.skip), todo: Boolean(d.todo), cancelled, assertion, startup,
+      title, skipped: Boolean(d.skip), todo: Boolean(d.todo), cancelled, assertion, startup, juge,
       attendu: assertion ? typed(err.expected) : null, obtenu: assertion ? typed(err.actual) : null});
   }
 };
