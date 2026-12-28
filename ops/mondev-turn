@@ -678,6 +678,7 @@ def lots_en_attente(pid):
 
 
 GRAVE = 'la relecture du dernier lot a trouvé un problème grave.'
+RELECTURE_ABSENTE = 'la relecture du dernier lot n\'est pas faite.'
 
 
 def blocage_file(p):
@@ -702,7 +703,7 @@ def blocage_file(p):
         return 'des fichiers sensibles attendent ta décision.'
     rel = p.get('relecture')
     if not isinstance(rel, dict) or rel.get('statut') != 'terminee':
-        return 'la relecture du dernier lot n\'est pas faite.'
+        return RELECTURE_ABSENTE
     graves = [r for r in rel.get('remarques') or [] if isinstance(r, dict)
               and str(r.get('gravite', '')).strip().lower() not in ('low', 'medium')]
     if rel.get('verdict') == 'BLOCKED' or graves:
@@ -735,6 +736,18 @@ def corriger_relecture(j, p):
     return True
 
 
+def relancer_relecture(p):
+    """Relecture en échec (réponse coupée, panne passagère) : un seul nouvel essai par construction (D31)."""
+    rel = p.get('relecture')
+    if not (p.get('etat') == 'construit' and isinstance(rel, dict) and rel.get('statut') == 'echec'
+            and isinstance(rel.get('base'), str)) or p.get('relecture_relancee') == rel['base']:
+        return False
+    p['relecture_relancee'] = rel['base']
+    p['message'] = 'Relecture du diff illisible : un nouvel essai part seul.'
+    ecrire_requete({'action': 'relecture', 'id': p['id']})
+    return True
+
+
 def enchainer_file(j):
     """Après chaque étape : fait partir le lot suivant d'une file, s'il n'y a ni demande ni mission en cours."""
     libre = not os.path.exists(REQ) and not mission_active(j)
@@ -743,7 +756,8 @@ def enchainer_file(j):
             continue
         lots = lots_en_attente(p['id'])
         motif = blocage_file(p) if lots else ''
-        if motif == GRAVE and libre and corriger_relecture(j, p):
+        if (motif == RELECTURE_ABSENTE and libre and relancer_relecture(p)) or (
+                motif == GRAVE and libre and corriger_relecture(j, p)):
             p.pop('file_motif', None)
             libre = False
             continue
