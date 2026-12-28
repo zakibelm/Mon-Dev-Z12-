@@ -77,3 +77,7 @@ Décision de Zaki. Aucun modèle n'était précisé : Codex prenait celui par d�
 ## D31 — Une relecture illisible est refaite une fois (27 déc. 2026)
 
 Décision technique prise selon le mandat de Zaki (enchaînement automatique). Constat réel (TaxiGo, 21 h 50) : l'auditeur a rendu une réponse coupée, et la file est restée arrêtée. Une relecture en échec est maintenant relancée seule, une fois par construction. Aucun lot ne part sans relecture lisible.
+
+## D32 — Une relecture inachevée n'est pas une approbation (28 déc. 2026)
+
+Décision technique prise selon le mandat de Zaki. Constat réel (TaxiGo, dernier lot) : l'auditeur a rendu deux fois BLOCKED sans remarque en moins d'une minute, faute d'avoir tout lu. Sa consigne demande maintenant de lire tout le diff, par plages de lignes au besoin, et réserve BLOCKED à un fichier impossible à ouvrir. Une relecture inachevée est relancée seule une fois ; ensuite, la file attend et le dit.

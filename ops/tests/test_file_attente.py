@@ -74,6 +74,16 @@ class FileAttente(unittest.TestCase):
         TURN.enchainer_file(j)
         self.assertEqual(self.demande(), {'action': 'relecture', 'id': PID}, 'nouvelle construction : nouvel essai')
 
+    def test_relecture_inachevee_refaite_une_fois_puis_bloque(self):
+        rel = {'statut': 'terminee', 'verdict': 'BLOCKED', 'remarques': [], 'base': 'a' * 40}
+        j = self.projet(relecture=rel)
+        TURN.enchainer_file(j)
+        self.assertEqual(self.demande(), {'action': 'relecture', 'id': PID})
+        TURN.enchainer_file(j)
+        self.assertIsNone(self.demande())
+        self.assertIn('inachevée', j['projets'][0]['file_motif'])
+        self.assertEqual(len(list(self.lots.iterdir())), 2, 'jamais compté comme une approbation')
+
     def test_blocages_gardent_la_file_et_disent_pourquoi(self):
         rel = {'statut': 'terminee', 'verdict': 'REVISE'}
         cas = ((dict(etat='construction_echec'), 'échoué'),
