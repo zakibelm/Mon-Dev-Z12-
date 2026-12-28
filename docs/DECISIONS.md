@@ -73,3 +73,7 @@ Décision technique prise selon le mandat de Zaki (« enchaîné automatique pou
 ## D30 — Terra comme auditeur par défaut (27 déc. 2026)
 
 Décision de Zaki. Aucun modèle n'était précisé : Codex prenait celui par défaut, GPT-6.3 Astra, et la limite du plan ChatGPT Plus était atteinte trop vite. L'auditeur utilise maintenant GPT-6.1 Terra (environ deux fois plus de messages par période de 5 heures, estimation d'OpenAI). Réglage : `MODELE_AUDITEUR` dans `ops/orch/codex-wrapper`. Un modèle demandé explicitement garde la priorité. Le constructeur et le correcteur restent Claude.
+
+## D31 — Une relecture illisible est refaite une fois (27 déc. 2026)
+
+Décision technique prise selon le mandat de Zaki (enchaînement automatique). Constat réel (TaxiGo, 21 h 50) : l'auditeur a rendu une réponse coupée, et la file est restée arrêtée. Une relecture en échec est maintenant relancée seule, une fois par construction. Aucun lot ne part sans relecture lisible.
