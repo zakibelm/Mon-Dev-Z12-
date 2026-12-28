@@ -678,6 +678,7 @@ def lots_en_attente(pid):
 
 
 GRAVE = 'la relecture du dernier lot a trouvé un problème grave.'
+RELECTURE_INACHEVEE = 'la relecture du dernier lot est inachevée, un problème grave a pu échapper : relance-la depuis la carte.'
 RELECTURE_ABSENTE = 'la relecture du dernier lot n\'est pas faite.'
 
 
@@ -706,6 +707,8 @@ def blocage_file(p):
         return RELECTURE_ABSENTE
     graves = [r for r in rel.get('remarques') or [] if isinstance(r, dict)
               and str(r.get('gravite', '')).strip().lower() not in ('low', 'medium')]
+    if rel.get('verdict') == 'BLOCKED' and not rel.get('remarques'):
+        return RELECTURE_INACHEVEE
     if rel.get('verdict') == 'BLOCKED' or graves:
         return GRAVE
     return None
@@ -737,13 +740,15 @@ def corriger_relecture(j, p):
 
 
 def relancer_relecture(p):
-    """Relecture en échec (réponse coupée, panne passagère) : un seul nouvel essai par construction (D31)."""
+    """Relecture en échec (réponse coupée, panne passagère) ou inachevée (BLOCKED sans remarque) : un seul nouvel
+    essai par construction (D31, D32)."""
     rel = p.get('relecture')
-    if not (p.get('etat') == 'construit' and isinstance(rel, dict) and rel.get('statut') == 'echec'
+    inachevee = isinstance(rel, dict) and rel.get('verdict') == 'BLOCKED' and not rel.get('remarques')
+    if not (p.get('etat') == 'construit' and isinstance(rel, dict) and (rel.get('statut') == 'echec' or inachevee)
             and isinstance(rel.get('base'), str)) or p.get('relecture_relancee') == rel['base']:
         return False
     p['relecture_relancee'] = rel['base']
-    p['message'] = 'Relecture du diff illisible : un nouvel essai part seul.'
+    p['message'] = 'Relecture du diff illisible ou inachevée : un nouvel essai part seul.'
     ecrire_requete({'action': 'relecture', 'id': p['id']})
     return True
 
@@ -756,7 +761,7 @@ def enchainer_file(j):
             continue
         lots = lots_en_attente(p['id'])
         motif = blocage_file(p) if lots else ''
-        if (motif == RELECTURE_ABSENTE and libre and relancer_relecture(p)) or (
+        if (motif in (RELECTURE_ABSENTE, RELECTURE_INACHEVEE) and libre and relancer_relecture(p)) or (
                 motif == GRAVE and libre and corriger_relecture(j, p)):
             p.pop('file_motif', None)
             libre = False
@@ -3052,6 +3057,10 @@ INSPECTION_CONSIGNE = (
     "juge uniquement d'après le manifeste, le diff ci-dessus et les fichiers du dépôt.\n"
     "Lis chaque fichier ajouté ou modifié. Cherche les défauts réels : écart au plan, bogue, faille de sécurité, "
     "secret écrit en clair, test affaibli ou supprimé, fichier de déploiement ou de configuration modifié sans raison.\n"
+    "Un grand diff n'est pas une raison de t'arrêter : lis-le fichier par fichier, et les gros fichiers par plages de "
+    "lignes, en commençant par les zones modifiées, jusqu'à les avoir tous couverts. Si une sortie est coupée, relis la "
+    "suite. Le verdict BLOCKED est réservé à un fichier réellement impossible à ouvrir : nomme-le et donne l'erreur dans "
+    "limitations.\n"
     "Écris summary, evidence et fix en français.\n"
 )
 
