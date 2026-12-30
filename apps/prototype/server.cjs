@@ -543,7 +543,9 @@ function creerService(options) {
     return h;
   }
 
-  function entetesAval(headers, prefixe, port) {
+  // `public_` : page d'un site en production, vue sur le domaine de son propriétaire. Elle seule peut être indexée (D34) ;
+  // un X-Robots-Tag posé par l'application y est respecté. Prototypes, adresse /a/<projet> et API restent hors des moteurs.
+  function entetesAval(headers, prefixe, port, public_) {
     const sauts = new Set(SAUT);
     for (const t of String(headers.connection || '').split(',')) if (t.trim()) sauts.add(t.trim().toLowerCase());
     const h = {};
@@ -563,7 +565,7 @@ function creerService(options) {
       }
       h[n] = v;
     }
-    h['x-robots-tag'] = 'noindex, nofollow';
+    if (!public_) h['x-robots-tag'] = 'noindex, nofollow';
     return h;
   }
 
@@ -601,7 +603,7 @@ function creerService(options) {
         const fichier = fichierStatique(runtime.app, reste.split('?')[0]);
         if (fichier) { r.resume(); return servirFichier(req, res, fichier, prefixe); }
       }
-      const aval = Object.assign(entetesAval(r.headers, prefixe, runtime.port), c.production ? CORS : {});
+      const aval = Object.assign(entetesAval(r.headers, prefixe, runtime.port, c.production && prefixe === '' && !/^\/+api(?:[/?]|$)/i.test(reste)), c.production ? CORS : {});
       // Prototype (pas la production) : la fenêtre de remarques du client est ajoutée aux pages HTML non compressées.
       if (!c.production && req.method === 'GET' && /^text\/html/i.test(String(r.headers['content-type'] || '')) && !r.headers['content-encoding']) {
         const morceaux = []; let total = 0;

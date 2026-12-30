@@ -113,6 +113,17 @@ test('domaine du client (X-Mondev-Domaine: 1) : redirections et cookies à la ra
   assert.strictEqual((await appel(base + '/api/sortie', { headers: { 'X-Mondev-Domaine': 'oui' } })).headers.location, base + '/merci');
 });
 
+test('indexation (D34) : pages permises sur le domaine du client ; API et adresse /a/<projet> hors des moteurs', async () => {
+  const dom = { 'X-Mondev-Domaine': '1' };
+  const robots = async (chemin, headers) => (await appel(base + chemin, { headers })).headers['x-robots-tag'];
+  assert.strictEqual(await robots('/', dom), undefined);
+  assert.strictEqual(await robots('/taxi-repentigny', dom), undefined);
+  assert.strictEqual(await robots('/apiculture', dom), undefined);
+  for (const api of ['/api/notes', '/api', '/API/notes', '//api/notes', '/api?x=1']) assert.strictEqual(await robots(api, dom), 'noindex, nofollow', api);
+  assert.strictEqual(await robots('/', {}), 'noindex, nofollow');
+  assert.strictEqual(await robots('/', { 'X-Mondev-Domaine': 'oui' }), 'noindex, nofollow');
+});
+
 test('pas de page statique servie par l’API de production', async () => {
   assert.strictEqual((await appel(base + '/index.html')).status, 404);
 });

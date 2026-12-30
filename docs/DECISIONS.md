@@ -85,3 +85,7 @@ Décision technique prise selon le mandat de Zaki. Constat réel (TaxiGo, dernie
 ## D33 — Le banc d'interface franchit un écran de choix (29 déc. 2026)
 
 Décision technique prise selon le mandat de Zaki. Constat réel (TaxiGo) : « Réserver » mène d'abord au choix du véhicule, un écran sans formulaire. Le banc ne savait pas l'avancer et le contrôle d'interface échouait trois fois, avec tous les tests du projet réussis. Sur un écran atteint par un lien et sans formulaire, le banc clique maintenant une fois un bouton « Choisir », « Sélectionner », « Continuer » ou « Suivant », puis cherche le formulaire. Rien n'est relâché : sans formulaire, sans écriture ou sans relecture, le contrôle échoue comme avant.
+
+## D34 — Un site en production, sur son domaine, peut être indexé (30 déc. 2026)
+
+Accord de Zaki (30 déc. 2026). Constat réel (TaxiGo, taxigo.partageons.net) : la protection des prototypes, `X-Robots-Tag: noindex, nofollow`, partait aussi avec le vrai site ; Google avait l'ordre de ne pas l'afficher. Elle n'est plus ajoutée aux pages d'un projet en production vues sur le domaine de son propriétaire. Elle reste sur les prototypes, sur l'adresse technique `/a/<projet>`, sur les réponses `/api/` et sur les pages d'erreur du service. Une application qui pose elle-même cet en-tête est respectée.
