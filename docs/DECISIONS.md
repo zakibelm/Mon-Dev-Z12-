@@ -81,3 +81,7 @@ Décision technique prise selon le mandat de Zaki (enchaînement automatique). C
 ## D32 — Une relecture inachevée n'est pas une approbation (28 déc. 2026)
 
 Décision technique prise selon le mandat de Zaki. Constat réel (TaxiGo, dernier lot) : l'auditeur a rendu deux fois BLOCKED sans remarque en moins d'une minute, faute d'avoir tout lu. Sa consigne demande maintenant de lire tout le diff, par plages de lignes au besoin, et réserve BLOCKED à un fichier impossible à ouvrir. Une relecture inachevée est relancée seule une fois ; ensuite, la file attend et le dit.
+
+## D33 — Le banc d'interface franchit un écran de choix (29 déc. 2026)
+
+Décision technique prise selon le mandat de Zaki. Constat réel (TaxiGo) : « Réserver » mène d'abord au choix du véhicule, un écran sans formulaire. Le banc ne savait pas l'avancer et le contrôle d'interface échouait trois fois, avec tous les tests du projet réussis. Sur un écran atteint par un lien et sans formulaire, le banc clique maintenant une fois un bouton « Choisir », « Sélectionner », « Continuer » ou « Suivant », puis cherche le formulaire. Rien n'est relâché : sans formulaire, sans écriture ou sans relecture, le contrôle échoue comme avant.

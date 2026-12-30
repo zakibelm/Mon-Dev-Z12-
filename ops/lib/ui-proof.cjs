@@ -291,6 +291,24 @@ async function atteindre(page, ecran, accueil, attendre) {
   await cible.click({ timeout: 3000 }).catch(() => {});
   await page.waitForTimeout(300);
   await attendre();
+  if (ecran.choix) await franchirChoix(page, attendre);
+}
+
+// Écran de choix avant le formulaire (TaxiGo, 29 déc. 2026 : choisir son véhicule, puis réserver). Un écran sans
+// formulaire peut offrir un bouton qui choisit et avance : le banc le clique une fois, comme un visiteur, puis
+// cherche le formulaire. Rien n'est relâché : il faut toujours un vrai formulaire, une écriture et sa relecture.
+const CHOISIR = /^\s*(choisir|s[ée]lectionner|continuer|suivant)/i;
+async function franchirChoix(page, attendre) {
+  const boutons = page.locator('button:visible, a[href^="#"]:visible').filter({ hasText: CHOISIR });
+  for (let i = 0; i < Math.min(await boutons.count().catch(() => 0), 6); i++) {
+    const b = boutons.nth(i);
+    if (await b.evaluate((x) => !!x.closest('header, nav, footer, form, [role="dialog"]') || x.disabled).catch(() => true)) continue;
+    if (!(await b.click({ timeout: 2000 }).then(() => true, () => false))) continue;
+    await page.waitForTimeout(400);
+    await attendre();
+    return true;
+  }
+  return false;
 }
 
 // Création en plusieurs étapes (TaxiGo, 25 déc. 2026 : trajet, besoins, prix, coordonnées). Depuis l'écran courant,
@@ -558,6 +576,11 @@ async function prouver(url, chromium) {
       await atteindre(page, ecran, url, calme);
       const n = await indexFormulaire(page);
       if (n >= 0) { formulaire = { index: n, ecran }; break; }
+      // L'accueil est exclu : ses liens sont déjà parcourus un à un.
+      if (ecran.candidat && await franchirChoix(page, calme)) {
+        const apresChoix = await indexFormulaire(page);
+        if (apresChoix >= 0) { formulaire = { index: apresChoix, ecran: Object.assign({}, ecran, { choix: true }) }; details.ecran_choix = true; break; }
+      }
     }
     if (!formulaire) return { status: 'fail', reason: 'aucun formulaire pour créer une donnée', details };
     const marque = marqueur();

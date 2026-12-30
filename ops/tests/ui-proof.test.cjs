@@ -370,3 +370,30 @@ for (const [nom, envoi, statut, motif, port, adapter = (h) => h] of [
     }
   });
 }
+
+// TaxiGo (29 déc. 2026) : « Réserver » mène d'abord à un écran où le client choisit son véhicule, sans formulaire.
+// Ouvrir le formulaire sans avoir choisi ramène à cet écran. Le banc choisit, puis remplit le formulaire.
+const avecChoix = (mene) => (h) => h
+  .replace('<a href="#/ajout">Ajouter un livre</a>', '<a href="#/choix">Ajouter un livre</a>')
+  .replace("function route() { (location.hash === '#/ajout' ? ajout : catalogue)(); }",
+    "let choisi = false;\nfunction choix() { vue.innerHTML = '<h1>Choisissez un rayon</h1><button type=\"button\" id=\"b\">Choisir le rayon jeunesse</button><p id=\"n\"></p>';" +
+    "document.getElementById('b').onclick = () => { " + (mene ? "choisi = true; location.hash = '#/ajout';" : "document.getElementById('n').textContent = 'Rayon choisi.';") + " }; }\n" +
+    "function route() { const h = location.hash; if (h === '#/ajout' && !choisi) { location.hash = '#/choix'; return; } (h === '#/ajout' ? ajout : h === '#/choix' ? choix : catalogue)(); }");
+for (const [nom, mene, statut, motif, port] of [
+  ['écran de choix avant le formulaire accepté', true, 'pass', /./, 18471],
+  ['écran de choix qui ne mène à aucun formulaire refusé', false, 'fail', /aucun formulaire/, 18472],
+]) {
+  test('parcours réel : ' + nom, { skip: SAUT }, async () => {
+    const projet = varianteTemoin('ui-choix-', avecChoix(mene));
+    const enfant = await demarrer(projet, port);
+    try {
+      const r = prouver(port);
+      assert.strictEqual(r.status, statut, r.reason);
+      assert.match(r.reason, motif);
+      if (mene) assert.strictEqual(r.details.ecran_choix, true);
+    } finally {
+      enfant.kill();
+      fs.rmSync(projet, { recursive: true, force: true });
+    }
+  });
+}
